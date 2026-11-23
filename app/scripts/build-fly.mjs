@@ -45,6 +45,7 @@
 
 import fs from 'node:fs'
 import path from 'node:path'
+import { ASSET_DIR } from '../../server/paths.mjs'
 
 // FBXLoader and GLTFExporter both reach for browser globals; the same stubs
 // fix-tile-models and build-manifest use.
@@ -75,7 +76,7 @@ const { mergeVertices } = await import('three/examples/jsm/utils/BufferGeometryU
 const { MeshoptSimplifier } = await import('meshoptimizer')
 await MeshoptSimplifier.ready
 
-const SRC = path.join('public', 'models', 'Fly')
+const SRC = path.join(ASSET_DIR, 'models', 'Fly')
 const OUT = path.join(SRC, 'simplified')
 
 /** The one material anybody named on purpose. It marks the felt wings. */

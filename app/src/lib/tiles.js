@@ -40,17 +40,16 @@ import { CLOUD_HARDWARE_FINISH } from './catalog.js'
 import {
   TEXTILE_SHEET, textileSheet, loadTextileSheet, panelFor, textileReady,
 } from './textiles.js'
+import { ASSET_BASE, assetUrl, catalogUrl, modelUrl } from './assets.js'
 
-const BASE = import.meta.env?.BASE_URL ?? '/'
 
 /**
  * Where one tile category's panels live.
  *
- * The tree is textures/ceiling-tiles/<category>/<range>/<size>/, and only
- * wood-classic is wired up. univicstrip sits alongside it in the folders but
- * is deliberately not read: its panels have the strip pattern already in
- * them, so that range is waiting on images where the colour and the pattern
- * are separable the way Wood Classic's are.
+ * The tree is textures/ceiling-tiles/<category>/<range>/<size>/, and this is
+ * Wood Classic's. univicstrip sits alongside it, but its photos are the whole
+ * finish — strip colour, base and grooves in one image — so it is read as a
+ * FAMILY (see PATTERN_TEX and PHOTO_FAMILIES): one photo per tile face.
  */
 export const TILE_TEX = 'textures/ceiling-tiles/wood-classic/'
 
@@ -73,7 +72,10 @@ export const TILE_SIZES = {
   },
   '1200x600': {
     id: '1200x600',
-    label: '1200 × 600',
+    // Said short side first, as the client sells it. The KEY stays long edge
+    // first — every file and saved layout is keyed that way — so only what is
+    // read on screen changes.
+    label: '600 × 1200',
     module: { x: 1200, z: 600 },
     // The long axis runs along X — the tile face's u, measured: the mapping is
     // planar with R2 = 1.0000, u spanning the tile's 1265 mm x and v its 1289 mm z.
@@ -228,9 +230,243 @@ export function applyTileFinishes(data) {
   return tileSizeKeys().reduce((n, k) => n + TILE_FINISHES.sizes[k].woodClassic.length, 0)
 }
 
+// ---------------------------------------------------------------------------
+// the pattern families — CT1, CT2, ...
+// ---------------------------------------------------------------------------
+
+/**
+ * Where the printed families live: textures/ceiling-tiles/<family>/<file>.
+ *
+ * A flatter tree than Wood Classic's, because there is less to say. A wood
+ * tile is two photographs — a veneer and a perforation laid over it — chosen
+ * per size. A pattern is ONE printed face, supplied square at 595 mm, so the
+ * range needs neither a size folder nor a second picker.
+ */
+export const PATTERN_TEX = 'textures/ceiling-tiles/'
+
+/**
+ * What each family is CALLED.
+ *
+ * In code rather than in the folder, because a folder named CT2 does not know
+ * it is the Arabic range — that is catalogue knowledge, and the day a family is
+ * renamed is not the day anybody wants to rename a folder full of artwork.
+ * A family on disk with no entry here is still offered, under its own id.
+ */
+/**
+ * Where a printed family is made in fewer boards than the range.
+ *
+ * Embossed is a moulded 40 mm board and comes in nothing else — the Embossed
+ * BAFFLE says the same thing in its own entry, which is what makes this a
+ * property of the product rather than a rule about tiles.
+ *
+ * Beside the labels for the same reason they are here: a folder named CT6 does
+ * not know what it is made of, and a family with no entry is offered the
+ * range's full list.
+ */
+export const PATTERN_THICKNESSES = {
+  CT6: [40],
+}
+
+/**
+ * Where a printed family is made in more than the one square panel.
+ *
+ * Everything supplied is drawn for a 595 square, and most of the families are
+ * sold as that and nothing else. Embossed is also pressed as a 600 x 1200
+ * board — which this catalogue calls 1200 x 600, because applyTileModels keys
+ * every grid file long edge first and carries the other orientation as a
+ * quarter turn. Grid_600x1200 and Grid_1200x600 are the same panel, and a
+ * placed tile is turned rather than being a different size.
+ *
+ * Beside the labels and the boards for the same reason: a folder named CT6
+ * does not know what shapes it is pressed in, and a family with no entry here
+ * is the square alone.
+ */
+export const PATTERN_SIZES = {
+  CT6: ['600x600', '1200x600'],
+}
+
+export const PATTERN_LABELS = {
+  univicstrip: 'Univic Strip',
+  CT1: 'Artwork',
+  CT2: 'Arabic',
+  CT3: 'Heritage',
+  CT4: 'Ornamental',
+  CT5: 'Floral',
+  CT6: 'Embossed',
+  CT7: 'HeraBoard',
+}
+
+/**
+ * Families whose face is a PHOTOGRAPHED FINISH rather than printed artwork.
+ *
+ * Univic Strip: asked for as a ceiling-tile range, on the same 600 x 600 lay-in
+ * tile the CT ranges use, one photo per face — mechanically a family exactly
+ * like them. But it is not printed, and saying so matters in two places: the
+ * Type list puts it among the ranges rather than under "— printed —", and its
+ * picker asks for a Colour, because Alpine Frost is a colour and not a pattern.
+ */
+export const PHOTO_FAMILIES = {
+  univicstrip: { hint: 'strip lay-in tile', field: 'Colour' },
+}
+
+/** Filled by loadPatterns(). A live object, like TILE_FINISHES. */
+export const PATTERNS = {
+  ready: false,
+  // family id -> [{ code, file, px, bytes }]
+  families: {},
+  order: [],
+}
+
+export function applyPatterns(data) {
+  PATTERNS.families = {}
+  PATTERNS.order = []
+  for (const f of Array.isArray(data?.families) ? data.families : []) {
+    if (!f?.id || !Array.isArray(f.textures) || !f.textures.length) continue
+    PATTERNS.families[f.id] = f.textures.filter((t) => t?.code && t?.file)
+    PATTERNS.order.push(f.id)
+  }
+  PATTERNS.ready = PATTERNS.order.length > 0
+  return PATTERNS.order.length
+}
+
+export async function loadPatterns() {
+  try {
+    const res = await fetch(catalogUrl('tile-patterns'), { cache: 'no-cache' })
+    if (!res.ok) throw new Error(String(res.status))
+    return applyPatterns(await res.json())
+  } catch (e) {
+    console.warn('Tile pattern map unavailable:', e.message)
+    return 0
+  }
+}
+
+/** The textures a family publishes, in the order the folder lists them. */
+export const patternsFor = (family) => PATTERNS.families[family] ?? []
+export const patternOf = (family, code) =>
+  patternsFor(family).find((t) => t.code === code) ?? null
+
+/**
+ * The STYLES a family's faces come in, in the order offered — Univic Strip's
+ * Single Groove and Double Groove — and the faces of one style.
+ * (Square and Double Square are on disk and not offered: see
+ * PANEL_STYLES_WITHDRAWN in build-manifest.) Empty for a family without styles, which is every printed one.
+ * A face's code is its style and colour together: "Single Groove · Alpine
+ * Frost". See listPanelFaces in build-manifest.
+ */
+export const patternStyles = (family) =>
+  [...new Set(patternsFor(family).map((t) => t.style).filter(Boolean))]
+export const patternsInStyle = (family, style) =>
+  patternsFor(family).filter((t) => t.style === style)
+
+/**
+ * Codes a family has been renamed from. Univic Strip's single 600 x 600 photo,
+ * "Alpine Frost", gave way to its panels — four styles by sixteen colours — and
+ * a layout saved with it comes back in the style that photo was: straight
+ * slats, Single Groove, in the same colour. Only when the old code is not
+ * itself a face: a folder that still offers it keeps it.
+ */
+export const PATTERN_RENAMED = {
+  univicstrip: { 'Alpine Frost': 'Single Groove · Alpine Frost' },
+}
+
+/**
+ * Whole STYLES a family has withdrawn, and the style that takes each one's
+ * place, colour kept. "we won't have square textures": Square was Univic
+ * Strip's single groove laid in alternating squares and Double Square its
+ * double groove laid the same way, so a ceiling saved in Square · Merlot comes
+ * back in the same groove laid straight — Single Groove · Merlot — rather than
+ * losing its finish. Only to a face that exists.
+ */
+export const PATTERN_STYLE_RENAMED = {
+  univicstrip: { Square: 'Single Groove', 'Double Square': 'Double Groove' },
+}
+
+export function currentPattern(family, code) {
+  if (code == null || patternOf(family, code)) return code
+  const exact = PATTERN_RENAMED[family]?.[code]
+  if (exact) return exact
+  const [style, colour] = String(code).split(' · ')
+  const to = PATTERN_STYLE_RENAMED[family]?.[style]
+  return to && colour && patternOf(family, `${to} · ${colour}`) ? `${to} · ${colour}` : code
+}
+
+// ---------------------------------------------------------------------------
+// pattern SETS — one design in four panels
+// ---------------------------------------------------------------------------
+//
+// Floral is supplied as quarters: CT5-NC-01_1 … _4 are the four panels of ONE
+// design, and the pattern only appears when they are laid 2 x 2 in reading
+// order — _1 top-left, _2 top-right, _3 bottom-left, _4 bottom-right. Checked
+// on the pixels: across those seams an edge differs from its neighbour by 1–5
+// grey levels, against 5–9 for edges that do not belong together.
+//
+// A set is read off the CODES, not listed here: any family whose files come as
+// <design>_1 … _4 has sets, so another range supplied the same way gets the
+// same treatment by being dropped in the folder.
+//
+// Named as asked: "Pattern 1", "Pattern 2" … in code order, and the panels in
+// a set A, B, C, D in the order they are laid.
+
+const SET_RE = /^(.+)_([1-4])$/
+export const SET_LETTERS = ['A', 'B', 'C', 'D']
+
+/** A family's sets: [{ id: 'CT5-NC-01', name: 'Pattern 1', panels: [_1, _2, _3, _4] }]. */
+export function patternSets(family) {
+  const by = new Map()
+  for (const t of patternsFor(family)) {
+    const m = SET_RE.exec(t.code)
+    if (!m) continue
+    if (!by.has(m[1])) by.set(m[1], [])
+    by.get(m[1])[Number(m[2]) - 1] = t
+  }
+  // Only a COMPLETE set is one: three quarters of a design cannot be laid as it.
+  return [...by]
+    .filter(([, panels]) => panels.length === 4 && panels.every(Boolean))
+    .sort(([a], [b]) => a.localeCompare(b))
+    .map(([id, panels], k) => ({ id, name: `Pattern ${k + 1}`, panels }))
+}
+
+export const patternSetOf = (family, id) =>
+  (id ? patternSets(family).find((s) => s.id === id) ?? null : null)
+
+/** "Pattern 1 · A" for a panel that is a quarter of a set; null for any other. */
+export function patternPanelName(family, code) {
+  const m = SET_RE.exec(code ?? '')
+  const set = m && patternSetOf(family, m[1])
+  return set ? `${set.name} · ${SET_LETTERS[Number(m[2]) - 1]}` : null
+}
+
+/**
+ * Which quarter, 1–4, tile `index` of a cols x rows block wears when the block
+ * is laid in a whole set — the 2 x 2 repeated across it.
+ *
+ * MEASURED, NOT ASSUMED, which way up that is. A tile's u runs along +x and its
+ * v along +z (correlation 1.000 on every face of a placed block), and
+ * tilePatternTexture flips the bitmap at decode so v = 1 is the TOP of the
+ * image — the top lands on the block's +z edge, which the Below view puts at
+ * the top of the screen. The quarters have to follow the same axes or the
+ * seams do not meet: _1 and _2 on the +z row, _1 at the −x end. Indices are
+ * reading order along x, rows along z (useTileBlock), so a row counted from the
+ * image's top is rows − 1 − j.
+ *
+ * Checked on the render, not only here: each tile of a placed set matched by
+ * pixels against the four files and four orientations, and the four meet.
+ *
+ * A block taller or wider than 2 repeats the set, starting from that top-left
+ * corner; an odd count ends on half a set at the far edges.
+ */
+export function setQuarter(index, cols, rows) {
+  const i = index % cols
+  const j = Math.floor(index / cols)
+  return ((rows - 1 - j) % 2) * 2 + (i % 2) + 1
+}
+
+/** A family's selling name, falling back to its own id. */
+export const patternLabel = (family) => PATTERN_LABELS[family] ?? family
+
 export async function loadTileFinishes() {
   try {
-    const res = await fetch(`${BASE}${TILE_TEX}manifest.json`, { cache: 'no-cache' })
+    const res = await fetch(catalogUrl('tile-wood-classic'), { cache: 'no-cache' })
     if (!res.ok) throw new Error(String(res.status))
     return applyTileFinishes(await res.json())
   } catch (e) {
@@ -242,7 +478,7 @@ export async function loadTileFinishes() {
 /** The tile MODELS, from the same manifest the rooms and clouds come from. */
 export async function loadTileManifest() {
   try {
-    const res = await fetch(`${BASE}models/manifest.json`, { cache: 'no-cache' })
+    const res = await fetch(catalogUrl('models'), { cache: 'no-cache' })
     if (!res.ok) throw new Error(String(res.status))
     return applyTileModels((await res.json()).tiles)
   } catch (e) {
@@ -569,11 +805,23 @@ export function tileSize(faces) {
  * Null when the rails are not separate meshes — the Univic Strip file carries
  * its whole frame as one object — so callers fall back to the tile size.
  */
+/**
+ * The grid pieces that are TEES — deep enough to be a rail. Silhouette's grid
+ * also carries black reveal strips, 0.7 mm deep, lying along its tee faces a
+ * fraction of a millimetre off their centre lines; counted as rails they put
+ * near-zero gaps into the module and a 2.5 mm "flange" into the median.
+ */
+function tees(gridMeshes) {
+  const sized = gridMeshes.map((m) => ({ m, s: new THREE.Box3().setFromObject(m).getSize(new THREE.Vector3()) }))
+  const deepest = Math.max(...sized.map((x) => x.s.y))
+  return sized.filter((x) => x.s.y > 0.25 * deepest).map((x) => x.m)
+}
+
 export function tileModule(gridMeshes) {
   if (!gridMeshes?.length) return null
   const V = () => new THREE.Vector3()
   const centres = { x: [], z: [] }
-  for (const m of gridMeshes) {
+  for (const m of tees(gridMeshes)) {
     const b = new THREE.Box3().setFromObject(m)
     const s = b.getSize(V())
     const c = b.getCenter(V())
@@ -609,7 +857,7 @@ export function tileModule(gridMeshes) {
 export function railFlange(gridMeshes) {
   if (!gridMeshes?.length) return null
   const widths = []
-  for (const m of gridMeshes) {
+  for (const m of tees(gridMeshes)) {
     const s = new THREE.Box3().setFromObject(m).getSize(new THREE.Vector3())
     const narrow = Math.min(s.x, s.z)
     if (narrow > 1e-6) widths.push(narrow)
@@ -631,11 +879,18 @@ export function railFlange(gridMeshes) {
  * every panel square, and a 1200 x 600 one is 2:1 — its grain would come out at
  * half width and its holes as ovals.
  */
-async function decode(url) {
+async function decode(url, { flip = false } = {}) {
   const res = await fetch(url, { cache: 'force-cache' })
   if (!res.ok) throw new Error(`${res.status} ${url}`)
   const blob = await res.blob()
-  return createImageBitmap(blob, { resizeWidth: TILE_PX, resizeQuality: 'high' })
+  return createImageBitmap(blob, {
+    resizeWidth: TILE_PX,
+    resizeQuality: 'high',
+    // For a bitmap that becomes a texture DIRECTLY — see tilePatternTexture.
+    // One drawn onto a canvas first is flipped by three on upload like any
+    // canvas, and must not be flipped here as well.
+    ...(flip ? { imageOrientation: 'flipY' } : {}),
+  })
 }
 
 /**
@@ -658,7 +913,7 @@ export async function tileTexture(sizeKey, woodCode, perforationCode, { tileMm }
   if (!wood) return null
   const perf = perforationOf(sizeKey, perforationCode)
 
-  const base = `${BASE}${TILE_TEX}`
+  const base = ASSET_BASE + TILE_TEX
   const woodBmp = await decode(base + wood.file)
   const w = woodBmp.width
   const h = woodBmp.height
@@ -693,6 +948,70 @@ export async function tileTexture(sizeKey, woodCode, perforationCode, { tileMm }
   tex.colorSpace = THREE.SRGBColorSpace
   tex.wrapS = tex.wrapT = THREE.RepeatWrapping
   tex.repeat.set(rx, rz)
+  tex.generateMipmaps = true
+  tex.minFilter = THREE.LinearMipmapLinearFilter
+  tex.magFilter = THREE.LinearFilter
+  tex.needsUpdate = true
+  return tex
+}
+
+/**
+ * The printed face of one pattern tile.
+ *
+ * ONE IMAGE, decoded and put on the tile. No second photograph multiplied over
+ * it the way a wood face carries its perforation, because a pattern IS the
+ * whole face — that is what makes it a different range rather than another
+ * base colour.
+ *
+ * It goes through the same `decode` as everything else, so a 3514 px artwork
+ * lands on the GPU at TILE_PX like a 7205 px veneer does. And it is drawn to
+ * the tile ONCE — `tileRepeat` is not used. The wood panels are photographs of
+ * a MODULE that a bigger tile repeats; a pattern is drawn for the 595 mm panel
+ * it is printed on, so repeating it would put four medallions on one tile.
+ */
+export const PATTERN_PANEL_MM = 595
+
+export async function tilePatternTexture(family, code, { tileMm } = {}) {
+  const entry = patternOf(family, code)
+  if (!entry) return null
+  // FLIPPED AT DECODE — the fault Cloud Series had (lib/cloudSeries.js), here
+  // on every printed tile. three's `flipY` is ignored for an ImageBitmap, so
+  // the texture went up unflipped, the top of each image landed on the tile's
+  // −z edge, and seen from below every design was a MIRROR image of its file.
+  // Measured: each rendered tile matched its own file turned over top to
+  // bottom (r = 0.34–0.42) and nothing else (≤ 0.15). Invisible on a medallion,
+  // and exactly what a Floral set showed: four quarters that would not meet.
+  // Flipped once, here, with flipY off so a browser that did honour it would
+  // not turn it back.
+  const bmp = await decode(assetUrl(PATTERN_TEX + entry.file), { flip: true })
+  const tex = new THREE.CanvasTexture(bmp)
+  tex.flipY = false
+  tex.colorSpace = THREE.SRGBColorSpace
+  // A PANEL, cut to the tile — asked for as "just cut 600x600". The Univic
+  // Strip photos are whole 600 x 1400 mm panels, 814 x 1900 px; the tile wears
+  // the full width and as much of the length again, a square from the middle.
+  if (entry.cut) {
+    const ry = Math.min(1, bmp.width / bmp.height)
+    tex.wrapS = tex.wrapT = THREE.ClampToEdgeWrapping
+    tex.repeat.set(1, ry)
+    tex.offset.set(0, (1 - ry) / 2)
+    tex.generateMipmaps = true
+    tex.minFilter = THREE.LinearMipmapLinearFilter
+    tex.magFilter = THREE.LinearFilter
+    tex.needsUpdate = true
+    return tex
+  }
+  // AT TRUE SCALE, NEVER STRETCHED. Every file supplied is drawn for a 595
+  // square. On a panel that is longer — Embossed is also pressed 600 x 1200 —
+  // the artwork repeats along it at the size it is printed, so a medallion is
+  // a medallion rather than an oval. Stretching one square over a 2:1 board
+  // would be drawing a product nobody makes.
+  const t = tileMm ?? { x: PATTERN_PANEL_MM, z: PATTERN_PANEL_MM }
+  tex.wrapS = tex.wrapT = THREE.RepeatWrapping
+  tex.repeat.set(
+    Math.max(1, Math.round(t.x / PATTERN_PANEL_MM)),
+    Math.max(1, Math.round(t.z / PATTERN_PANEL_MM)),
+  )
   tex.generateMipmaps = true
   tex.minFilter = THREE.LinearMipmapLinearFilter
   tex.magFilter = THREE.LinearFilter
@@ -768,9 +1087,36 @@ export const TILE_MEASURED = new Map()
 export const measuredTile = (file) => TILE_MEASURED.get(file) ?? null
 
 /** Grid widths available, narrowest first. */
+/**
+ * The grids a size is made in, as KEYS: a tee width (15, 24) or a grid type
+ * ('silhouette', a 15 mm tee with a reveal). Widths first, smallest first, then
+ * the named types — so the panel reads 15 mm · 24 mm · Silhouette 15 mm.
+ */
 export const tileGridsFor = (sizeKey) =>
-  [...new Set(TILE_MODELS.filter((m) => !sizeKey || m.sizeKey === sizeKey).map((m) => m.gridMm))]
-    .sort((a, b) => a - b)
+  [...new Set(TILE_MODELS.filter((m) => !sizeKey || m.sizeKey === sizeKey).map((m) => m.grid))]
+    .sort((a, b) => (typeof a === 'number' && typeof b === 'number' ? a - b
+      : typeof a === 'number' ? -1 : typeof b === 'number' ? 1 : String(a).localeCompare(String(b))))
+
+/**
+ * What a grid is called on screen. The two plain tees are sold as Tegular —
+ * the client's name for them — and Silhouette is the one with the reveal.
+ */
+export const gridLabel = (g) => (g === 'silhouette' ? 'Silhouette 15 mm' : `Tegular ${g} mm`)
+
+/**
+ * The colours a grid is drawn in. VISUALISATION ONLY: the grid is not supplied,
+ * so this is never on the schedule — it is here so a ceiling can be seen in the
+ * grid it will actually hang in. Black is what every grid was drawn in before
+ * the choice existed, and it is the material the model fixer bakes.
+ */
+export const GRID_COLOURS = {
+  black: { id: 'black', label: 'Black', hex: 0x0b0b0b, roughness: 0.55, metalness: 0.25 },
+  white: { id: 'white', label: 'White', hex: 0xf2f2ee, roughness: 0.5, metalness: 0.1 },
+}
+export const DEFAULT_GRID_COLOUR = 'black'
+
+/** Said wherever the grid is chosen or shown: it is not part of the order. */
+export const GRID_CAVEAT = 'The grid is for visualisation only and is not supplied.'
 
 /** Size keys the MODELS publish — which is not the same as what the textures do. */
 export const tileModelSizes = () =>
@@ -816,6 +1162,9 @@ export function applyTileModels(list) {
       file: t.file,
       sizeKey: `${Math.max(a, b)}x${Math.min(a, b)}`,
       gridMm: t.grid.gridMm,
+      // What the grid is CHOSEN by: the tee width, or a type where two grids
+      // share one — Silhouette is a 15 mm tee too.
+      grid: t.grid.id ?? t.grid.gridMm,
       quarterTurn: turn,
       tileMm: swap({ x: t.tile.x * 1000, z: t.tile.z * 1000 }),
       moduleMm: swap(t.module && { x: t.module.x * 1000, z: t.module.z * 1000 }),
@@ -831,14 +1180,14 @@ export function applyTileModels(list) {
   // A model re-cut onto a true module supersedes the file it came from. Both
   // are in the manifest — the supplied one is still what was delivered — but
   // only one can be offered for a given size and tee, and it is the one that
-  // tiles. Delete public/models/ceiling_tiles/corrected and the originals come
+  // tiles. Delete assets/models/ceiling_tiles/corrected and the originals come
   // straight back.
   const superseded = new Set()
   for (const m of TILE_MODELS) {
-    if (m.corrected) superseded.add(`${m.sizeKey}|${m.gridMm}`)
+    if (m.corrected) superseded.add(`${m.sizeKey}|${m.grid}`)
   }
   const kept = TILE_MODELS.filter(
-    (m) => m.corrected || !superseded.has(`${m.sizeKey}|${m.gridMm}`)
+    (m) => m.corrected || !superseded.has(`${m.sizeKey}|${m.grid}`)
   )
   TILE_MODELS.length = 0
   for (const m of kept) TILE_MODELS.push(m)
@@ -866,7 +1215,7 @@ export function tileModelFor(p) {
   }
   const size = p?.size ?? DEFAULT_TILE_SIZE
   const grid = p?.grid ?? DEFAULT_TILE_GRID
-  return TILE_MODELS.find((m) => m.sizeKey === size && m.gridMm === grid) ?? null
+  return TILE_MODELS.find((m) => m.sizeKey === size && m.grid === grid) ?? null
 }
 
 /**
@@ -877,12 +1226,30 @@ export const TILE_TYPES = {
   'wood-classic': {
     id: 'wood-classic',
     label: 'Wood Classic',
-    hint: 'one lay-in tile and its grid',
+    hint: 'veneer lay-in tile, unperforated',
     range: 'woodClassic',
+    // THE VENEER ALONE. Asked for as "Wood Classic will not have the
+    // perforation patterns, just the wooden finishes; Perforation will have
+    // both." It was one range that always asked for both.
+    perforated: false,
     // No single model: the range is four supplied files, one per size and grid
     // width, resolved by tileModelFor. The GENERATED Tile 600x600.glb it used
     // to name is still in the folder and still measures its own spec exactly —
     // which is what checked tileModule and railFlange when they were written.
+    cols: 1,
+    rows: 1,
+    tileMm: { x: 595, z: 595 },
+  },
+  // The same tile, the same veneers and the same models as Wood Classic, with
+  // a perforation laid over the veneer. Its own range so that one with and one
+  // without are two choices in the Type list rather than a second question
+  // every Wood Classic tile had to answer.
+  perforated: {
+    id: 'perforated',
+    label: 'Perforation',
+    hint: 'Wood Classic veneer, perforated',
+    range: 'woodClassic',
+    perforated: true,
     cols: 1,
     rows: 1,
     tileMm: { x: 595, z: 595 },
@@ -913,12 +1280,24 @@ export const TILE_TYPES = {
     id: 'temp',
     label: 'Temp 600 × 600',
     hint: 'generated · a TRUE 600 module',
+    // NOT OFFERED. It was a reference for what a true 600 module looks like,
+    // not a product anybody orders, and its name says as much — a Type list
+    // that ships with something called Temp in it is a list nobody trusts.
+    //
+    // Hidden rather than deleted, the same bargain Designer Textile makes
+    // above: the model, its guards and the dimensions it proves are all still
+    // here and still tested, one word brings it back, and a layout saved while
+    // it WAS offered still loads instead of coming back as a range this build
+    // has never heard of.
+    hidden: true,
     range: 'woodClassic',
     // The model built by scripts/build-tile-model.mjs, where its dimensions
     // live. It is here as a reference: unlike the supplied Grid_* files it sits
     // on a real 600 mm module — 595 of tile inside a 24 mm tee — so a field of
     // it lays out on round numbers and every seam is one shared tee.
     model: 'ceiling_tiles/Tile 600x600.glb',
+    // Hidden, and left asking for a perforation as it always did.
+    perforated: true,
     cols: 1,
     rows: 1,
     tileMm: { x: 595, z: 595 },
@@ -927,12 +1306,24 @@ export const TILE_TYPES = {
     // tile. A type that lists no sizes is offered all of them.
     sizes: ['600x600'],
   },
-  univicstrip: {
-    id: 'univicstrip',
-    label: 'Univic Strip',
+  // THE SUPPLIED BLOCK MODEL, SET ASIDE. Univic Strip is a ceiling-tile range
+  // on the 600 x 600 lay-in tile now (see PHOTO_FAMILIES), chosen over this
+  // file: 12 tiles of 1265 x 1289 mm matches no panel the range is sold in, and
+  // it wore Wood Classic's veneers rather than the strip finish.
+  //
+  // Hidden rather than deleted — the bargain Temp and Designer Textile make: the
+  // model, its guards and what they prove are all still here and still tested.
+  // Renamed, because `univicstrip` is the family's name now, and this table is
+  // read before the families are.
+  'univicstrip-block': {
+    id: 'univicstrip-block',
+    label: 'Univic Strip (block model)',
     hint: '12 tiles, strip ceiling',
+    hidden: true,
     range: 'woodClassic',
     model: 'ceiling_tiles/Ceiling Grid Univic Strip.fbx',
+    // Hidden, and left asking for a perforation as it always did.
+    perforated: true,
     // 12 tiles, 4 across by 3 down, each 1265 x 1289 mm — a module that matches
     // no panel size the range is sold in. See the note at the top of this file.
     cols: 4,
@@ -944,7 +1335,43 @@ export const TILE_TYPES = {
 /** The type a tile spec opens on, and the one every fallback uses. */
 export const DEFAULT_TILE_TYPE = 'wood-classic'
 
-export const tileTypeOf = (key) => TILE_TYPES[key] ?? TILE_TYPES[DEFAULT_TILE_TYPE]
+/**
+ * A Type per pattern family, built from what the folders hold.
+ *
+ * NOT ENTRIES IN TILE_TYPES. The families are read off disk — drop CT6's
+ * artwork in and it is a range, with no code to write — and a static list
+ * would have to be kept in step with a folder by hand, which is the one thing
+ * this codebase has repeatedly decided not to do.
+ *
+ * Everything else about them is the lay-in tile Wood Classic already is: the
+ * same Grid_* files, the same 595 mm square panel, one tile per block. What
+ * differs is the FACE — one printed image rather than a veneer with a
+ * perforation over it — which is what `range` says.
+ */
+export function patternType(family) {
+  if (!PATTERNS.families[family]) return null
+  const photo = PHOTO_FAMILIES[family]
+  // A family supplied in size folders says which sizes it is made in by having
+  // them; one supplied flat is the 595 square, unless PATTERN_SIZES says more.
+  const supplied = [...new Set(PATTERNS.families[family].map((t) => t.size).filter(Boolean))]
+  return {
+    id: family,
+    label: patternLabel(family),
+    hint: photo?.hint ?? 'printed lay-in tile',
+    range: 'pattern',
+    family,
+    printed: !photo,
+    cols: 1,
+    rows: 1,
+    tileMm: { x: 595, z: 595 },
+    // Square at 595 unless the family says otherwise — see PATTERN_SIZES.
+    sizes: PATTERN_SIZES[family] ?? (supplied.length ? supplied : ['600x600']),
+    ...(PATTERN_THICKNESSES[family] ? { thicknesses: PATTERN_THICKNESSES[family] } : {}),
+  }
+}
+
+export const tileTypeOf = (key) =>
+  TILE_TYPES[key] ?? patternType(key) ?? TILE_TYPES[DEFAULT_TILE_TYPE]
 
 /**
  * The ranges the picker offers, which is not every range that EXISTS.
@@ -952,7 +1379,29 @@ export const tileTypeOf = (key) => TILE_TYPES[key] ?? TILE_TYPES[DEFAULT_TILE_TY
  * A hidden one still loads, still reconciles and still renders — it is only
  * absent from the list of things you can choose.
  */
-export const tileTypesOffered = () => Object.values(TILE_TYPES).filter((t) => !t.hidden)
+export const tileTypesOffered = () => {
+  const families = PATTERNS.order.map(patternType).filter(Boolean)
+  return [
+    ...Object.values(TILE_TYPES).filter((t) => !t.hidden),
+    // the photographed families sit with the ranges, the printed ones after
+    ...families.filter((t) => !t.printed),
+    ...families.filter((t) => t.printed),
+  ]
+}
+
+/** Is this spec's range one printed face rather than a veneer or a fabric? */
+export const tileIsPattern = (p) => tileTypeOf(p?.ttype).range === 'pattern'
+
+/**
+ * The boards a type is actually made in.
+ *
+ * A type may narrow the range's list the same way it narrows the sizes, and
+ * one that says nothing gets all of them — so adding a board or a range needs
+ * no entry here. Read by the panel AND by reconcile, so a thickness the type
+ * does not offer cannot survive by being set from somewhere else.
+ */
+export const thicknessesForType = (ttype) =>
+  tileTypeOf(ttype)?.thicknesses ?? TILE_THICKNESSES
 
 /**
  * The sizes a type is actually made in, of those the folders publish.
@@ -961,9 +1410,57 @@ export const tileTypesOffered = () => Object.values(TILE_TYPES).filter((t) => !t
  * nothing gets all of them, so adding a range needs no entry here.
  */
 export function sizesForType(ttype) {
-  const only = TILE_TYPES[ttype]?.sizes
+  const only = tileTypeOf(ttype)?.sizes
   const published = tileSizeKeys()
+  // A PATTERN RANGE PUBLISHES ITS OWN SIZES, full stop.
+  //
+  // tileSizeKeys reads the WOOD manifest — the sizes that range has folders
+  // for — and a printed family has no per-size folders at all: one square
+  // artwork serves every panel it is pressed on. Intersecting would make a
+  // printed range sizeless whenever the wood manifest is missing, and would
+  // also silently drop Embossed's 600 x 1200, which the wood range does not
+  // publish and has no say over.
+  if (tileTypeOf(ttype)?.range === 'pattern') return only ?? []
+  if (only && !published.length) return only
   return only ? published.filter((k) => only.includes(k)) : published
+}
+
+/**
+ * The sizes and boards offered BEFORE a range is chosen.
+ *
+ * Size and thickness are asked ahead of the range now, so they cannot be read
+ * off it: the list is every size and every board that SOME offered range is
+ * made in. What a given range is not made in is said on the range instead —
+ * see tileRangeMisfit — rather than the answer above it being taken away.
+ */
+export function tileSizesOffered() {
+  const all = new Set(tileTypesOffered().flatMap((t) => sizesForType(t.id)))
+  const keys = Object.keys(TILE_SIZES).filter((k) => all.has(k))
+  return keys.length ? keys : tileSizeKeys()
+}
+
+export function tileThicknessesOffered() {
+  const all = new Set([...TILE_THICKNESSES, ...tileTypesOffered().flatMap((t) => t.thicknesses ?? [])])
+  return [...all].sort((a, b) => a - b)
+}
+
+/**
+ * Why a range cannot take the size and board already chosen — "600 × 600
+ * only" — or null when it can. The range picker greys a misfit out with this
+ * beside it, and reconcile drops a range that no longer fits, because the
+ * range is the LAST question: the answers above it win.
+ */
+export function tileRangeMisfit(ttype, { size = null, thickness = null } = {}) {
+  if (!ttype) return null
+  const sizes = sizesForType(ttype)
+  if (size && sizes.length && !sizes.includes(size)) {
+    return `${sizes.map((k) => TILE_SIZES[k]?.label ?? k).join(' or ')} only`
+  }
+  const boards = thicknessesForType(ttype)
+  if (thickness != null && !boards.includes(thickness)) {
+    return `${boards.join(' or ')} mm only`
+  }
+  return null
 }
 
 /**
@@ -986,16 +1483,70 @@ export const TILE_BLOCK = TILE_TYPES[DEFAULT_TILE_TYPE]
  */
 export function tileFinishOf(params, index) {
   const ov = params?.tileOverrides?.[index] ?? {}
+  // A block laid in a whole SET wears a different quarter on each tile. The
+  // code is built rather than looked up — <set>_<quarter> is what a set IS —
+  // so this stays a pure function the schedule and the renderer can both call.
+  const quarter = params?.patternSet
+    ? `${params.patternSet}_${setQuarter(index, params.cols ?? TILE_FIELD.default, params.rows ?? TILE_FIELD.default)}`
+    : null
   return {
     wood: ov.wood ?? params?.wood ?? null,
     perforation: ov.perforation ?? params?.perforation ?? null,
     textile: ov.textile ?? params?.textile ?? null,
+    // A tile's own pick still wins over the set, the same as over the block.
+    pattern: ov.pattern ?? quarter ?? params?.pattern ?? null,
     edited: Object.keys(ov).length > 0,
   }
 }
 
+/**
+ * What a tile is faced with, as it is ordered — or null before it is chosen.
+ *
+ * Whichever kind this range has: a printed or photographed face by its code
+ * (CT2-NC-03, Alpine Frost), a fabric by its key, a veneer by its panel code
+ * and perforation together.
+ */
+export const tileFacing = (f) =>
+  f.pattern ?? f.textile ?? ([f.wood, f.perforation].filter(Boolean).join(' + ') || null)
+
 /** How many tiles carry an edit of their own. */
 export const tileEditCount = (params) => Object.keys(params?.tileOverrides ?? {}).length
+
+/**
+ * How a block lays its file out: how many copies each way, and how far apart.
+ *
+ * ONE place, read by the code that DRAWS the block (useTileBlock) and the code
+ * that OUTLINES and picks it (tileFieldSize), so the two cannot disagree. They
+ * did: the outline and the pick box were one FILE's size whatever the field
+ * was, so a 3 x 2 block was outlined round its middle tile and could only be
+ * clicked there.
+ *
+ * A file holding one tile is repeated into a cols x rows field at the module;
+ * a file that is already a block is drawn as it came.
+ */
+export function tileFieldLayout(model, cols = 1, rows = 1) {
+  const single = (model?.count ?? 1) === 1
+  return {
+    single,
+    nx: single ? Math.max(1, cols | 0) : 1,
+    nz: single ? Math.max(1, rows | 0) : 1,
+    // The MODULE, in metres — rail centre to rail centre.
+    mx: (model?.moduleMm?.x ?? model?.tileMm?.x ?? 600) / 1000,
+    mz: (model?.moduleMm?.z ?? model?.tileMm?.z ?? 600) / 1000,
+  }
+}
+
+/**
+ * The drawn block's size in metres: the first copy to the last, plus one file.
+ * The copies are a module apart and centred on the block, so the field is
+ * (n − 1) modules plus one tile wide each way — the file's own size, rails
+ * included, at each end.
+ */
+export function tileFieldSize(model, cols = 1, rows = 1) {
+  if (!model?.size) return null
+  const { nx, nz, mx, mz } = tileFieldLayout(model, cols, rows)
+  return { x: (nx - 1) * mx + model.size.x, y: model.size.y, z: (nz - 1) * mz + model.size.z }
+}
 
 /** The block's size in metres, from the tile size the manifest measured. */
 export function tileBlockExtent(p) {
@@ -1029,16 +1580,21 @@ export function tileCells(p, pitch) {
  */
 export function emptyTileParams() {
   return {
+    // The RANGE, asked last — after the grid, the size and the board — with its
+    // own face (veneer, artwork, fabric) asked directly below it.
     ttype: null,
     // Asked BEFORE the finishes, because it decides which folder they are read
     // from. It never invalidates one already chosen — the two sizes publish the
     // same codes — but a colour picked from a list the size did not choose would
     // be a colour nobody was actually offered.
     size: null,
-    // Which grid the tile sits in — the 15 mm or 24 mm tee, the face the room
-    // sees. Asked because it is a different MODEL, not a different finish: the
-    // supplied set is four files, one per size and width.
+    // Which grid the tile sits in — Tegular 15 or 24 mm, or Silhouette — the
+    // face the room sees. Asked because it is a different MODEL, not a
+    // different finish.
     grid: null,
+    // What colour that grid is drawn in: a key of GRID_COLOURS. Visualisation
+    // only — the grid is not supplied and never reaches the schedule.
+    gridColour: null,
     // The board, in millimetres. Specification only — see TILE_THICKNESSES.
     thickness: null,
     wood: null,
@@ -1049,6 +1605,11 @@ export function emptyTileParams() {
     // read from different maps, and one name for both is how a field ends up
     // validated against the wrong list.
     textile: null,
+    // A whole SET — 'CT5-NC-01' — laid 2 x 2 and repeated across the block, or
+    // null for one panel on every tile. See setQuarter. `pattern` still names a
+    // panel when this is set (the set's A), so everything that asks "is there
+    // artwork" goes on getting a real code.
+    patternSet: null,
     // How far the block hangs below the slab. Not one of the four decisions a
     // tile spec is made of — it has a sensible default and is not asked for
     // before Place lights up, the same bargain the baffle drop makes.
@@ -1070,15 +1631,19 @@ export function emptyTileParams() {
   }
 }
 
+// THE CLIENT'S ORDER: the grid and its colour, then the tile's size and board,
+// then the range — and under the range, whatever that range's face is made of.
+// The ceiling's dimensions and the X x Y count come first on screen and are not
+// in here, because neither is ever unanswered: the zone is the room's and the
+// count opens at 1 x 1.
 const TILE_REQUIRED = [
-  ['ttype', 'Type'],
-  ['size', 'Size'],
-  ['grid', 'Grid'],
-  // After the two that decide the MODEL and before the ones that decide the
-  // face, because that is the order the panel asks them in: what the tile is,
-  // then what it looks like.
+  ['grid', 'Grid type'],
+  ['gridColour', 'Grid colour'],
+  ['size', 'Tile size'],
   ['thickness', 'Thickness'],
+  ['ttype', 'Range'],
   ['textile', 'Fabric'],
+  ['pattern', 'Pattern'],
   ['wood', 'Base colour'],
   ['perforation', 'Perforation'],
 ]
@@ -1098,10 +1663,54 @@ export function tileRequired(p) {
   // and carries no perforation — the PF codes are Wood Classic's — so asking
   // for either would be the Univic Strip fault again in a different range.
   const fabric = spec.range === 'designerTextile'
+  const printed = spec.range === 'pattern'
+  // Nothing below the range is asked until there IS one: the face is the
+  // range's own, and listing Wood Classic's base colour as "still to choose"
+  // before anybody has picked Wood Classic would be guessing.
+  const face = new Set(['textile', 'pattern', 'wood', 'perforation'])
   return TILE_REQUIRED
-    .filter(([k]) => k !== 'grid' || asksGrid)
+    .filter(([k]) => !face.has(k) || p?.ttype != null)
+    .filter(([k]) => (k !== 'grid' && k !== 'gridColour') || asksGrid)
     .filter(([k]) => (k === 'textile' ? fabric : true))
-    .filter(([k]) => (k === 'wood' || k === 'perforation' ? !fabric : true))
+    // A printed range asks for its ARTWORK and nothing else: the face is one
+    // image, so there is no base colour under it and no perforation over it.
+    .filter(([k]) => (k === 'pattern' ? printed : true))
+    .filter(([k]) => (k === 'wood' || k === 'perforation' ? !(fabric || printed) : true))
+    // And only the perforated veneer range asks for a perforation: Wood
+    // Classic is the veneer alone.
+    .filter(([k]) => (k === 'perforation' ? !!spec.perforated : true))
+}
+
+/** Does this spec's range lay a perforation over its veneer? */
+export const tileIsPerforated = (p) => !!tileTypeOf(p?.ttype).perforated
+
+/**
+ * Schema 4 split Wood Classic in two. A document written before it holds
+ * every perforated tile as `wood-classic`, and reading that as the new,
+ * unperforated Wood Classic would silently take the perforation off every
+ * ceiling anybody saved. So an older document's Wood Classic tile that carries
+ * a perforation anywhere — on the block or on one tile — opens as Perforation.
+ * Run on the RAW params, before reconcile, which would otherwise drop it.
+ */
+export const PERFORATION_SPLIT_VERSION = 4
+/**
+ * Schema 5 made the grid's colour a question. Every block saved before it was
+ * drawn in a black grid, so that is what it opens in — not unanswered, which
+ * would turn every saved ceiling into a half-specified one.
+ */
+export const GRID_COLOUR_VERSION = 5
+export function migrateTileParams(params, version) {
+  const v = Number(version) || 1
+  let out = params
+  if (v < PERFORATION_SPLIT_VERSION && out?.ttype === 'wood-classic') {
+    const perforated = out.perforation != null
+      || Object.values(out.tileOverrides ?? {}).some((ov) => ov?.perforation != null)
+    if (perforated) out = { ...out, ttype: 'perforated' }
+  }
+  if (v < GRID_COLOUR_VERSION && out && out.gridColour == null) {
+    out = { ...out, gridColour: DEFAULT_GRID_COLOUR }
+  }
+  return out
 }
 
 export function tileMissingFields(p) {
@@ -1116,16 +1725,30 @@ export const tileReadyToPlace = (p) => tileMissingFields(p).length === 0
 /** Normalise a tile spec — the tile counterpart of reconcile(). */
 export function reconcileTile(p = {}) {
   const known = (list, v) => (list.some((x) => x.code === v) ? v : null)
-  const ttype = TILE_TYPES[p.ttype] ? p.ttype : null
-  const spec = tileTypeOf(ttype)
-  // A size the folders do not publish is dropped, the same as an unknown code.
-  // A size the folders do not publish is dropped, and so is one the chosen TYPE
-  // is not made in — Temp is a square model, and a 2:1 panel on it would be a
-  // wide photograph stretched over a square tile.
-  const offered = ttype ? sizesForType(ttype) : tileSizeKeys()
+  // A PATTERN FAMILY IS A TYPE TOO, and it is not in TILE_TYPES — the
+  // families are read off disk. Checking the static table alone dropped
+  // every printed range back to null, which reads as 'no range chosen' and
+  // makes the spec unplaceable.
+  const named = (TILE_TYPES[p.ttype] || patternType(p.ttype)) ? p.ttype : null
+  // A size nothing is made in is dropped, the same as an unknown code. Checked
+  // against every range, not the chosen one: the size is asked BEFORE the
+  // range now, so it is the range that has to fit the size and not the other
+  // way round.
+  const offered = [...new Set([...tileSizesOffered(), ...(named ? sizesForType(named) : [])])]
   const size = TILE_SIZES[p.size] && (!TILE_FINISHES.ready || offered.includes(p.size))
     ? p.size
     : null
+  const boards = [...new Set([...tileThicknessesOffered(), ...(named ? thicknessesForType(named) : [])])]
+  const thickness = boards.includes(p.thickness) ? p.thickness : null
+  // THE RANGE IS THE LAST QUESTION, so the answers above it win. A range not
+  // made in the size or board already chosen — Floral at 600 x 1200, Embossed
+  // at 12 mm — is dropped, and its artwork with it, rather than the size being
+  // taken back. The picker greys those ranges out, so this is reached only by
+  // changing the size or board after the range: the same bargain a cloud's
+  // shape makes with its size.
+  const misfit = !!tileRangeMisfit(named, { size, thickness })
+  const ttype = misfit ? null : named
+  const spec = tileTypeOf(ttype)
   // A grid width the models do not publish is dropped, the same as a size. The
   // Univic Strip range is one file and has no choice to make, so it takes the
   // width its own frame measures rather than being asked.
@@ -1147,7 +1770,7 @@ export function reconcileTile(p = {}) {
     const live = !TILE_FINISHES.ready || !size
     const keep = {}
     if (ov?.wood != null && (live || woodOf(size, ov.wood))) keep.wood = ov.wood
-    if (ov?.perforation != null && (live || perforationOf(size, ov.perforation))) {
+    if (ov?.perforation != null && spec.perforated && (live || perforationOf(size, ov.perforation))) {
       keep.perforation = ov.perforation
     }
     // The fabric map is fetched from the CDN, so "not ready" and "not a real
@@ -1155,8 +1778,33 @@ export function reconcileTile(p = {}) {
     if (ov?.textile != null && (!textileReady() || panelFor(ov.textile))) {
       keep.textile = ov.textile
     }
+    // Checked against the CHOSEN FAMILY's folder, not against every family:
+    // CT2-NC-01 is not a code the Floral range has, and a tile wearing one
+    // range's artwork inside another range's block is a spec nobody can order.
+    const ovPattern = currentPattern(spec.family, ov?.pattern)
+    if (ovPattern != null && (!PATTERNS.ready || patternOf(spec.family, ovPattern))) {
+      keep.pattern = ovPattern
+    }
     if (Object.keys(keep).length) overrides[i] = keep
   }
+
+  // A RANGE WITH NO ARTWORK CARRIES NONE. Every static range — Wood Classic,
+  // Designer Textile, Temp — is veneer or fabric, and a pattern brought over
+  // from a printed one used to stay: the block drew in veneer while the
+  // schedule, which reads the artwork first, ordered Floral panels for it. Only
+  // a range KNOWN to be unprinted drops it, so a printed one whose listing has
+  // not loaded yet keeps its artwork rather than losing it. A range dropped
+  // for not fitting the size takes its artwork with it, for the same reason.
+  const unprinted = !!TILE_TYPES[ttype] || misfit
+
+  // A set the chosen family does not have is dropped, like a code — and one it
+  // does have holds `pattern` on its own first panel, so the two can never
+  // name different designs.
+  const patternSet = unprinted
+    ? null
+    : PATTERNS.ready && spec.family
+      ? (patternSetOf(spec.family, p.patternSet) ? p.patternSet : null)
+      : p.patternSet ?? null
 
   return {
     ...p,
@@ -1168,24 +1816,41 @@ export function reconcileTile(p = {}) {
     // saved layout can outlive the file it named. Checked against the CHOSEN
     // size's folder: the two publish the same codes today, and this is what
     // notices on the day one of them does not.
+    // The same bargain as wood and fabric: a code the folder no longer holds
+    // is dropped rather than kept as a name nothing loads from. `family` comes
+    // off the TYPE, so switching range drops the artwork with it — CT5's codes
+    // mean nothing in CT3.
+    patternSet,
+    pattern: unprinted
+      ? null
+      : patternSet
+      ? `${patternSet}_1`
+      : PATTERNS.ready && spec.family
+        ? known(patternsFor(spec.family), currentPattern(spec.family, p.pattern))
+        : p.pattern ?? null,
     wood: TILE_FINISHES.ready && size ? known(woodsFor(size), p.wood) : p.wood ?? null,
-    perforation: TILE_FINISHES.ready && size
-      ? known(perforationsFor(size), p.perforation)
-      : p.perforation ?? null,
+    // Wood Classic is the veneer alone: a perforation brought from the
+    // Perforation range — or from a file — is dropped, not hidden.
+    perforation: !spec.perforated
+      ? null
+      : TILE_FINISHES.ready && size
+        ? known(perforationsFor(size), p.perforation)
+        : p.perforation ?? null,
     // Checked against the panel map rather than a size's folder: a fabric is
     // one 1200 x 2800 sheet and a tile takes a crop of it, so the same key is
     // valid at every tile size. Kept as written while the map is still coming,
     // for the same reason the veneer is.
     textile: textileReady() ? (panelFor(p.textile) ? p.textile : null) : p.textile ?? null,
-    // A thickness the range is not made in is dropped, the same as a size. It
-    // survives a change of size, range or grid untouched: a 25 mm board is a
-    // 25 mm board whichever tile is cut from it, and none of those choices
-    // narrows the list.
-    thickness: TILE_THICKNESSES.includes(p.thickness) ? p.thickness : null,
+    // A board nothing is made in is dropped. One the RANGE is not made in drops
+    // the range instead — see `misfit` above — because the board is asked first.
+    thickness,
     // The block comes FROM the type: the two ranges are 3 x 6 and 4 x 3 on
     // different tiles, so carrying one range's block onto the other would put a
     // Wood Classic ceiling on a Univic Strip footprint.
     grid,
+    // A colour that is not one of the grid's is dropped, and a range with its
+    // frame built in has no grid to colour.
+    gridColour: !spec.model && GRID_COLOURS[p.gridColour] ? p.gridColour : null,
     // Measured off the resolved MODEL when there is one, so a block carries the
     // numbers of the file it will actually draw. Falls back to the range's own
     // while the manifest is still loading.
@@ -1209,7 +1874,6 @@ export function reconcileTile(p = {}) {
 // the model
 // ---------------------------------------------------------------------------
 
-const modelUrl = (file) => `${BASE}models/${file.split('/').map(encodeURIComponent).join('/')}`
 
 // Per TYPE, because each range is its own file now and both can be on the
 // ceiling at once. Keyed by type rather than by filename so a caller never has
@@ -1293,22 +1957,19 @@ export function planarTileUV(geometry, force = false) {
 // ---------------------------------------------------------------------------
 
 /**
- * Grid Support: the rod a tile block hangs from, supplied as its own file.
+ * The suspension rod a tile block hangs from, supplied as its own file —
+ * `new/Suspension Rod.fbx`, "which will act as suspension rod for the grid",
+ * replacing Grid Support.fbx (still on disk).
  *
- * MEASURED, not assumed. 343.52 mm long on a 16.45 x 18.99 mm section, with a
- * 12 x 12 mm socket at one end and a flat fixing plate at the other, and
- * nothing at all between 48 and 333 mm — a plain prismatic shaft has vertices
- * only where it ends, which is the same thing splitAtHeight had to know about
- * the Univic Strip rods.
- *
- * It is modelled at (6250, 3710, -1060) mm and lying on Z, like every other
- * supplied file: at ceiling height and off to one side, in the orientation its
- * own scene used. So it is re-cut on load — never in the file — onto the one
- * contract a tile block already keeps: X/Z centred, BASE AT y = 0, rising +Y,
- * in metres. That is what lets TileSet scale it by drop / rodHeight without
- * knowing anything about it.
+ * MEASURED, not assumed: 828 mm long on an 11.8 x 12.8 mm section, modelled
+ * STANDING — rising from the grid at y = 3158 mm to the slab at 3986 — and off
+ * to one side at (-5802, 647) mm, like every other supplied file. So it is
+ * re-cut on load, never in the file, onto the one contract a tile block keeps:
+ * X/Z centred, BASE AT y = 0, rising +Y, in metres. That is what lets TileSet
+ * scale it by drop / rodHeight without knowing anything about it. The loader
+ * measures which way a rod lies; this one already stands, so nothing turns.
  */
-export const GRID_SUPPORT_FILE = 'ceiling_tiles/Grid Support.fbx'
+export const GRID_SUPPORT_FILE = 'ceiling_tiles/new/Suspension Rod.fbx'
 
 /**
  * Which end of the rod meets the slab.
@@ -1439,7 +2100,7 @@ export function loadTileModel(p = { ttype: DEFAULT_TILE_TYPE }) {
     const keep = [
       ...ordered.map((m) => [m, true]),
       ...sorted.bodies.map((m) => [m, false]),
-      ...sorted.grid.map((m) => [m, false]),
+      ...sorted.grid.map((m) => [m, false, true]),
     ]
     // The rods live in the same mesh as the frame and are separated out here.
     // They are drawn on their own group and SCALED to the drop, because the file
@@ -1456,7 +2117,7 @@ export function loadTileModel(p = { ttype: DEFAULT_TILE_TYPE }) {
     let backTris = 0
     let panelKind = false
 
-    for (const [o, isFace] of keep) {
+    for (const [o, isFace, isGrid = false] of keep) {
       // splitAtHeight copies the ORIGINAL attribute values, so both halves are
       // still in the node's own space and get baked exactly like a whole one.
       const cut = isFace ? { below: null, above: null }
@@ -1512,6 +2173,9 @@ export function loadTileModel(p = { ttype: DEFAULT_TILE_TYPE }) {
         panelKind = cut.noTop
       }
       mesh.userData.tileFace = isFace
+      // The grid's own pieces, so a block can draw them in the colour asked
+      // for — see GRID_COLOURS. The rods split off above keep the file's.
+      mesh.userData.tileGrid = isGrid
       if (isFace) mesh.userData.tilePlane = panelKind
       // The index a per-tile override is keyed by. Put on the face itself, so a
       // click in the focus editor names a tile without anything having to work
@@ -1621,6 +2285,34 @@ export function loadTileModel(p = { ttype: DEFAULT_TILE_TYPE }) {
  * one finish would be 48 MB of nothing.
  */
 const finishes = new Map() // "size|wood|perf" -> Promise<Texture>
+
+/**
+ * The same bargain for a printed face.
+ *
+ * ONE TEXTURE PER ARTWORK, not one per block. A pattern block is a single
+ * tile, so nine of them on a ceiling asked for nine separate 1024² uploads of
+ * the same picture — and under a software renderer two of four came back blank,
+ * which is what this was found by. The wood path has had this cache since it
+ * was twelve tiles wearing one panel; a range of one tile needs it more, not
+ * less, because the blocks multiply instead of the tiles inside them.
+ */
+const patternTex = new Map() // "family|code|panel" -> Promise<Texture>
+
+export function tilePattern(family, code, opts) {
+  // THE PANEL IS PART OF THE KEY. The same artwork repeats once on a square
+  // tile and twice on a 600 x 1200 one, so two panels wearing one code are two
+  // textures — the same reason the wood cache keys on its size.
+  const t = opts?.tileMm
+  const key = `${family}|${code}|${Math.round(t?.x ?? 0)}x${Math.round(t?.z ?? 0)}`
+  if (!patternTex.has(key)) {
+    patternTex.set(key, tilePatternTexture(family, code, opts).catch((e) => {
+      console.warn('[tiles] pattern', key, e.message)
+      patternTex.delete(key)
+      return null
+    }))
+  }
+  return patternTex.get(key)
+}
 
 export function tileFinish(sizeKey, woodCode, perforationCode, opts) {
   // The SIZE is part of the key: the same code names a square panel in one

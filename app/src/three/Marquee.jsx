@@ -170,7 +170,10 @@ export function useMarquee(g) {
     selectMany(d.additive ? [...d.was, ...hit] : hit)
   }
 
-  return { rect, start, move, end }
+  // Whether a marquee drag is under way — while it is, the ceiling keeps the
+  // pointer even over a set behind it (see setBehind in CeilingGrid).
+  const dragging = () => drag.current != null
+  return { rect, start, move, end, dragging }
 }
 
 /**

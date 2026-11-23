@@ -62,10 +62,12 @@ export const PLACE_COLOUR = {
 /**
  * What the ceiling is judged against.
  *
- * Asked for as white, grey and dark grey. Spread across the range rather than
- * bunched: a picker whose options all read the same is a picker with one
- * option. The colour input beside them takes anything at all, which is why
- * gridLineColour below derives its answer instead of pairing with these three.
+ * Asked for as white, grey and dark grey, with a colour input beside them;
+ * then "keep only grey and white options as background color, no need for
+ * custom colors". So two, and nothing else — see offeredBackground for a
+ * colour saved while there were more. gridLineColour below still derives its
+ * answer rather than pairing with these: it was written for anything, and
+ * costs nothing to keep that way.
  *
  * White is an off-white. A true #ffffff canvas sits flush against the sidebar,
  * which is also white in the light theme, and takes the edge off a pale panel
@@ -78,8 +80,35 @@ export const PLACE_COLOUR = {
 export const BACKGROUNDS = [
   { name: 'White', hex: '#f4f6f8' },
   { name: 'Grey', hex: '#9aa0a6' },
-  { name: 'Dark grey', hex: '#3c4147' },
 ]
+
+/** How light a colour looks, 0 to 1 (sRGB luminance) — or null if it is not one. */
+const lightness = (hex) => {
+  const m = /^#?([0-9a-f]{6})$/i.exec(String(hex ?? '').trim())
+  if (!m) return null
+  const n = parseInt(m[1], 16)
+  return (0.2126 * ((n >> 16) & 255) + 0.7152 * ((n >> 8) & 255) + 0.0722 * (n & 255)) / 255
+}
+
+/**
+ * The background offered nearest to any colour: itself if it is one of them,
+ * otherwise whichever is nearer in lightness, and White for anything that is
+ * not a colour at all.
+ *
+ * Every background goes through it (setBackground). A session or a draft
+ * saved while Dark grey and a custom colour were on offer would otherwise open
+ * on a colour the picker cannot show as chosen — a picker with nothing
+ * selected, which reads as broken. A dark one comes back Grey, a light one
+ * White.
+ */
+export function offeredBackground(hex) {
+  const exact = BACKGROUNDS.find((b) => b.hex.toLowerCase() === String(hex ?? '').trim().toLowerCase())
+  if (exact) return exact.hex
+  const l = lightness(hex)
+  if (l == null) return BACKGROUNDS[0].hex
+  return BACKGROUNDS.reduce((best, b) =>
+    (Math.abs(lightness(b.hex) - l) < Math.abs(lightness(best.hex) - l) ? b : best)).hex
+}
 
 /**
  * The setting-out grid's line colour, for a given background.

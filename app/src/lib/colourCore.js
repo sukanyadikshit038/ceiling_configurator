@@ -1,6 +1,6 @@
 // Colour Core Fabric — real photographed panels, served from CloudFront.
 //
-// The map in public/colour-core-textures.json pairs 3 weave structures with 19
+// The map in assets/colour-core-textures.json pairs 3 weave structures with 19
 // colours: 57 panels, each a 3402 x 7937 JPEG of 3-9 MB. That is the whole
 // difficulty. A decoded panel costs about 103 MB of GPU memory, so the rule
 // here is ONE full-resolution panel alive at a time:
@@ -21,8 +21,8 @@
 import * as THREE from 'three'
 import { applyColourCoreSwatches } from './catalog.js'
 import { maxAnisotropy } from './gpu.js'
+import { catalogUrl } from './assets.js'
 
-const BASE = import.meta.env?.BASE_URL ?? '/'
 
 /** Filled by loadColourCore(). Live objects, like ROOMS and MODELS. */
 export const COLOUR_CORE = {
@@ -223,7 +223,7 @@ export function applyColourCoreManifest(data) {
 
 export async function loadColourCore() {
   try {
-    const res = await fetch(`${BASE}colour-core-textures.json`)
+    const res = await fetch(catalogUrl('colour-core'))
     if (!res.ok) return null
     const data = await res.json()
     applyColourCoreManifest(data)

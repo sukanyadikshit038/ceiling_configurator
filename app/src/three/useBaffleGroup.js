@@ -8,11 +8,12 @@
 import { useEffect, useMemo, useSyncExternalStore } from 'react'
 import * as THREE from 'three'
 import { buildBaffleSet, disposeGroup, finishMaterial } from '../lib/baffle.js'
-import { buildModelRun, modelMinDrop, runDropOffset } from '../lib/modelFins.js'
-import { baffleExtent, baffleOffsets, parseWidth } from '../lib/catalog.js'
+import { buildModelRun, modelMinDrop, runDropOffset, topEdgeMaterial } from '../lib/modelFins.js'
+import { BAFFLE_TYPES, baffleExtent, baffleOffsets, parseWidth } from '../lib/catalog.js'
 import { subscribe as subscribeModels, ensureLoaded, partsOf, getModelEntry } from '../lib/models.js'
 import { subscribe as subscribeColourCore, getVersion as colourCoreVersion } from '../lib/colourCore.js'
 import { subscribeTextile, textileVersion } from '../lib/textiles.js'
+import { subscribePanels, panelsVersion } from '../lib/textures.js'
 
 /**
  * The loaded parts of a manifest model, or null while it loads or if it failed.
@@ -50,6 +51,8 @@ export function useBaffleGroup(params) {
   // And the same for a Designer Textile sheet: 275 panels live on a CDN, so one
   // is fetched the first time it is worn and the set rebuilds when it lands.
   const textile = useSyncExternalStore(subscribeTextile, textileVersion, () => 0)
+  // And a VMT panel (Wood Classic, Concrete), fetched the first time it is worn.
+  const panels = useSyncExternalStore(subscribePanels, panelsVersion, () => 0)
 
   // Per-axis scale that takes the authored model to its chosen size.
   const modelScale = useMemo(() => {
@@ -76,8 +79,8 @@ export function useBaffleGroup(params) {
         finishMaterial(family ?? 'pet-solid', colour, {
           repeatX: Math.max(1, (params.sizeMm?.l ?? 1000) / 500),
           repeatY: Math.max(1, (params.sizeMm?.h ?? 500) / 500),
-          // so a SHEET family steps one strip per fin here too, the way a
-          // parametric run does — successive cuts from the same panel
+          // so a SHEET family is cut here exactly as a parametric run is —
+          // FIN_CUT decides whether every fin gets the same cut
           finIndex: i,
           // Alternate mirrored, the same set-level choice a parametric run has
           // honoured all along — buildModelRun already hands the fin's index to
@@ -92,7 +95,14 @@ export function useBaffleGroup(params) {
           // a photographed panel is cropped to the fin at true scale
           lengthMm: params.sizeMm?.l,
           depthMm: params.sizeMm?.h,
-        }))
+          // ...over the part of the map this model's faces really use, which on
+          // Blade Standard is seven per cent of it (see faceUVBand)
+          faceBand: modelParts.finset.unit.faceBand,
+          // Signature Ombré's split — the set's, on every fin
+          blend: params.blend,
+        }),
+        // Blade: its top edge white — see BAFFLE_TYPES.blade.topEdge.
+        { topEdge: BAFFLE_TYPES[params.btype]?.topEdge ? topEdgeMaterial(BAFFLE_TYPES[params.btype].topEdge) : null })
     }
 
     // Not a run: the file is one object, repeated as whole copies. The scale
@@ -106,7 +116,7 @@ export function useBaffleGroup(params) {
       run.add(copy)
     }
     return run
-  }, [params, modelParts, modelScale, colourCore, textile])
+  }, [params, modelParts, modelScale, colourCore, textile, panels])
 
   useEffect(() => {
     // A model run shares the registry's geometry and, unless a fin has been

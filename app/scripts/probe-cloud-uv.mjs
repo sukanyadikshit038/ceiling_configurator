@@ -14,11 +14,12 @@
 
 import fs from 'node:fs'
 import path from 'node:path'
+import { ASSET_DIR } from '../../server/paths.mjs'
 import '../scripts/build-manifest.mjs'   // for its DOM stubs
 import * as THREE from 'three'
 import { classifyCloudMeshes, normaliseCloudUV } from '../src/lib/clouds.js'
 
-const MODELS = path.resolve('public/models')
+const MODELS = path.join(ASSET_DIR, 'models')
 const manifest = JSON.parse(fs.readFileSync(path.join(MODELS, 'manifest.json'), 'utf8'))
 
 /** Least-squares fit of w ≈ a*x + b*z + c over n samples. Returns [a,b,c]. */

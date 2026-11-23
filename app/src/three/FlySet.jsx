@@ -19,60 +19,27 @@
 //   separate parts, and stretching those in place would pull them away from each
 //   other. So the assembly stays rigid and an extension is drawn above it, at
 //   the four points the model itself hangs from — see hangersOf in lib/fly.
+//
+//   ONE WING AT A TIME, as a Pebble is a pebble at a time — "same like
+//   pebble": with the paint tool a left click paints the wing under the
+//   pointer and a right click the whole Fly; the wing chosen in the editor,
+//   the one under the paint and the ones a lit colour chip counts glow.
 
 import { useEffect, useMemo, useRef, useState } from 'react'
 import * as THREE from 'three'
 import { useThree } from '@react-three/fiber'
-import { useStore, useAccent } from '../lib/store.js'
-import { BoxOutline } from './Outline.jsx'
+import { useStore, useAccent, bomHighlightOf } from '../lib/store.js'
+import EditChip from './EditChip.jsx'
+import TurnHandles, { overTurnHandle, CLASH_COLOUR } from './TurnHandles.jsx'
+import { paintDown, paintCursor, painting } from './paintPointer.js'
+import { isLeft } from './pointer.js'
+import { BoxOutline, BOM_HIGHLIGHT } from './Outline.jsx'
 import { footprint, pointToCell } from '../lib/grid.js'
-import {
-  loadFlyModel, flyModel, subscribeFlyModel, flyFor, flyExtent, flyWingTexture,
-  FLY_WING,
-} from '../lib/fly.js'
-import { subscribeTextile, panelFor } from '../lib/textiles.js'
-import { maxAnisotropy } from '../lib/gpu.js'
-
-/** The Fly for a size, loaded once and shared. */
-function useFly(size) {
-  const entry = size != null ? flyFor(size) : null
-  const id = entry?.id ?? null
-  const [model, setModel] = useState(() => (id ? flyModel(id) : null))
-  useEffect(() => {
-    setModel(id ? flyModel(id) : null)
-    const off = subscribeFlyModel(() => setModel(id ? flyModel(id) : null))
-    if (id) loadFlyModel(id)
-    return off
-  }, [id])
-  return model
-}
-
-/**
- * A private copy, with the wings on one material of their own.
- *
- * Cloned because an Object3D has one parent and two placed Flys would steal the
- * model from each other. ONE material for all the wings rather than one each:
- * they are the same cloth at the same crop, so a second material would be a
- * second upload of the same thing and a second chance for them to disagree.
- *
- * The hardware keeps the grey build-fly gave it and is never touched.
- */
-function useFlyParts(model) {
-  return useMemo(() => {
-    if (!model) return null
-    const object = model.object.clone(true)
-    const wingMat = new THREE.MeshStandardMaterial({
-      color: 0xffffff, roughness: 0.95, metalness: 0,
-    })
-    const wings = []
-    object.traverse((o) => {
-      if (!o.isMesh) return
-      o.raycast = () => {}
-      if (o.userData?.flyWing) { o.material = wingMat; wings.push(o) }
-    })
-    return { object, wingMat, wings }
-  }, [model])
-}
+import { flyExtent } from '../lib/fly.js'
+import { pebbleOnRay } from '../lib/pebble.js'
+import { turnedOutlines } from '../lib/pieceTurns.js'
+// The model, its parts and its cloth, shared with the Isolate view.
+import { useFly, useFlyParts, useFlyFinish } from './useFlyModel.js'
 
 export default function FlySet({ item, g }) {
   // The selection colour follows the theme; see lib/theme.js.
@@ -89,49 +56,58 @@ export default function FlySet({ item, g }) {
   const preview = useStore((s) => s.preview)
 
   const controls = useThree((s) => s.controls)
-  const [hovered, setHovered] = useState(false)
+  // One hover across the whole ceiling, held in the store so the edit chip
+  // can keep it while the pointer crosses onto it — see EditChip.
+  const hovered = useStore((s) => s.hoverId === item.id)
+  const hover = useStore((s) => s.hover)
+  const unhover = useStore((s) => s.unhover)
   const drag = useRef(null)
 
   const selected = selectedIds.includes(item.id)
+  // What the lit BOM line counts of this set — 'all', or fin indexes. See
+  // bomHighlightOf: the same array back every time, so this re-renders only
+  // when the highlight or the ceiling actually changes.
+  const lit = useStore((s) => bomHighlightOf(s.items, s.bomHighlight).get(item.id) ?? null)
   const model = useFly(item.params.size)
   const parts = useFlyParts(model)
+  useFlyFinish(parts, model, item.params)
+  // The wing chosen in the editor's plan of this Fly, if it is this one — the
+  // store's part pick, shared with the Pebble's.
+  const picked = useStore((s) => (s.pebblePick?.id === item.id ? s.pebblePick.index : null))
+  // The piece with the turn handles on it, if it is one of this set's — see TurnHandles.
+  const turning = useStore((s) => (s.turnPick?.id === item.id ? s.turnPick.index : null))
+  // ...and touching something mid-drag: that piece glows red (TurnHandles).
+  const clashing = useStore((s) => (s.turnClash?.id === item.id ? s.turnClash.index : null))
+  // The wing under the pointer while painting — what a left click paints.
+  const [paintOver, setPaintOver] = useState(null)
+  const inner = useRef(null)
+  const rightDown = useRef(null)
 
-  // Bumped when a fabric sheet lands. A Fly placed before its cloth downloaded
-  // has nothing to paint yet, and without this it would sit on its fallback
-  // colour until something else happened to re-render it.
-  const [sheets, setSheets] = useState(0)
-  useEffect(() => subscribeTextile(() => setSheets((n) => n + 1)), [])
-
-  const colour = item.params.colour
-
+  // LIT, a wing at a time, as a Pebble's pebbles are: a glow on its own
+  // material. The whole Fly is still a box when its schedule line is lit.
+  const litOnes = Array.isArray(lit) ? lit : []
+  const glow = (parts?.wingMats ?? []).map((_, i) => (
+    i === clashing ? 'clash' : i === paintOver || i === picked || i === turning ? 'pick' : litOnes.includes(i) ? 'bom' : ''
+  )).join('|')
   useEffect(() => {
-    if (!parts) return undefined
-    // The shade's flat colour first, so a Fly reads as the right colour while
-    // its sheet is still coming rather than flashing white. The panel map knows
-    // the hex; there is no swatch family to ask, because Fly's ten shades are
-    // ten of the 275 rather than a range of their own.
-    const hex = panelFor(colour)?.hex ?? '#c9c9c9'
-    parts.wingMat.color.set(hex)
-    parts.wingMat.map = null
-    parts.wingMat.needsUpdate = true
-    if (!colour) return undefined
-
-    let live = true
-    flyWingTexture(colour, { wing: FLY_WING }).then((tex) => {
-      // The Fly may have been replaced or unmounted while the sheet was
-      // downloading; painting onto a material nobody holds is how a disposed
-      // one gets used.
-      if (!live || !tex || !parts.wingMat) return
-      tex.anisotropy = maxAnisotropy()
-      parts.wingMat.map = tex
-      // White underneath, or the dye would be multiplied by itself.
-      parts.wingMat.color.set('#ffffff')
-      parts.wingMat.needsUpdate = true
+    if (!parts) return
+    const how = glow.split('|')
+    parts.wingMats.forEach((m, i) => {
+      if (how[i] === 'clash') { m.emissive.set(CLASH_COLOUR); m.emissiveIntensity = 0.85 }
+      else if (how[i] === 'pick') { m.emissive.set(accent); m.emissiveIntensity = 0.45 }
+      else if (how[i] === 'bom') { m.emissive.set(BOM_HIGHLIGHT); m.emissiveIntensity = 0.5 }
+      else { m.emissive.set(0x000000); m.emissiveIntensity = 0 }
     })
-    return () => { live = false }
-  }, [parts, colour, sheets])
+  }, [parts, glow, accent])
 
-  useEffect(() => () => parts?.wingMat.dispose(), [parts])
+  /** The wing under the pointer: the ray in the Fly's own frame, met at each wing's height. */
+  const wingUnder = (e) => {
+    if (!inner.current || !model?.outlines) return null
+    inner.current.updateWorldMatrix(true, false)
+    const ray = e.ray.clone().applyMatrix4(inner.current.matrixWorld.clone().invert())
+    // Each wing where it is turned to (pieceTurns), not where it was drawn.
+    return pebbleOnRay(turnedOutlines(model.outlines, item.params.pieceTurns), ray.origin.toArray(), ray.direction.toArray())
+  }
 
   const fp = footprint(item, g)
   const x = g.originX + (fp.i0 + fp.ci / 2) * g.pitch
@@ -151,7 +127,29 @@ export default function FlySet({ item, g }) {
   }
 
   const onDown = (e) => {
+    // A RIGHT press with the paint tool is remembered — let go without moving,
+    // it paints the whole Fly (onUp). Not stopped: a right drag still pans.
+    if (painting() && (e.button ?? e.nativeEvent?.button) === 2 && !spacePan) {
+      rightDown.current = { x: e.nativeEvent.clientX, y: e.nativeEvent.clientY }
+      return
+    }
+    // The left button only — right and middle go on to the camera. See pointer.js.
+    if (!isLeft(e)) return
+    // A press on a turn handle is the handle's, not a move of the set.
+    if (overTurnHandle(e)) return
     if (spacePan) return
+    // THE PAINT TOOL, A WING AT A TIME: a left click paints (or picks) the
+    // wing under it. Over the frame there is no wing, and it says how to
+    // paint the whole.
+    if (painting()) {
+      e.stopPropagation()
+      const s = useStore.getState()
+      const at = wingUnder(e)
+      if (at != null) s.paintClick(item.id, at, { onCeiling: true })
+      else s.sayPaint('Click on a wing to paint it — or right-click to paint the whole Fly.', false)
+      return
+    }
+    if (paintDown(e, item.id)) return
     e.stopPropagation()
     select(item.id, {
       additive: !!(e.nativeEvent?.shiftKey ?? e.shiftKey),
@@ -169,6 +167,20 @@ export default function FlySet({ item, g }) {
   }
 
   const onMove = (e) => {
+    // Re-asserted on every move, not only on the way in: coming back off the
+    // edit chip is no pointer-over as far as the canvas knows, and the hover
+    // the chip let go of would lapse with the pointer still on the set.
+    if (!spacePan) hover(item.id)
+    // While painting, the wing under the pointer is lit, and the cursor says
+    // whether the paint will go on IT.
+    if (!spacePan && painting()) {
+      const at = wingUnder(e)
+      if (at !== paintOver) setPaintOver(at)
+      const v = at == null ? null : useStore.getState().paintVerdict(item.id, at, { onCeiling: true })
+      document.body.style.cursor = v === 'ok' ? 'copy' : v === 'pick' ? 'crosshair' : v ? 'not-allowed' : 'default'
+    } else if (paintOver != null) setPaintOver(null)
+    // A paint picked since the pointer came in changes the answer.
+    if (!spacePan && !painting()) { const pc = paintCursor(item.id); if (pc) document.body.style.cursor = pc }
     if (!drag.current) return
     e.stopPropagation()
     const c = cellUnder(e)
@@ -177,6 +189,16 @@ export default function FlySet({ item, g }) {
   }
 
   const onUp = (e) => {
+    // The right press let go: a click if it barely moved — the whole Fly.
+    if (rightDown.current && (e.button ?? e.nativeEvent?.button) === 2) {
+      const d = rightDown.current
+      rightDown.current = null
+      if (painting() && Math.hypot(e.nativeEvent.clientX - d.x, e.nativeEvent.clientY - d.y) < 4) {
+        e.stopPropagation()
+        useStore.getState().paintClick(item.id)
+      }
+      return
+    }
     if (!drag.current) return
     e.stopPropagation()
     e.target.releasePointerCapture?.(e.pointerId)
@@ -186,8 +208,25 @@ export default function FlySet({ item, g }) {
     document.body.style.cursor = 'grab'
   }
 
+  // A DOUBLE-CLICK ON A WING puts the turn handles on it — Fusion's Move/Copy,
+  // for one piece (TurnHandles). Over the frame there is no wing, and nothing
+  // happens. Selects the set too: the handles go with the selection.
+  const onDoubleClick = (e) => {
+    if (spacePan || preview || painting() || tool !== 'select' || overTurnHandle(e)) return
+    const at = wingUnder(e)
+    if (at == null) return
+    e.stopPropagation()
+    // a double-click ends as a drag of no cells; make sure it is over
+    drag.current = null
+    endDrag()
+    if (controls) controls.enabled = true
+    document.body.style.cursor = ''
+    useStore.getState().setTurnPick({ id: item.id, index: at })
+  }
+
+  // `setId` is how the DXF export finds this set's meshes — see lib/dxf.js.
   return (
-    <group position={[x, g.y, z]} rotation={[0, ((item.rot ?? 0) * Math.PI) / 180, 0]}>
+    <group position={[x, g.y, z]} rotation={[0, ((item.rot ?? 0) * Math.PI) / 180, 0]} userData={{ setId: item.id }}>
       {/* The rod from the slab down to the assembly. Drawn at the fixing's own
           section, so it reads as the same rod continuing rather than a
           different part arriving. Nothing at all at a drop of zero, where the
@@ -200,7 +239,7 @@ export default function FlySet({ item, g }) {
       ))}
 
       {parts && (
-        <group position={[0, -drop, 0]}>
+        <group ref={inner} position={[0, -drop, 0]}>
           <primitive object={parts.object} />
         </group>
       )}
@@ -213,19 +252,37 @@ export default function FlySet({ item, g }) {
         />
       )}
 
+      {/* Lit from the BOM tiles: a whole item is one unit of its line. A
+          shade larger than the selection's box, so both show when both apply. */}
+      {lit === 'all' && (
+        <BoxOutline
+          l={extent.x * 1.04} h={boxH * 1.04} w={extent.z * 1.04} position={[0, midY, 0]}
+          color={BOM_HIGHLIGHT} opacity={1}
+        />
+      )}
+
+      {hovered && <EditChip item={item} position={[0, midY, 0]} />}
+
+      {/* The turn handles, on the one wing double-clicked — while its set is
+          selected, and never in preview or with another tool in hand. */}
+      {parts && turning != null && selected && !preview && tool === 'select' && parts.pivots?.[turning] && (
+        <TurnHandles item={item} index={turning} pivot={parts.pivots[turning]} host={parts.object} noun="Wing" />
+      )}
+
       {!preview && (
         <mesh
           position={[0, midY, 0]}
           onPointerDown={onDown}
           onPointerMove={onMove}
           onPointerUp={onUp}
+          onDoubleClick={onDoubleClick}
           onPointerOver={(e) => {
             if (spacePan) return
             e.stopPropagation()
-            setHovered(true)
-            document.body.style.cursor = 'grab'
+            hover(item.id)
+            document.body.style.cursor = paintCursor(item.id) ?? 'grab'
           }}
-          onPointerOut={() => { setHovered(false); document.body.style.cursor = '' }}
+          onPointerOut={() => { unhover(item.id); setPaintOver(null); document.body.style.cursor = '' }}
         >
           <boxGeometry args={[extent.x, boxH, extent.z]} />
           <meshBasicMaterial transparent opacity={0} depthWrite={false} />

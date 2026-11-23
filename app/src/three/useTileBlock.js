@@ -11,7 +11,8 @@ import { useEffect, useMemo, useState } from 'react'
 import * as THREE from 'three'
 import {
   loadTileModel, tileModel, tileModelId, subscribeTileModel, tileFinish, tileFinishOf,
-  tileTextileTexture, tileIsFabric, loadGridSupport, gridSupport,
+  tileTextileTexture, tileIsFabric, tilePattern, tileIsPattern,
+  tileTypeOf, loadGridSupport, gridSupport, tileFieldLayout, GRID_COLOURS, DEFAULT_GRID_COLOUR,
 } from '../lib/tiles.js'
 import { subscribeTextile } from '../lib/textiles.js'
 import { TILE_BACK_FINISH } from '../lib/catalog.js'
@@ -78,16 +79,9 @@ export function useTileBlock(model, { pickable = false, cols = 1, rows = 1 } = {
     // A file holding ONE tile is repeated into a field; one that already holds a
     // block is drawn as it came. The count is measured, not assumed: Univic
     // Strip is 12 tiles in its file and repeating it would repeat a ceiling.
-    const single = (model.count ?? 1) === 1
-    const nx = single ? Math.max(1, cols | 0) : 1
-    const nz = single ? Math.max(1, rows | 0) : 1
-
-    // The MODULE, in metres — rail centre to rail centre. This is the whole
-    // point of the field: laid at the module the copies share the rail on each
-    // seam, which is what a real grid does and what the 100 mm placement grid
-    // cannot express.
-    const mx = (model.moduleMm?.x ?? model.tileMm?.x ?? 600) / 1000
-    const mz = (model.moduleMm?.z ?? model.tileMm?.z ?? 600) / 1000
+    // The same layout the outline and the pick box are sized from — see
+    // tileFieldLayout — so what is drawn and what is outlined cannot differ.
+    const { single, nx, nz, mx, mz } = tileFieldLayout(model, cols, rows)
 
     const object = new THREE.Group()
     object.name = 'CeilingTileField'
@@ -129,6 +123,17 @@ export function useTileBlock(model, { pickable = false, cols = 1, rows = 1 } = {
     const backMat = board(THREE.FrontSide)
     const backPlaneMat = board(THREE.BackSide)
 
+    // One grid material for the field, so the grid's colour is set once and
+    // every rail follows — see useTileFinishes. It opens black, which is what
+    // the file's own Frame material is.
+    const grid = GRID_COLOURS[DEFAULT_GRID_COLOUR]
+    const railMat = new THREE.MeshStandardMaterial({
+      name: 'TileGrid',
+      color: new THREE.Color(grid.hex),
+      roughness: grid.roughness,
+      metalness: grid.metalness,
+    })
+
     for (let j = 0; j < nz; j++) {
       for (let i = 0; i < nx; i++) {
         // Centred on the group's origin, because TileSet positions the block by
@@ -166,6 +171,7 @@ export function useTileBlock(model, { pickable = false, cols = 1, rows = 1 } = {
             drop.push(o)
             return
           }
+          if (o.userData.tileGrid) o.material = railMat
           // Rails and tile bodies are never the subject of a click, even where
           // the tiles are: picking one would select a tile the pointer is not
           // over.
@@ -208,12 +214,20 @@ export function useTileBlock(model, { pickable = false, cols = 1, rows = 1 } = {
       }
     }
 
+    // Where each tile is, in the field's own space — so one tile of a block can
+    // be outlined on its own (a lit BOM line names tiles, not blocks). Measured
+    // now, while the field has no parent and its world space IS its own.
+    object.updateMatrixWorld(true)
+    const tileBoxes = faces.map((f) => (f ? new THREE.Box3().setFromObject(f) : null))
+
     return {
       object,
       faces,
+      tileBoxes,
       materials,
       backMat,
       backPlaneMat,
+      railMat,
       rods: rods.children.length ? rods : null,
       // What the rods measure AS MODELLED, so TileSet can scale them to the
       // drop that was actually asked for. The file's own number where the file
@@ -239,11 +253,20 @@ export function useTileFinishes(block, params, tileMm) {
   const wood = params?.wood ?? null
   const perforation = params?.perforation ?? null
   const textile = params?.textile ?? null
+  const pattern = params?.pattern ?? null
+  // A whole set puts a different quarter on each tile, and which one depends on
+  // where the tile is in the block — so the block's shape is part of the finish.
+  const patternSet = params?.patternSet ?? null
+  const cols = params?.cols ?? null
+  const rows = params?.rows ?? null
+  const family = tileTypeOf(params?.ttype)?.family ?? null
   // Which KIND of face this range has. A veneer is two photographs multiplied
   // together and cached per size; a fabric is a crop of one CDN sheet. They are
   // different enough to be different branches and alike enough to share the
   // grouping, the liveness guard and the materials.
   const fabric = tileIsFabric(params)
+  // A third kind of face: one printed image, laid once. See tilePatternTexture.
+  const printed = tileIsPattern(params)
   // A stable string, so the effect re-runs when an override changes but not on
   // every render that happens to rebuild the object.
   const overrideKey = JSON.stringify(params?.tileOverrides ?? {})
@@ -256,7 +279,7 @@ export function useTileFinishes(block, params, tileMm) {
 
   useEffect(() => {
     if (!block || !size) return undefined
-    if (!(fabric ? textile : wood)) return undefined
+    if (!(printed ? pattern : fabric ? textile : wood)) return undefined
     let live = true
 
     // One request per DISTINCT finish, not per tile: twelve tiles in one finish
@@ -264,22 +287,26 @@ export function useTileFinishes(block, params, tileMm) {
     const wanted = new Map() // finish key -> [tile indices]
     block.materials.forEach((_, i) => {
       const f = tileFinishOf(
-        { wood, perforation, textile, tileOverrides: JSON.parse(overrideKey) }, i,
+        { wood, perforation, textile, pattern, patternSet, cols, rows, tileOverrides: JSON.parse(overrideKey) }, i,
       )
-      const k = fabric ? `t:${f.textile}` : `${f.wood}|${f.perforation ?? ''}`
+      const k = printed
+        ? `p:${family}/${f.pattern}`
+        : fabric ? `t:${f.textile}` : `${f.wood}|${f.perforation ?? ''}`
       if (!wanted.has(k)) wanted.set(k, { finish: f, indices: [] })
       wanted.get(k).indices.push(i)
     })
 
     for (const { finish, indices } of wanted.values()) {
-      const coming = fabric
-        // NOT cached here, deliberately. The crop is a clone and costs nothing;
-        // the download behind it is already deduped inside lib/textiles. Caching
-        // the clone would be worse than useless — retainTextiles can free the
-        // sheet under it, and a cache would then hand out a crop of a texture
-        // that no longer exists.
-        ? tileTextileTexture(finish.textile, { tileMm })
-        : tileFinish(size, finish.wood, finish.perforation, { tileMm })
+      const coming = printed
+        ? tilePattern(family, finish.pattern, { tileMm })
+        : fabric
+          // NOT cached here, deliberately. The crop is a clone and costs
+          // nothing; the download behind it is already deduped inside
+          // lib/textiles. Caching the clone would be worse than useless —
+          // retainTextiles can free the sheet under it, and a cache would then
+          // hand out a crop of a texture that no longer exists.
+          ? tileTextileTexture(finish.textile, { tileMm })
+          : tileFinish(size, finish.wood, finish.perforation, { tileMm })
       coming.then((tex) => {
         // The block may have been deselected, replaced or unmounted while the
         // panels were downloading — a wood plus a perforation is not instant,
@@ -296,16 +323,38 @@ export function useTileFinishes(block, params, tileMm) {
           // included — which put a lacquer highlight across a cloth ceiling.
           // Set on every paint rather than at build time, so a block switched
           // from one range to the other is corrected rather than left sheeny.
-          mat.roughness = fabric ? 0.95 : 0.72
+          // A PRINTED BOARD IS NOT A LACQUERED VENEER. 0.72 is the sheen a
+          // Wood Classic tile has and it blew the nearest, most directly lit
+          // tile of a printed field out to white — the artwork was on it and
+          // could not be seen. Printed artwork sits between the two: matter
+          // than lacquer, less absorbent than cloth.
+          mat.roughness = fabric ? 0.95 : printed ? 0.9 : 0.72
           mat.needsUpdate = true
         }
       })
     }
 
     return () => { live = false }
-  }, [block, size, wood, perforation, textile, fabric, overrideKey, sheets, tileMm?.x, tileMm?.z])
+  }, [block, size, wood, perforation, textile, fabric, pattern, patternSet, cols, rows, printed, family,
+    overrideKey, sheets, tileMm?.x, tileMm?.z])
+
+  // The grid's colour. Set on the field's one rail material, so a change is a
+  // repaint and not a rebuild. Unanswered draws black — what a grid was before
+  // the question existed — rather than nothing.
+  const gridColour = params?.gridColour ?? DEFAULT_GRID_COLOUR
+  useEffect(() => {
+    const mat = block?.railMat
+    const c = GRID_COLOURS[gridColour] ?? GRID_COLOURS[DEFAULT_GRID_COLOUR]
+    if (!mat) return
+    mat.color.setHex(c.hex)
+    mat.roughness = c.roughness
+    mat.metalness = c.metalness
+  }, [block, gridColour])
 
   // The textures are cached and shared between blocks, so they are NOT disposed
   // here — only the materials this block owns are.
-  useEffect(() => () => block?.materials.forEach((m) => m?.dispose()), [block])
+  useEffect(() => () => {
+    block?.materials.forEach((m) => m?.dispose())
+    block?.railMat?.dispose()
+  }, [block])
 }

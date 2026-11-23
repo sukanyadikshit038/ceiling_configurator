@@ -1,9 +1,12 @@
-import { useMemo, useRef, useState } from 'react'
+import { useMemo, useRef } from 'react'
 import * as THREE from 'three'
 import { useThree } from '@react-three/fiber'
-import { useStore, useAccent } from '../lib/store.js'
+import { useStore, useAccent, bomHighlightOf } from '../lib/store.js'
 import { useBaffleGroup } from './useBaffleGroup.js'
-import { BoxOutline, FinHighlight } from './Outline.jsx'
+import EditChip from './EditChip.jsx'
+import { paintDown, paintCursor } from './paintPointer.js'
+import { isLeft } from './pointer.js'
+import { BoxOutline, FinHighlight, BOM_HIGHLIGHT } from './Outline.jsx'
 import { footprint, pointToCell } from '../lib/grid.js'
 
 /**
@@ -38,10 +41,18 @@ export default function BaffleSet({ item, g }) {
   const preview = useStore((s) => s.preview)
 
   const controls = useThree((s) => s.controls)
-  const [hovered, setHovered] = useState(false)
+  // One hover across the whole ceiling, held in the store so the edit chip
+  // can keep it while the pointer crosses onto it — see EditChip.
+  const hovered = useStore((s) => s.hoverId === item.id)
+  const hover = useStore((s) => s.hover)
+  const unhover = useStore((s) => s.unhover)
   const drag = useRef(null)
 
   const selected = selectedIds.includes(item.id)
+  // What the lit BOM line counts of this set — 'all', or fin indexes. See
+  // bomHighlightOf: the same array back every time, so this re-renders only
+  // when the highlight or the ceiling actually changes.
+  const lit = useStore((s) => bomHighlightOf(s.items, s.bomHighlight).get(item.id) ?? null)
 
   const { group, extent, depth, effectiveDrop, dropOffset } = useBaffleGroup(item.params)
 
@@ -62,7 +73,11 @@ export default function BaffleSet({ item, g }) {
   }
 
   const onDown = (e) => {
+    // The left button only — right and middle go on to the camera. See pointer.js.
+    if (!isLeft(e)) return
     if (spacePan) return // the camera owns this drag
+    // The paint tool paints (or picks) instead — see paintPointer.
+    if (paintDown(e, item.id)) return
     e.stopPropagation()
     // Shift adds to the selection rather than replacing it. The modifier is
     // read off the native event: R3F's synthetic one carries it, but not on
@@ -89,6 +104,12 @@ export default function BaffleSet({ item, g }) {
   }
 
   const onMove = (e) => {
+    // Re-asserted on every move, not only on the way in: coming back off the
+    // edit chip is no pointer-over as far as the canvas knows, and the hover
+    // the chip let go of would lapse with the pointer still on the set.
+    if (!spacePan) hover(item.id)
+    // A paint picked since the pointer came in changes the answer.
+    if (!spacePan) { const pc = paintCursor(item.id); if (pc) document.body.style.cursor = pc }
     if (!drag.current) return
     e.stopPropagation()
     const c = cellUnder(e)
@@ -110,7 +131,7 @@ export default function BaffleSet({ item, g }) {
   }
 
   const onDoubleClick = (e) => {
-    if (spacePan || tool === 'obstruct') return
+    if (spacePan || tool === 'obstruct' || tool === 'paint') return
     e.stopPropagation()
     // a double-click ends as a drag of zero cells; clear it so the modal does
     // not open on top of a drag that never got its pointerup
@@ -121,8 +142,9 @@ export default function BaffleSet({ item, g }) {
     askFocus(item.id)
   }
 
+  // `setId` is how the DXF export finds this set's meshes — see lib/dxf.js.
   return (
-    <group position={[x, g.y, z]} rotation={[0, ((item.rot ?? 0) * Math.PI) / 180, 0]}>
+    <group position={[x, g.y, z]} rotation={[0, ((item.rot ?? 0) * Math.PI) / 180, 0]} userData={{ setId: item.id }}>
       {group && (
         <group position={[0, dropOffset, 0]}>
           <primitive object={group} />
@@ -137,9 +159,18 @@ export default function BaffleSet({ item, g }) {
         />
       )}
 
+      {hovered && <EditChip item={item} position={[0, boxY, 0]} />}
+
       {selected && selectedFin?.index != null && (
         <FinHighlight item={item} extent={extent} depth={depth} index={selectedFin.index} />
       )}
+
+      {/* A lit BOM line outlines exactly the fins it counts — the Blue Fog
+          ones of a run that is half StarGaze, not the run. */}
+      {Array.isArray(lit) && lit.map((idx) => (
+        <FinHighlight key={`bom-${idx}`} item={item} extent={extent} depth={depth} index={idx}
+          color={BOM_HIGHLIGHT} opacity={1} />
+      ))}
 
       {/* One pick target covering the whole set, so clicks between fins land.
           Preview omits it entirely rather than adding handlers that decline:
@@ -155,10 +186,10 @@ export default function BaffleSet({ item, g }) {
         onPointerOver={(e) => {
           if (spacePan) return
           e.stopPropagation()
-          setHovered(true)
-          document.body.style.cursor = 'grab'
+          hover(item.id)
+          document.body.style.cursor = paintCursor(item.id) ?? 'grab'
         }}
-        onPointerOut={() => { setHovered(false); document.body.style.cursor = '' }}
+        onPointerOut={() => { unhover(item.id); document.body.style.cursor = '' }}
       >
         <boxGeometry args={[extent.length, boxH, extent.width]} />
         <meshBasicMaterial transparent opacity={0} depthWrite={false} />

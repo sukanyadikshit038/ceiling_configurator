@@ -15,10 +15,12 @@ import { Canvas, useThree } from '@react-three/fiber'
 import { OrbitControls, Html } from '@react-three/drei'
 import * as THREE from 'three'
 import { setMaxAnisotropy } from '../lib/gpu.js'
-import { useStore, useAccent } from '../lib/store.js'
+import { useStore } from '../lib/store.js'
 import { useBaffleGroup } from './useBaffleGroup.js'
 import { showOnlyFin } from '../lib/modelFins.js'
-import { BoxOutline, FinHighlight } from './Outline.jsx'
+import { FinHighlight } from './Outline.jsx'
+import { paintPart, paintPartCursor } from './paintPointer.js'
+import { isLeft } from './pointer.js'
 
 /**
  * Lighting for a single object rather than a room.
@@ -47,7 +49,7 @@ function FocusLights() {
  * It deliberately does NOT refit when the set changes size: dragging the count
  * or drop slider would otherwise yank the camera on every step. The dimensions
  * are read through a ref for exactly that reason — they must not be effect
- * dependencies. "Reset view" bumps `resetKey` when the framing is wanted back.
+ * dependencies. `resetKey` frames it again — a switch to or from one fin.
  */
 function FitCamera({ boxRef, resetKey }) {
   const camera = useThree((s) => s.camera)
@@ -96,8 +98,6 @@ function finOffset(p, index) {
 }
 
 function Contents({ item, resetKey }) {
-  // The selection colour follows the theme; see lib/theme.js.
-  const accent = useAccent()
   const selectedFin = useStore((s) => s.selectedFin)
   const selectFinOf = useStore((s) => s.selectFinOf)
   const focusSolo = useStore((s) => s.focusSolo)
@@ -150,9 +150,13 @@ function Contents({ item, resetKey }) {
   useEffect(() => () => { document.body.style.cursor = '' }, [])
 
   const pickFin = (e) => {
+    // The left button only — see pointer.js.
+    if (!isLeft(e)) return
     const index = e.object?.userData?.finIndex
     if (index == null) return
     e.stopPropagation()
+    // With Paint on, the click paints (or picks) this one fin instead.
+    if (paintPart(item.id, index)) return
     selectFinOf(item.id, index)
   }
 
@@ -172,7 +176,7 @@ function Contents({ item, resetKey }) {
             onPointerOver={(e) => {
               if (e.object?.userData?.finIndex == null) return
               e.stopPropagation()
-              document.body.style.cursor = 'pointer'
+              document.body.style.cursor = paintPartCursor(item.id, e.object.userData.finIndex) ?? 'pointer'
             }}
             onPointerOut={() => { document.body.style.cursor = '' }}
           >
@@ -184,15 +188,12 @@ function Contents({ item, resetKey }) {
           </Html>
         )}
 
-        {solo ? null : finSelected ? (
+        {/* A fin picked out of the run is marked, so it is plain which one the
+            panel is editing. The whole set is NOT boxed — asked for as "remove
+            the red border for when models go in isolate": it is the only thing
+            in the view, so a frame round it said nothing. */}
+        {!solo && finSelected && (
           <FinHighlight item={item} extent={extent} depth={depth} index={selectedFin.index} />
-        ) : (
-          // nothing picked out of the run means the whole set is the subject,
-          // and it is outlined as one — the same green it gets on the ceiling
-          <BoxOutline
-            l={extent.length} h={boxH} w={extent.width} position={[0, -boxH / 2, 0]}
-            color={accent} opacity={1}
-          />
         )}
       </group>
 
@@ -215,7 +216,7 @@ export default function FocusView({ item, resetKey }) {
       /* Clicking past the set drops the fin selection — except in solo, where
          that fin IS the view: a stray click while orbiting would otherwise put
          the whole run back on screen. */
-      onPointerMissed={() => { if (!focusSolo) selectFinOf(item.id, null) }}
+      onPointerMissed={(e) => { if (isLeft(e) && !focusSolo) selectFinOf(item.id, null) }}
       onCreated={(state) => {
         state.gl.outputColorSpace = THREE.SRGBColorSpace
         state.gl.toneMapping = THREE.ACESFilmicToneMapping

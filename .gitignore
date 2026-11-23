@@ -10,10 +10,10 @@ exports/
 walkthrough.mp4
 shot.png
 
-# generated from the model folders by scripts/build-manifest.mjs — every
-# checkout regenerates it on dev start and before every build
-app/public/models/manifest.json
-app/public/models/.cache/
+# generated from the model folders by app/scripts/build-manifest.mjs — the API
+# rebuilds it on start and whenever a model or tile texture changes
+assets/models/manifest.json
+assets/models/.cache/
 
 # ---------------------------------------------------------------------------
 # SUPPLIED PRODUCT ASSETS — deliberately not in this repository.
@@ -26,16 +26,24 @@ app/public/models/.cache/
 #
 # A fresh clone therefore will NOT run until these are copied in alongside it.
 # See the Assets section of app/README.md for the layout they go back into.
+#
+# They live in assets/ at the top of the repo, NOT in app/public — so they are
+# no longer copied into every frontend build, and the backend serves them (and
+# their catalogue) until they move to their own S3 bucket. Moving them is the
+# moment these rules matter most: a folder that moves without its ignore rule is
+# 680 MB of somebody else's property one `git add -A` away from a public repo.
+# ---------------------------------------------------------------------------
+#
+# The WHOLE folder, not a list of its subfolders. A list let every folder
+# added after it through — fixed_presets/, landing_selectors/, previews/,
+# textures/pebble/, models/rooms/: about 1 GB found untracked and one commit
+# from GitHub on 23 November 2026. Nothing in assets/ belongs in git.
 # ---------------------------------------------------------------------------
 Cloud Series/
-app/public/models/Cloud/
-app/public/models/Fly/
-app/public/models/baffles/
-app/public/models/ceiling_tiles/
-app/public/textures/baffles/
-app/public/textures/ceiling-tiles/
-app/public/textures/clouds/
-app/public/textures/fly/
+/assets/
+
+# Windows Explorer's thumbnail caches, which it drops into any image folder
+Thumbs.db
 
 # ---------------------------------------------------------------------------
 # working files that are not the project
@@ -53,3 +61,10 @@ tile-1200x600-marked.png
 # python bytecode
 __pycache__/
 *.pyc
+
+# the accounts database — real data, and generated on first run
+server/data/
+
+# the promo video project (Remotion) — logo, app captures and voiceover are
+# UniVicoustic material, and renders are large
+promo-video/

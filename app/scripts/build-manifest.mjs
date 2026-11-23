@@ -1,5 +1,9 @@
-// Scans public/models/rooms and public/models/baffles and writes
-// public/models/manifest.json — the runtime catalogue of measured assets.
+// Scans the model folders under assets/models and writes
+// assets/models/manifest.json — the runtime catalogue of measured assets.
+//
+// The API runs this (server/catalog.mjs), on start and whenever a model or a
+// ceiling-tile texture changes, and serves what it writes at /api/catalog. It
+// still runs on its own too: node app/scripts/build-manifest.mjs.
 //
 // A browser cannot list a directory, so "drop a file in the folder and it turns
 // up in the configurator" needs a manifest. Generating it from the folders (on
@@ -22,6 +26,11 @@
 import * as THREE from 'three'
 import fs from 'fs'
 import path from 'path'
+// WHERE THE ASSETS ARE, from the one place that says so. These used to be
+// 'public/models' and friends — relative to whatever directory the process
+// was started in, which was only ever right because the only caller was a
+// Vite plugin running from app/.
+import { ASSET_DIR, ROOT } from '../../server/paths.mjs'
 
 /**
  * Is this path one of the files the manifest is built from?
@@ -79,7 +88,7 @@ if (typeof globalThis.URL.createObjectURL !== 'function') {
   globalThis.URL.revokeObjectURL = () => {}
 }
 
-const MODELS = 'public/models'
+const MODELS = path.join(ASSET_DIR, 'models')
 const ROOMS = path.join(MODELS, 'rooms')
 const BAFFLES = path.join(MODELS, 'baffles')
 const OUT = path.join(MODELS, 'manifest.json')
@@ -92,28 +101,98 @@ const CLOUD_MODELS_DIR = path.join(MODELS, 'Cloud')
 // if any surface moves more than half a millimetre. Delete the folder and the
 // supplied 39 and 73 MB files load instead; nothing else has to change.
 const FLY_MODELS_DIR = path.join(MODELS, 'Fly')
+// The Pebble, the same way: its simplified folder first, written by
+// scripts/build-pebble.mjs, and the supplied FBX when there is none.
+const PEBBLE_MODELS_DIR = path.join(MODELS, 'pebble')
+const PEBBLE_SIMPLIFIED_DIR = path.join(PEBBLE_MODELS_DIR, 'simplified')
 const FLY_SIMPLIFIED_DIR = path.join(FLY_MODELS_DIR, 'simplified')
 // The tile finishes for ONE category. The tree is
 //   textures/ceiling-tiles/<category>/<range>/<size>/<file>
-// and only wood-classic is wired up: univicstrip is in the tree but its
-// panels have the strip pattern baked into them, so the range is waiting on
-// images that separate the two.
-const TILE_TEX = path.join('public', 'textures', 'ceiling-tiles', 'wood-classic')
+// and only wood-classic is read here. univicstrip sits beside it, but its
+// photos ARE the finish — strip colour, base and grooves in one image — so it
+// is listed as a family below, one photo per tile face, rather than as a veneer
+// with a perforation chosen over it.
+const TILE_TEX = path.join(ASSET_DIR, 'textures', 'ceiling-tiles', 'wood-classic')
 const TILE_TEX_OUT = path.join(TILE_TEX, 'manifest.json')
 
+// The PATTERN families — CT1, CT2, ... — which are a flatter tree than Wood
+// Classic's: one folder per family, the images straight inside it.
+//   textures/ceiling-tiles/CT2/CT2-NC-01_595x595.jpg
+// Flatter because there is less to say: a pattern is one printed face, not a
+// veneer with a perforation over it, and every file supplied is 595 x 595.
+const PATTERN_TEX = path.join(ASSET_DIR, 'textures', 'ceiling-tiles')
+const PATTERN_OUT = path.join(PATTERN_TEX, 'patterns.json')
+// Univic Strip is a family too — one photographed face per tile, like a
+// printed one — but its photos sit a level down, in a folder per panel size:
+//   textures/ceiling-tiles/univicstrip/600x600/alpine-frost.jpg
+// So a family's folder may hold its images directly (CT) or in size folders
+// (Univic Strip); both are read the same way.
+const PATTERN_DIR_RE = /^(CT\d+|univicstrip)$/
+const SIZE_DIR_RE = /^\d+x\d+$/
+
+// A family's PANELS: whole panels photographed, one folder per style —
+//   textures/ceiling-tiles/univicstrip/panels/single-groove/alpine-frost.jpg
+// four styles by sixteen colours, each 814 x 1900 px, a 600 x 1400 mm panel at
+// the scale of the 600 x 600 photo they replace. A tile wears a 600 x 600 CUT
+// of one — "just cut 600x600" — so each is listed as a face for that size and
+// marked `cut`; lib/tiles crops it. Where a family has them they ARE its
+// faces: the single photo they replace is not offered beside them.
+const PANELS_DIR = 'panels'
+const PANEL_CUT = '600x600'
+// The order the styles are offered in, as they were agreed; any other style
+// folder follows, alphabetically.
+const PANEL_STYLE_ORDER = ['single-groove', 'double-groove']
+// Style folders that are on disk but NOT offered. Asked for as "we won't have
+// square textures — no square single, or square double groove": Square is the
+// single groove laid in alternating squares, Double Square the double groove
+// laid the same way. The photos stay where they were supplied, untouched; they
+// are only left out of the listing, so putting a style back is one line here.
+const PANEL_STYLES_WITHDRAWN = ['square', 'double-square']
+const styleTitle = (name) => name.split(/[-_\s]+/).filter(Boolean).map((w) => w[0].toUpperCase() + w.slice(1)).join(' ')
+
+function listPanelFaces(family, dir) {
+  const root = path.join(dir, PANELS_DIR)
+  if (!fs.existsSync(root)) return []
+  const rank = (s) => { const i = PANEL_STYLE_ORDER.indexOf(s); return i < 0 ? PANEL_STYLE_ORDER.length : i }
+  const styles = fs.readdirSync(root, { withFileTypes: true })
+    .filter((d) => d.isDirectory() && !PANEL_STYLES_WITHDRAWN.includes(d.name))
+    .map((d) => d.name)
+    .sort((a, b) => rank(a) - rank(b) || a.localeCompare(b))
+  const out = []
+  for (const s of styles) {
+    const at = path.join(root, s)
+    for (const file of fs.readdirSync(at).filter((f) => TEX_RE.test(f)).sort((a, b) => a.localeCompare(b))) {
+      const style = styleTitle(s)
+      const colour = codeOfFile(file, true)
+      out.push({
+        // Style and colour both, because together they are what is ordered:
+        // "Single Groove · Alpine Frost".
+        code: `${style} · ${colour}`,
+        style,
+        colour,
+        file: [family, PANELS_DIR, s, file].join('/'),
+        size: PANEL_CUT,
+        cut: PANEL_CUT,
+        bytes: fs.statSync(path.join(at, file)).size,
+        ...(jpegSizeOf(path.join(at, file)) ?? {}),
+      })
+    }
+  }
+  return out
+}
+
 /**
- * The tile finishes, read off the folders.
- *
- * Two ranges that combine: a Wood Classic base, and a perforation laid over it.
- * Read rather than transcribed, so dropping a file in adds a finish — the same
- * bargain the model folders make.
- *
- * A code is the part of the filename before the first underscore. The rest of
- * the name is the panel's size in MILLIMETRES, not pixels, and it cannot be
- * trusted: three of the Wood Classic files are named 1195x1195 while being 2:1
- * images, and every file in the folder disagrees with its own name about pixel
- * size. The folder says what size the panel is; the name is decoration.
+ * A photo's code, from its filename. A CT file is named for its product code
+ * (CT2-NC-01_595x595.jpg -> CT2-NC-01); a Univic Strip photo is named for its
+ * colour (alpine-frost.jpg -> Alpine Frost), and title case IS the workbook's
+ * spelling of every one of its sixteen strip colours.
  */
+const codeOfFile = (file, inSizeFolder) => {
+  const stem = file.replace(TEX_RE, '').replace(SIZE_SUFFIX_RE, '')
+  if (!inSizeFolder) return stem
+  return stem.split(/[-_\s]+/).filter(Boolean).map((w) => w[0].toUpperCase() + w.slice(1)).join(' ')
+}
+
 const TEX_RE = /\.(jpe?g|png|webp)$/i
 
 /** The size folders that actually exist, newest convention first. */
@@ -142,6 +221,64 @@ function listTileFinishes(range, size) {
       bytes: fs.statSync(path.join(dir, file)).size,
       ...(jpegSizeOf(path.join(dir, file)) ?? {}),
     }))
+}
+
+/**
+ * The pattern families, read off the folders.
+ *
+ * A CODE IS THE NAME WITHOUT ITS SIZE SUFFIX, not the part before the first
+ * underscore. Wood Classic can use the simpler rule because its names are
+ * `WD-NC-05_595x595`; CT5 supplies four files per design named
+ * `CT5-NC-01_1_595x595` ... `_4_595x595`, and splitting on the first
+ * underscore would give all four the code `CT5-NC-01` — four finishes
+ * collapsed into one, silently, with three of them unreachable.
+ *
+ * Families are read rather than listed, so a folder dropped in adds a range
+ * and an empty one adds nothing. CT6 is on disk with no images in it and CT7
+ * has not arrived; both are simply absent from what this writes.
+ */
+const SIZE_SUFFIX_RE = /_\d+x\d+$/
+
+function listPatternFamilies() {
+  if (!fs.existsSync(PATTERN_TEX)) return []
+  const out = []
+  for (const e of fs.readdirSync(PATTERN_TEX, { withFileTypes: true })) {
+    if (!e.isDirectory() || !PATTERN_DIR_RE.test(e.name)) continue
+    const dir = path.join(PATTERN_TEX, e.name)
+    const panels = listPanelFaces(e.name, dir)
+    if (panels.length) { out.push({ id: e.name, textures: panels }); continue }
+    // Images straight in the family folder, and in any size folder under it —
+    // each carrying the size it was supplied for, so a family made in more
+    // than one panel can say which.
+    const where = [
+      { rel: '', size: null },
+      ...fs.readdirSync(dir, { withFileTypes: true })
+        .filter((d) => d.isDirectory() && SIZE_DIR_RE.test(d.name))
+        .map((d) => ({ rel: d.name, size: d.name })),
+    ]
+    const seen = new Set()
+    const textures = []
+    for (const w of where) {
+      const at = path.join(dir, w.rel)
+      for (const file of fs.readdirSync(at)
+        .filter((f) => TEX_RE.test(f))          // Thumbs.db and friends are not finishes
+        .sort((a, b) => a.localeCompare(b, undefined, { numeric: true }))) {
+        const code = codeOfFile(file, !!w.size)
+        if (seen.has(code)) continue          // one code, one face — the first folder wins
+        seen.add(code)
+        textures.push({
+          code,
+          file: [e.name, w.rel, file].filter(Boolean).join('/'),
+          ...(w.size ? { size: w.size } : {}),
+          bytes: fs.statSync(path.join(at, file)).size,
+          ...(jpegSizeOf(path.join(at, file)) ?? {}),
+        })
+      }
+    }
+    if (!textures.length) continue            // an empty folder is not a range
+    out.push({ id: e.name, textures })
+  }
+  return out.sort((a, b) => a.id.localeCompare(b.id, undefined, { numeric: true }))
 }
 
 /** Pixel size from a JPEG header, so the manifest can warn about the big ones. */
@@ -471,9 +608,12 @@ async function baffleEntry(dir, entry) {
     // what the catalogue calls this: the folder is the type, the file the shape
     type: type ? type.toLowerCase() : null,
     shape: shape ? shape.toLowerCase() : null,
-    name: type ? `${type} · ${shape}` : titleOf(id),
+    // "Box", not "Box · box": a type whose one file is named after itself
+    name: type ? (shape.toLowerCase() === type.toLowerCase() ? type : `${type} · ${shape}`) : titleOf(id),
     file: `baffles/${file}`,
-    source: file,
+    // the SUPPLIED file, which a simplified build stands in for
+    source: entry.orig ?? file,
+    simplified: !!entry.simplified,
     bytes: fs.statSync(full).size,
     meshes,
     tris,
@@ -568,7 +708,15 @@ function listBaffles(dir) {
   for (const entry of fs.readdirSync(dir, { withFileTypes: true }).sort((a, b) => a.name.localeCompare(b.name))) {
     if (entry.isDirectory()) {
       for (const f of listModels(path.join(dir, entry.name))) {
-        out.push({ rel: `${entry.name}/${f}`, type: entry.name, shape: f.replace(MODEL_RE, '') })
+        // A type's SIMPLIFIED build wins where there is one and it is not older
+        // than the file it was built from — Box's 19 MB installation becomes a
+        // 2.8 MB run (build-box.mjs). Delete the folder and the original is
+        // read again.
+        const shape = f.replace(MODEL_RE, '')
+        const built = `simplified/${shape}.glb`
+        const bp = path.join(dir, entry.name, built)
+        const fresh = fs.existsSync(bp) && fs.statSync(bp).mtimeMs >= fs.statSync(path.join(dir, entry.name, f)).mtimeMs
+        out.push({ rel: `${entry.name}/${fresh ? built : f}`, orig: `${entry.name}/${f}`, type: entry.name, shape, simplified: fresh })
       }
     } else if (MODEL_RE.test(entry.name)) {
       out.push({ rel: entry.name, type: null, shape: entry.name.replace(MODEL_RE, '') })
@@ -623,6 +771,9 @@ async function tileEntry(dir, file) {
   // `Tile 600x600 24mm.glb`. Size first, tee second, either way round.
   const named = file.match(/^Grid[_ ](\d+)x(\d+)mm\s*_\s*(\d+)mm/i)
     ?? file.match(/^Tile[_ ](\d+)x(\d+)[_ ]+(\d+)mm/i)
+  // A grid TYPE rather than a tee width: Silhouette is a 15 mm tee with a
+  // reveal, and has to be told apart from the plain 15 mm one it measures as.
+  const silhouette = file.match(/^Tile[_ ](\d+)x(\d+)[_ ]+Silhouette/i)
   const record = {
     id: idOf(file),
     name: titleOf(idOf(file)),
@@ -645,9 +796,11 @@ async function tileEntry(dir, file) {
     module: mod ? { x: round(mod.x * scale), z: round(mod.z * scale) } : null,
     flangeMm: flange == null ? null : round(flange * scale * 1000, 2),
     // Only for files that name themselves the way the Grid_* set does.
-    grid: named
-      ? { sizeKey: `${named[1]}x${named[2]}`, gridMm: Number(named[3]) }
-      : null,
+    grid: silhouette
+      ? { sizeKey: `${silhouette[1]}x${silhouette[2]}`, gridMm: 15, id: 'silhouette' }
+      : named
+        ? { sizeKey: `${named[1]}x${named[2]}`, gridMm: Number(named[3]) }
+        : null,
   }
 
   say(`    tile   ${record.id.padEnd(20)} ${faces.length} tiles of ` +
@@ -755,6 +908,89 @@ async function flyEntry(dir, file) {
 }
 
 /**
+ * The Pebble builds read WITHOUT a supplied file of their own: a build with
+ * none beside it in the Pebble folder is a model too. The Flower and the 2
+ * Formation are built from the helper Fly folder's (scripts/build-pebble-
+ * helper.mjs), so their sources were never here; the Pebble's builds have its
+ * supplied FBX, and are
+ * read through that as before. With no supplied file at all the builds are
+ * already all there is, so none is added twice. `fbx` and `glbs` are
+ * [{ file, mtimeMs }]; returns .glb names, the newest of each model.
+ */
+export function buildOnlyPebbles(fbx, glbs, { newestPebbleFiles, pebbleNameOf }) {
+  if (!fbx.length) return []
+  const supplied = new Set(fbx.map((e) => pebbleNameOf(e.file).id))
+  return newestPebbleFiles(glbs.filter((g) => !supplied.has(pebbleNameOf(g.file).id))).kept
+}
+
+/**
+ * One Pebble model.
+ *
+ * There is no number in the name to read — "Pebble 3D Model.fbx" — and no
+ * size to choose, so the id is the file's name and the entry carries what a
+ * panel needs to say: how many pebbles, how big, how deep. The panels are
+ * counted the way the app counts them (lib/pebble), so the two cannot differ.
+ */
+async function pebbleEntry(dir, file) {
+  const { isPebblePanel, pebbleGroups, pebbleNameOf, pebbleYawOf } = await import('../src/lib/pebble.js')
+  const full = path.join(dir, file)
+  const b = fs.readFileSync(full)
+  const buf = b.buffer.slice(b.byteOffset, b.byteOffset + b.byteLength)
+  let root
+  if (/\.glb$/i.test(file)) {
+    const { GLTFLoader } = await import('three/examples/jsm/loaders/GLTFLoader.js')
+    root = (await new Promise((res, rej) => { new GLTFLoader().parse(buf, '', res, rej) })).scene
+  } else {
+    const { FBXLoader } = await import('three/examples/jsm/loaders/FBXLoader.js')
+    root = new FBXLoader().parse(buf, '')
+  }
+  root.updateMatrixWorld(true)
+
+  let meshes = 0
+  let tris = 0
+  const centres = []
+  root.traverse((o) => {
+    if (!o.isMesh || !o.geometry?.attributes?.position) return
+    meshes++
+    const g = o.geometry
+    tris += (g.index ? g.index.count : g.attributes.position.count) / 3
+    const bb = new THREE.Box3().setFromObject(o, true)
+    const panel = typeof o.userData?.pebblePanel === 'boolean'
+      ? o.userData.pebblePanel
+      : isPebblePanel(bb.getSize(new THREE.Vector3()))
+    if (panel) { const c = bb.getCenter(new THREE.Vector3()); centres.push([c.x / 1000, c.z / 1000]) }
+  })
+  if (!centres.length) throw new Error('no pebble panels in it')
+
+  // PRECISE, on the vertices: the supplied FBX turns its parts, and the quick
+  // box of a turned part is loose — it once made this 2,287 x 1,158 for 2,233 x
+  // 1,112.
+  //
+  // And SQUARED FIRST, as the app squares it (pebbleYawOf): the model is drawn
+  // turned 5° in plan, and 2,233 x 1,112 was the box of the turned assembly,
+  // not the size of the Pebble set out on the grid.
+  const square = new THREE.Group()
+  square.add(root)
+  square.rotation.y = pebbleYawOf(root)
+  square.updateMatrixWorld(true)
+  const bb = new THREE.Box3().setFromObject(square, true)
+  const sz = bb.getSize(new THREE.Vector3()).multiplyScalar(0.001)
+  const { id, name } = pebbleNameOf(file)
+  return {
+    id,
+    name,
+    file: `pebble/${dir === PEBBLE_SIMPLIFIED_DIR ? 'simplified/' : ''}${file}`,
+    simplified: dir === PEBBLE_SIMPLIFIED_DIR,
+    pebbles: pebbleGroups(centres).count,
+    panelMeshes: centres.length,
+    plan: { x: round(sz.x), z: round(sz.z) },
+    heightMm: round(sz.y * 1000, 1),
+    meshes,
+    tris: Math.round(tris),
+  }
+}
+
+/**
  * Survey one cloud.
  *
  * Shape comes from the FOLDER and size from the filename, because the filenames
@@ -840,7 +1076,7 @@ export default async function build() {
 
   const manifest = {
     version: 1, generated: new Date().toISOString(),
-    rooms: [], baffles: [], tiles: [], clouds: [], fly: [],
+    rooms: [], baffles: [], tiles: [], clouds: [], fly: [], pebble: [],
   }
 
   for (const f of listModels(ROOMS)) {
@@ -877,6 +1113,40 @@ export default async function build() {
     manifest.fly.sort((a, b) => a.size - b.size)
   }
 
+  // The SUPPLIED files decide which Pebble there is — the newer of two that
+  // are the same Pebble, a replacement dropped in beside the file it replaces —
+  // and each is read from its simplified build when that is there and not
+  // older than it, else as it came. With no supplied file at all (a deploy
+  // that ships only the builds), the builds are all there is.
+  if (fs.existsSync(PEBBLE_MODELS_DIR)) {
+    const { newestPebbleFiles } = await import('../src/lib/pebble.js')
+    const stat = (dir, f) => ({ file: f, mtimeMs: fs.statSync(path.join(dir, f)).mtimeMs })
+    const fbx = fs.readdirSync(PEBBLE_MODELS_DIR).filter((x) => /\.fbx$/i.test(x)).map((f) => stat(PEBBLE_MODELS_DIR, f))
+    const glbs = fs.existsSync(PEBBLE_SIMPLIFIED_DIR)
+      ? fs.readdirSync(PEBBLE_SIMPLIFIED_DIR).filter((x) => /\.glb$/i.test(x)).map((f) => stat(PEBBLE_SIMPLIFIED_DIR, f))
+      : []
+    const { kept, skipped } = newestPebbleFiles(fbx.length ? fbx : glbs)
+    for (const k of skipped) console.log(`    pebble ${k.file}: passed over — ${k.for} is the same Pebble, and newer`)
+    for (const f of kept) {
+      let dir = fbx.length ? PEBBLE_MODELS_DIR : PEBBLE_SIMPLIFIED_DIR
+      let file = f
+      if (fbx.length) {
+        const glb = glbs.find((g) => g.file === `${path.basename(f, path.extname(f))}.glb`)
+        if (glb && glb.mtimeMs >= fbx.find((x) => x.file === f).mtimeMs) { dir = PEBBLE_SIMPLIFIED_DIR; file = glb.file }
+        else console.log(`    pebble ${f}: no build of it yet — read as it came; run scripts/build-pebble.mjs`)
+      }
+      try { manifest.pebble.push(await pebbleEntry(dir, file)) }
+      catch (e) { console.error(`    pebble ${file}: ${e.message}`) }
+    }
+    // After the supplied ones, so the Pebble stays first: the builds that
+    // have no supplied file of their own (buildOnlyPebbles).
+    const { pebbleNameOf } = await import('../src/lib/pebble.js')
+    for (const file of buildOnlyPebbles(fbx, glbs, { newestPebbleFiles, pebbleNameOf })) {
+      try { manifest.pebble.push(await pebbleEntry(PEBBLE_SIMPLIFIED_DIR, file)) }
+      catch (e) { console.error(`    pebble ${file}: ${e.message}`) }
+    }
+  }
+
   for (const f of listModels(TILE_MODELS)) {
     try { manifest.tiles.push(await tileEntry(TILE_MODELS, f)) }
     catch (e) { console.error(`    tile  ${f}: ${e.message}`) }
@@ -884,6 +1154,14 @@ export default async function build() {
   // Tiles re-cut onto a true module by scripts/fix-tile-models.mjs. They sit in
   // their own folder so the supplied files stay exactly as delivered, and the
   // app prefers them where they exist — delete the folder and it falls back.
+  //
+  // Re-cut HERE first, for any whose source in new/ is newer than its output:
+  // a grid file dropped into new/ is cut and catalogued by the same rebuild.
+  try {
+    const { buildCorrected } = await import('./fix-tile-models.mjs')
+    const cut = await buildCorrected({ quiet: true, onlyStale: true })
+    if (cut.length) say(`    tile   re-cut ${cut.map((c) => c.file).join(', ')}`)
+  } catch (e) { console.error(`    tile  re-cut: ${e.message}`) }
   const CORRECTED = path.join(TILE_MODELS, 'corrected')
   if (fs.existsSync(CORRECTED)) {
     for (const f of listModels(CORRECTED)) {
@@ -972,11 +1250,42 @@ export default async function build() {
     }
   }
 
+  // --- the pattern families, written beside the wood manifest --------------
+  const families = listPatternFamilies()
+  if (families.length) {
+    fs.writeFileSync(PATTERN_OUT, JSON.stringify({
+      version: 1,
+      generated: new Date().toISOString(),
+      families,
+    }, null, 2))
+    const n = families.reduce((a, f) => a + f.textures.length, 0)
+    say(`  ${PATTERN_OUT}: ${families.length} famil${families.length === 1 ? 'y' : 'ies'}, ${n} textures`)
+    for (const f of families) say(`            ${f.id}: ${f.textures.length}`)
+
+    // A pattern is printed on a square 595 panel, so anything that is not
+    // square will be stretched over one. Said here rather than discovered on
+    // the ceiling.
+    for (const f of families) {
+      for (const t of f.textures) {
+        if (!t.px) continue
+        const got = t.px[0] / t.px[1]
+        if (Math.abs(got - 1) > 0.05) {
+          say(`            ! ${t.code} is ${t.px[0]}x${t.px[1]} (${got.toFixed(2)}:1) on a square tile — it will be stretched.`)
+        }
+      }
+    }
+    const bytes = families.reduce((a, f) => a + f.textures.reduce((n, t) => n + t.bytes, 0), 0)
+    if (bytes > 50e6) {
+      say(`            ! ${(bytes / 1e6).toFixed(0)} MB of pattern textures. A 600 mm panel does not need `
+          + 'more than about 2000 px; these are downsampled before upload, but the download is the download.')
+    }
+  }
+
   return manifest
 }
 
 // run directly: node scripts/build-manifest.mjs
 if (import.meta.url === `file://${process.argv[1]}` || process.argv[1]?.endsWith('build-manifest.mjs')) {
   const m = await build()
-  say(`\n  ${OUT}: ${m.rooms.length} room(s), ${m.baffles.length} baffle(s), ${m.tiles.length} tile model(s), ${m.clouds.length} cloud(s)`)
+  say(`\n  ${path.relative(ROOT, OUT)}: ${m.rooms.length} room(s), ${m.baffles.length} baffle(s), ${m.tiles.length} tile model(s), ${m.clouds.length} cloud(s), ${m.fly.length} Fly, ${m.pebble.length} Pebble`)
 }

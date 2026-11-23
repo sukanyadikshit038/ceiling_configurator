@@ -9,6 +9,8 @@
 // Reads nothing and writes nothing.
 
 import fs from 'node:fs'
+import path from 'node:path'
+import { ASSET_DIR } from '../../server/paths.mjs'
 import { useStore, coveredArea, reconcile } from '../src/lib/store.js'
 import { gridOf } from '../src/lib/grid.js'
 import { baffleExtent, finSchedule, defaultBaffleParams } from '../src/lib/catalog.js'
@@ -16,7 +18,7 @@ import { applyRoomManifest } from '../src/lib/rooms.js'
 import { applyModelManifest } from '../src/lib/models.js'
 
 // The rooms come from the manifest, the way verify.mjs loads them.
-const manifest = JSON.parse(fs.readFileSync('public/models/manifest.json', 'utf8'))
+const manifest = JSON.parse(fs.readFileSync(path.join(ASSET_DIR, 'models', 'manifest.json'), 'utf8'))
 applyRoomManifest(manifest)
 applyModelManifest(manifest)
 useStore.getState().hydrate()

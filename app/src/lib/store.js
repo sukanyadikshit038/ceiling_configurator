@@ -20,7 +20,10 @@ import {
   defaultBaffleParams, baffleWidths, finSchedule, baffleLabel, MODEL_SPACING, MM,
   MODEL_FIN_FAMILIES, MODEL_SIZE_LIMITS, baffleSizeMm, rotStepFor,
   emptyBrushParams, missingFields, depthRangeOf, parseWidth, BAFFLE_SHARED,
+  baffleRequired, defaultBaffleHeight, designCode, modelTypeOf,
+  OMBRE_BLENDS, OMBRE_DEFAULT_BLEND, OMBRE_RENAMED, blendLabel, PRODUCT_TYPES, getSwatch,
 } from './catalog.js'
+import { modelFor, modelOfType } from './models.js'
 import {
   gridOf, footprint, clampCorner, overlaps, key, onGrid,
   maskDims, maskFootprint, maskBlocks, snapCorner, snapStepOf, MASK_M,
@@ -28,17 +31,30 @@ import {
 import { ROOMS, getRoom } from './rooms.js'
 import {
   emptyTileParams, tileCells, tileMissingFields, reconcileTile, tileFinishOf,
-  tileBlockExtent,
+  tileBlockExtent, tileFacing, tileTypeOf, patternPanelName, migrateTileParams, TILE_SIZES,
+  woodOf, patternOf, TILE_FIELD,
 } from './tiles.js'
 import {
   emptyCloudParams, cloudCells, cloudMissingFields, reconcileCloud, cloudExtent,
 } from './clouds.js'
+import { xyCount, xyCounted } from './xy.js'
+import { mergedIntoGesture, endGesture } from './gesture.js'
 import {
   flyMissingFields, flyCells, emptyFlyParams, reconcileFly, flyExtent,
+  flyMix, flyColourAt, flyWingCountOf,
 } from './fly.js'
-import { buildPreset, getPreset } from './presets.js'
+import {
+  pebbleMissingFields, pebbleCells, emptyPebbleParams, reconcilePebble, pebbleExtent,
+  pebbleMix, pebbleColourAt, pebbleCountOf,
+} from './pebble.js'
+import { pebblePresetFor, presetLabel } from './pebblePresets.js'
+import { flyPresetFor } from './flyPresets.js'
+import { buildPreset, getPreset, placesOf } from './presets.js'
 import { getLayout, saveLayout as storeLayout } from './layouts.js'
-import { applyTheme, SELECT_COLOUR, THEMES } from './theme.js'
+import { applyTheme, offeredBackground, SELECT_COLOUR, THEMES } from './theme.js'
+import { pickPaint, paintFor } from './paint.js'
+import { cleanupPlacements } from './cleanup.js'
+import { alignPlacements } from './align.js'
 
 // ---------------------------------------------------------------------------
 // what the brush is, whichever product it holds
@@ -54,17 +70,160 @@ export const productMissing = (brush) => {
   if (brush?.type === 'tiles') return tileMissingFields(brush.params)
   if (brush?.type === 'clouds') return cloudMissingFields(brush.params)
   if (brush?.type === 'fly') return flyMissingFields(brush.params)
+  if (brush?.type === 'pebble') return pebbleMissingFields(brush.params)
   return missingFields(brush?.params)
 }
 
 /** Can this brush be placed on the ceiling yet? */
 export const productReady = (brush) => productMissing(brush).length === 0
 
+/**
+ * What one click lays down, in cells, and how: the brush's own footprint, or
+ * for clouds with an X × Y, the block of them EDGE TO EDGE — "no gap", as
+ * asked. Each cloud is stepped by its footprint AS TURNED, so 45 degree clouds
+ * pack by the box they actually take rather than overlapping.
+ *
+ * One answer for the ghost and for placeAt, so what is previewed is what lands.
+ */
+/**
+ * One set as laid, and the step from it to the next in an X × Y: its footprint
+ * AS TURNED, and EDGE TO EDGE, except a baffle run across its fins — two runs
+ * side by side keep the run's own spacing between them, so the fins stay evenly
+ * spaced across the lot. A run's box ends at its outer fins, and edge to edge
+ * two of them would stand fin against fin. End to end along the fins they
+ * meet. Across the fins is z unturned, x turned a quarter.
+ *
+ * Shared by brushBlock and the fills (fillPlacements), so a filled ceiling is
+ * laid exactly as an X × Y of the same brush would be.
+ */
+export function xyStep(brush, g) {
+  const base = productCells(brush, g.pitch)
+  const rot = brush.params?.rot ?? 0
+  const along = rot === 90 || rot === 270
+  const one = footprint({ cell: [0, 0], ci: base.ci, cj: base.cj, rot }, g)
+  const gap = brush.type === 'baffles' ? Math.max(0, Math.round((brush.params?.spacing ?? 0) / 1000 / g.pitch)) : 0
+  const step = along ? [one.ci + gap, one.cj] : [one.ci, one.cj + gap]
+  return { base, one, step }
+}
+
+export function brushBlock(brush, g) {
+  const base = productCells(brush, g.pitch)
+  const rot = brush.params?.rot ?? 0
+  const along = rot === 90 || rot === 270
+  // Every product but a tile, whose X × Y is its own block — see lib/xy.js.
+  const counted = xyCounted(brush.type)
+  const nx = counted ? xyCount(brush.params?.cols ?? 1) : 1
+  const ny = counted ? xyCount(brush.params?.rows ?? 1) : 1
+  if (nx * ny === 1) {
+    return { ci: along ? base.cj : base.ci, cj: along ? base.ci : base.cj, nx: 1, ny: 1, step: null, unit: null, base }
+  }
+  const { one, step } = xyStep(brush, g)
+  return {
+    ci: (nx - 1) * step[0] + one.ci,
+    cj: (ny - 1) * step[1] + one.cj,
+    nx, ny, step, unit: [one.ci, one.cj], base,
+  }
+}
+
+/**
+ * FILL THE CEILING with what the brush is — asked for as two buttons by the
+ * X × Y: "fill rest of the ceiling, fill whole ceiling". Decided with the user:
+ *   - laid as the X × Y lays them: edge to edge, a baffle run keeping its fin
+ *     spacing to the next (xyStep), each set turned as the brush is;
+ *   - the WHOLE ceiling replaces everything on it;
+ *   - the REST is one regular grid across the whole ceiling, its places that
+ *     a set or an obstruction is in the way of skipped, so everything stays
+ *     in line.
+ *
+ * The grid is the most sets that fit, centred on the ceiling and set on the
+ * 100 mm step a dropped set snaps to. A TILE is the exception: its X × Y is
+ * its own block, so a fill lays tile MODULES on the ceiling's module lattice
+ * from its corner — the one a hand-placed block snaps to, so filled and placed
+ * tiles share their tees — and gathers the free modules into blocks of at most
+ * TILE_FIELD.max a side.
+ *
+ * Pure: the sets to add, as items without ids, or [] for a brush not yet
+ * complete. `items` are the sets already there (ignored for the whole
+ * ceiling); `blocked` the obstructions.
+ */
+export function fillPlacements(brush, g, { items = [], blocked = new Set(), whole = false } = {}) {
+  if (!productReady(brush)) return []
+  const taken = (whole ? [] : items).map((it) => footprint(it, g))
+  const free = (fp) => onGrid(fp, g) && !maskBlocks(fp, g, blocked) && !taken.some((t) => overlaps(t, fp))
+  if (brush.type === 'tiles') return fillTiles(brush, g, free)
+
+  const { base, one, step } = xyStep(brush, g)
+  const count = (cells, size, stp) => (cells < size ? 0 : Math.floor((cells - size) / stp) + 1)
+  const nI = count(g.cols, one.ci, step[0])
+  const nJ = count(g.rows, one.cj, step[1])
+  const [si, sj] = snapStepOf(brush, g)
+  const i0 = Math.floor((g.cols - ((nI - 1) * step[0] + one.ci)) / 2 / si) * si
+  const j0 = Math.floor((g.rows - ((nJ - 1) * step[1] + one.cj)) / 2 / sj) * sj
+  // A set is one set: the X × Y count is the brush's, not the set's.
+  const params = structuredClone(brush.params)
+  if (xyCounted(brush.type)) { delete params.cols; delete params.rows }
+  const rot = brush.params?.rot ?? 0
+  const out = []
+  for (let r = 0; r < nJ; r++) {
+    for (let c = 0; c < nI; c++) {
+      const cell = [i0 + c * step[0], j0 + r * step[1]]
+      if (!free({ i0: cell[0], j0: cell[1], ci: one.ci, cj: one.cj })) continue
+      out.push({ type: brush.type, params: structuredClone(params), ci: base.ci, cj: base.cj, cell, rot })
+    }
+  }
+  return out
+}
+
+/**
+ * Tiles: the free modules of the lattice, gathered into rectangles a row at a
+ * time — as wide as runs free, then as deep as that whole width stays free —
+ * and each split EVENLY into blocks of at most TILE_FIELD.max a side, so a
+ * 33-module run is three of 11 rather than 16, 16 and a strip of one. Laid
+ * unturned: a block's X × Y is its own tiles.
+ */
+function fillTiles(brush, g, free) {
+  const mod = brush.params?.moduleMm
+  if (!(mod?.x > 0 && mod?.z > 0)) return []
+  const mi = Math.max(1, Math.round(mod.x / 1000 / g.pitch))
+  const mj = Math.max(1, Math.round(mod.z / 1000 / g.pitch))
+  const nI = Math.floor(g.cols / mi)
+  const nJ = Math.floor(g.rows / mj)
+  const open = Array.from({ length: nJ }, (_, r) =>
+    Array.from({ length: nI }, (_, c) => free({ i0: c * mi, j0: r * mj, ci: mi, cj: mj })))
+  const out = []
+  for (let r = 0; r < nJ; r++) {
+    for (let c = 0; c < nI; c++) {
+      if (!open[r][c]) continue
+      let w = 0
+      while (c + w < nI && open[r][c + w]) w++
+      let h = 1
+      while (r + h < nJ && open[r + h].slice(c, c + w).every(Boolean)) h++
+      for (let y = r; y < r + h; y++) for (let x = c; x < c + w; x++) open[y][x] = false
+      // split evenly, at most TILE_FIELD.max a side
+      const bx = Math.ceil(w / TILE_FIELD.max)
+      const by = Math.ceil(h / TILE_FIELD.max)
+      for (let y = 0; y < by; y++) {
+        for (let x = 0; x < bx; x++) {
+          const fc = Math.floor((w * (x + 1)) / bx) - Math.floor((w * x) / bx)
+          const fr = Math.floor((h * (y + 1)) / by) - Math.floor((h * y) / by)
+          const params = reconcileTile({ ...structuredClone(brush.params), cols: fc, rows: fr, tileOverrides: {}, rot: 0 })
+          out.push({
+            type: 'tiles', params, ...tileCells(params, g.pitch),
+            cell: [(c + Math.floor((w * x) / bx)) * mi, (r + Math.floor((h * y) / by)) * mj], rot: 0,
+          })
+        }
+      }
+    }
+  }
+  return out
+}
+
 /** The cells it would occupy. */
 export const productCells = (brush, pitch) => {
   if (brush?.type === 'tiles') return tileCells(brush.params, pitch)
   if (brush?.type === 'clouds') return cloudCells(brush.params, pitch)
   if (brush?.type === 'fly') return flyCells(brush.params, pitch)
+  if (brush?.type === 'pebble') return pebbleCells(brush.params, pitch)
   return baffleCells(brush.params, pitch)
 }
 
@@ -89,10 +248,38 @@ export const emptyParamsFor = (type) => {
   if (type === 'tiles') return emptyTileParams()
   if (type === 'clouds') return emptyCloudParams()
   if (type === 'fly') return emptyFlyParams()
+  if (type === 'pebble') return emptyPebbleParams()
   return emptyBrushParams()
 }
 
-export const SCHEMA_VERSION = 3
+// 4: Wood Classic split into Wood Classic (veneer alone) and Perforation —
+// see migrateTileParams, which reads older files.
+// 5: a tile block's grid has a colour; older blocks open in black.
+export const SCHEMA_VERSION = 5
+
+/** The cutaway floor opens in a light oak — a plain colour, no texture. */
+export const DEFAULT_FLOOR_COLOUR = '#c9a97c'
+/** And its walls in a plain light grey. */
+export const DEFAULT_WALL_COLOUR = '#dfe2e6'
+const FLOOR_KEY = 'univ.floorColour'
+const WALL_KEY = 'univ.wallColour'
+// A colour kept per viewer. A convenience only: storage can be missing, full
+// or hold something that is not a colour, and then it is the default.
+function readColour(key, fallback) {
+  try {
+    const v = localStorage.getItem(key)
+    return /^#[0-9a-f]{6}$/i.test(v ?? '') ? v : fallback
+  } catch { return fallback }
+}
+const keepColour = (key, v) => {
+  try { localStorage.setItem(key, v) } catch { /* a convenience only */ }
+}
+// Whether an X × Y lands as a group — see xyGrouped. Kept per viewer the same
+// way: grouped unless this viewer chose otherwise.
+const XY_GROUPED_KEY = 'univ.xyGrouped'
+function readGrouped() {
+  try { return localStorage.getItem(XY_GROUPED_KEY) !== '0' } catch { return true }
+}
 
 // ---------------------------------------------------------------------------
 // groups
@@ -149,7 +336,11 @@ export function specKey(it) {
   const p = it?.params ?? {}
   if (it?.type === 'tiles') return `tiles|${p.ttype}|${p.size}|${p.grid}`
   if (it?.type === 'clouds') return `clouds|${p.shape}|${p.size}`
-  if (it?.type === 'fly') return `fly|${p.size}`
+  // A PRESET IS ITS OWN FORM: its finish is fixed, so it and an ordinary
+  // Pebble or Fly have no finish fields in common, and two presets share none
+  // either. See lib/pebblePresets.js and lib/flyPresets.js.
+  if (it?.type === 'fly') return `fly|${p.size}|${p.preset ?? ''}`
+  if (it?.type === 'pebble') return `pebble|${p.model}|${p.preset ?? ''}`
   return `baffles|${p.btype}|${p.shape}|${p.model ?? ''}`
 }
 
@@ -185,10 +376,54 @@ export function groupBounds(members, g) {
   return { i0, j0, ci: i1 - i0, cj: j1 - j0 }
 }
 
+/**
+ * Where a set lands turned one step about its own footprint centre — its new
+ * `rot` and corner — so it turns in place rather than round a corner. The
+ * step is the product's (rotStepFor). Read by rotate() for one set and by
+ * rotateSelected() for each of several, so the two cannot turn a set
+ * differently.
+ */
+function turnStep(it, g) {
+  const before = footprint(it, g)
+  const cx = before.i0 + before.ci / 2
+  const cz = before.j0 + before.cj / 2
+  const rot = ((it.rot ?? 0) + rotStepFor(it.type)) % 360
+  const after = footprint({ ...it, rot }, g)
+  return { rot, cell: [Math.round(cx - after.ci / 2), Math.round(cz - after.cj / 2)] }
+}
+
 let seq = 0
 const uid = () => `it_${Date.now().toString(36)}_${(seq++).toString(36)}`
 
-const UNDO_DEPTH = 40
+// HOW MUCH HISTORY IS KEPT: at least UNDO_MIN steps, as it always was; past
+// that, as many as fit in UNDO_BUDGET; never more than UNDO_MAX.
+//
+// It was 40 steps, flat. Asked whether it could be infinite, measured first:
+// a step is the whole ceiling written out, 4–15 KB on the shipped layouts and
+// about 70 KB on 300 sets, and nothing about it gets slower with depth — only
+// the memory grows, and with nothing dropped it grows until a reload. Agreed
+// with the user: a cap by MEMORY rather than by count. 50 MB is about 4,000
+// steps of a 68-cloud ceiling and 700 of a 300-set one; a small ceiling gets
+// many more, up to UNDO_MAX, which keeps the copy each step makes of the list
+// itself trivial (0.014 ms at 10,000 entries, measured).
+//
+// Counted in characters of snapshot — measured at 0.8 to 1 byte each in the
+// heap, so the budget is about what it says.
+export const UNDO_MIN = 40
+export const UNDO_BUDGET = 50 * 1024 * 1024
+export const UNDO_MAX = 10000
+
+/** The newest end of a history that fits the rules above. */
+export function keptHistory(stack) {
+  let size = 0
+  let keep = 0
+  for (let k = stack.length - 1; k >= 0; k--) {
+    size += stack[k].length
+    if (keep >= UNDO_MIN && (size > UNDO_BUDGET || keep >= UNDO_MAX)) break
+    keep++
+  }
+  return keep === stack.length ? stack : stack.slice(stack.length - keep)
+}
 
 /** The document fields only — what a snapshot and an export both consist of. */
 const documentOf = (s) => ({
@@ -201,6 +436,52 @@ const documentOf = (s) => ({
   groups: s.groups,
   ceilingOverride: s.ceilingOverride,
 })
+
+/**
+ * Whether redo() would do anything now — for the Redo button. The question
+ * redo() itself asks: something undone, and the ceiling still as that undo
+ * (or the last redo) left it.
+ *
+ * REMEMBERED against the document's own parts, which are replaced, never
+ * mutated. A store change that is not the document — the pointer crossing the
+ * ceiling moves hoverCell many times a second — costs six reference
+ * comparisons, not a serialisation of the whole ceiling.
+ */
+/**
+ * The room a document coming back from undo or redo stands in — the SAME
+ * object when neither the room nor its zone has changed.
+ *
+ * A new room object is a new ceiling to everything that watches it, and the
+ * camera, given a new ceiling, flies to its Home view (CameraRig in
+ * three/Scene). Undo and redo built a new one every time, so each swung the
+ * view back to that one angle: "when I click on undo or redo, the ceiling goes
+ * back to a specific angle too" — measured, 8.1 m of camera travel on one
+ * Undo. A zone that did change still comes back as a new room, and the view
+ * frames it, as changing the zone by hand does.
+ *
+ * `_room` is only ever written together with `_roomKey`, so it is the room for
+ * that key whatever else has happened since.
+ */
+function roomFor(s, doc) {
+  const override = doc.ceilingOverride ?? null
+  const key = roomKey(doc.roomId, override)
+  if (s._room && key === s._roomKey) return { _room: s._room, _roomKey: key }
+  return { _room: effectiveRoom(doc.roomId, override), _roomKey: key }
+}
+
+let redoSeen = null
+export function canRedo(s) {
+  if (!s.redoStack.length || s.redoFrom == null) return false
+  const r = redoSeen
+  if (r && r.from === s.redoFrom && r.items === s.items && r.obstructions === s.obstructions
+    && r.groups === s.groups && r.ceilingOverride === s.ceilingOverride && r.roomId === s.roomId) return r.ok
+  const ok = JSON.stringify(documentOf(s)) === s.redoFrom
+  redoSeen = {
+    from: s.redoFrom, items: s.items, obstructions: s.obstructions,
+    groups: s.groups, ceilingOverride: s.ceilingOverride, roomId: s.roomId, ok,
+  }
+  return ok
+}
 
 /**
  * The ceiling a session opens on, in metres.
@@ -265,10 +546,18 @@ function effectiveRoom(roomId, override) {
  * outline and action that already reads `selectedId` keeps working untouched,
  * and only the things that care about more than one look at `selectedIds`.
  */
+// How long a set stays hovered after the pointer leaves it — long enough to
+// cross onto its edit chip, short enough not to read as lag.
+export const HOVER_GRACE_MS = 220
+let hoverTimer = null
+
 const sel = (ids = []) => ({
   selectedIds: ids,
   selectedId: ids.length ? ids[ids.length - 1] : null,
   selectedFin: null,
+  // The turn handles on one pebble or wing go with any change of selection:
+  // a click elsewhere is the end of turning it, as in Fusion.
+  turnPick: null,
 })
 
 export const useStore = create((set, get) => ({
@@ -294,7 +583,41 @@ export const useStore = create((set, get) => ({
   _roomKey: null,
 
   // ---- editor state (never serialised) ------------------------------------
-  tool: 'place', // 'place' | 'select' | 'obstruct'
+  tool: 'place', // 'place' | 'select' | 'obstruct' | 'paint'
+  // Where the preset carousel along the bottom of the canvas stands, in
+  // pixels — how tall, and how far in from the canvas's left edge it starts —
+  // or null when it is not drawn, so the bill of materials' lines can sit
+  // beside it, or above it, rather than under it. Set by the carousel itself;
+  // see PresetCarousel and linesPlace in lib/bom.js.
+  presetStrip: null,
+  // ---- paint (see lib/paint) ---------------------------------------------
+  // The paint in hand, or null. Kept when the tool is put down, so picking the
+  // tool up again carries on with it.
+  paint: null,
+  // How the paint is chosen: 'pick' takes it off the next set clicked,
+  // 'custom' from the Paint panel's own picker.
+  paintMode: 'pick',
+  // What the last paint click did — { text, ok, n, at } — for the bar over
+  // the canvas. `n` counts, so the same refusal twice still shows twice; `at`
+  // is when, so the bar can let it go a few seconds later.
+  paintNote: null,
+  // Inside Isolate, clicks on a fin or a tile paint it rather than select it.
+  focusPaint: false,
+  // ---- the product screen (see ui/ProductLanding) --------------------------
+  // Five cards, one per product, over the configurator: null when it is not
+  // up, 'signin' right after signing in, 'logo' when the logo opened it again,
+  // 'drafts' for the drafts screen, which is the same screen with your drafts
+  // for cards (ui/DraftsScreen).
+  // Editor state — it is never saved, so a reload goes straight back to the
+  // configurator, as the user decided.
+  landing: null,
+  // Where the drafts screen goes back to: the product screen it was opened
+  // from ('signin' or 'logo'), or null for the ceiling.
+  draftsBack: null,
+  // A message for the top bar from somewhere that is not the bar — a draft
+  // saved from the account menu, or one opened from the drafts screen. `n`
+  // counts, so the same line twice still shows twice.
+  barNote: null,
   // Every selected item. The ANCHOR is selectedId — see sel().
   selectedIds: [],
   selectedId: null,
@@ -309,6 +632,70 @@ export const useStore = create((set, get) => ({
   focusAsk: null,
   // Inside focus, showing ONE fin of a run rather than the whole thing.
   focusSolo: false,
+  /**
+   * The set under the pointer — its outline and its edit chip — or null.
+   *
+   * In the store rather than in each set so there is only ever one, and so the
+   * chip can keep it: the chip is a DOM element over the canvas, and moving onto
+   * it is leaving the model, so a hover dropped on the spot would take the chip
+   * away from the pointer reaching for it. See hover() and unhover().
+   */
+  hoverId: null,
+  // The pointer is on the chip itself: nothing the canvas says ends the hover.
+  hoverHeld: false,
+  /**
+   * The BOM line lit from the tiles over the canvas — a schedule row's key —
+   * or null. Not the selection: lighting a line outlines exactly the tiles,
+   * fins and sets it counts, and changes nothing about what is selected. Not
+   * part of the document, and not undone.
+   */
+  bomHighlight: null,
+  /**
+   * The pebble chosen in the editor's plan of a Pebble — { id, index } — so
+   * the scene lights that pebble on the ceiling. Like bomHighlight: a view of
+   * the document, not part of it. Cleared with the editor.
+   */
+  pebblePick: null,
+  setPebblePick: (pebblePick) => set({ pebblePick }),
+  /**
+   * The pebble or wing with the TURN HANDLES on it, on the ceiling —
+   * { id, index } or null. Fusion's Move/Copy, for one piece: a round handle
+   * on an arc for each of its three angles (three/TurnHandles.jsx), and the
+   * same angles as boxes under the selection bar. Double-click a piece to put
+   * them up; its set is selected with it. Like pebblePick, a view of the
+   * document, not part of it: any change of selection takes it down (sel),
+   * and so do the editor and Escape.
+   */
+  turnPick: null,
+  /**
+   * The piece being turned with a handle is TOUCHING something — { id, index }
+   * or null, set by TurnHandles on each move of the drag. The set glows the
+   * piece red by it. Let go while it is, and the drag is undone.
+   */
+  turnClash: null,
+  setTurnPick(pick) {
+    const s = get()
+    if (!pick) return set({ turnPick: null })
+    const item = s.items.find((i) => i.id === pick.id)
+    if (!item || (item.type !== 'pebble' && item.type !== 'fly') || !Number.isInteger(pick.index)) return false
+    set({ ...sel([pick.id]), turnPick: { id: pick.id, index: pick.index }, editId: null, editAnchor: null, pebblePick: null, tool: 'select' })
+    return true
+  },
+  /**
+   * A request to bring the camera in on some sets — the editor's Zoom into
+   * view. `n` counts the requests, so asking again moves the camera again,
+   * as the cube's faces do. The camera rig in three/Scene acts on it; not
+   * part of the document.
+   */
+  viewFrame: null,
+  frameSets: (ids) => set((s) => ({ viewFrame: { ids: [...ids], n: (s.viewFrame?.n ?? 0) + 1 } })),
+  /**
+   * The set open in the editor modal, or null — and where it was opened from,
+   * in client pixels, so the modal can stand beside the set rather than on it.
+   * Editor state: it decides what is on screen, never what is ordered.
+   */
+  editId: null,
+  editAnchor: null,
   hoverCell: null,
   /**
    * The id being dragged, while the position the cursor is asking for is
@@ -368,6 +755,43 @@ export const useStore = create((set, get) => ({
   // around it is context you switch ON rather than scenery to switch off. It is
   // also what makes the background worth setting.
   showRoom: false,
+  // The cutaway room — a floor and the walls that face you — around the
+  // ceiling zone. A view setting, not part of the document. See CutawayRoom.
+  showWalls: false,
+  // Orthographic projection instead of perspective — the Ortho button under
+  // Home. A view setting, not part of the document.
+  ortho: false,
+  // The outline round the cutaway's floor and standing walls — the Outline
+  // button beside Walls. On to start: the plain walls read better edged.
+  roomOutline: true,
+  // The cutaway floor's colour. Chosen from a TEMPORARY picker in the top bar
+  // while the client settles on one; remembered per viewer until then. Not
+  // part of the document.
+  floorColour: readColour(FLOOR_KEY, DEFAULT_FLOOR_COLOUR),
+  setFloorColour: (floorColour) => {
+    keepColour(FLOOR_KEY, floorColour)
+    set({ floorColour })
+  },
+  // The cutaway walls' colour, picked the same TEMPORARY way.
+  wallColour: readColour(WALL_KEY, DEFAULT_WALL_COLOUR),
+  setWallColour: (wallColour) => {
+    keepColour(WALL_KEY, wallColour)
+    set({ wallColour })
+  },
+  // GROUPED OR UNGROUPED — asked for as "when multiple models are place
+  // together through x y functionality, we want to give user either the option
+  // to keep them grouped or in ungrouped manner". Chosen beside the X × Y
+  // (XYField). Grouped, as it always was: the sets move, turn and delete
+  // together. Ungrouped: each is a set of its own from the start, to move on
+  // its own. The fill buttons by the X × Y follow it too. How sets are placed,
+  // not what they are, so it is no brush field and not in the document;
+  // remembered per viewer.
+  xyGrouped: readGrouped(),
+  setXyGrouped: (v) => {
+    const xyGrouped = !!v
+    try { localStorage.setItem(XY_GROUPED_KEY, xyGrouped ? '1' : '0') } catch { /* a convenience only */ }
+    set({ xyGrouped })
+  },
   // ONE OF THE THREE THE PICKER OFFERS. It was a warm beige, chosen because it
   // reads well against the felt colours — but the picker now offers white, grey
   // and dark grey, and a session that opens on a fourth colour shows a picker
@@ -375,6 +799,10 @@ export const useStore = create((set, get) => ({
   // away through the custom colour beside them.
   background: '#f4f6f8',
   undoStack: [],
+  // What undo took away, newest last, and the ceiling as the last undo or redo
+  // left it — see redo.
+  redoStack: [],
+  redoFrom: null,
 
   /**
    * What the next placed item inherits.
@@ -438,15 +866,16 @@ export const useStore = create((set, get) => ({
       _roomKey: roomKey(room.id, zone),
       ceilingOverride: zone,
       brush: { type: DEFAULT_PRODUCT, params: emptyParamsFor(DEFAULT_PRODUCT) },
-      items: [], obstructions: [], groups: [], ...sel([]), undoStack: [],
+      items: [], obstructions: [], groups: [], ...sel([]), undoStack: [], redoStack: [], redoFrom: null,
     })
     return true
   },
 
   // ---- editor actions -----------------------------------------------------
+  setPresetStrip: (presetStrip) => set({ presetStrip }),
   setTool: (tool) => set(tool === 'select'
-    ? { tool }
-    : { tool, ...sel([]) }),
+    ? { tool, paintNote: null }
+    : { tool, ...sel([]), paintNote: null }),
   setHoverCell: (hoverCell) => set({ hoverCell }),
   /**
    * Select one thing, or add it to what is already selected.
@@ -466,6 +895,13 @@ export const useStore = create((set, get) => ({
     // out of a group without taking the group apart.
     const it = s.items.find((x) => x.id === id)
     const family = !only && it?.groupId ? membersOf(s.items, it.groupId).map((m) => m.id) : [id]
+    // THE EDITOR IS OPEN and the view behind it is live (EditModal): a plain
+    // click on another set edits that one instead, where the dialog stands.
+    // On the set already being edited, or one of a group being edited, it
+    // stays as it is — that press is the start of a move.
+    if (!additive && s.editId != null && !family.includes(s.editId)) {
+      return { ...sel(family), tool: 'select', editId: id, pebblePick: null, hoverId: null, hoverHeld: false }
+    }
     if (!additive) return { ...sel(family), tool: 'select' }
     // Toggling works on the family too, so shift-clicking a grouped item takes
     // the group out rather than leaving the rest of it behind.
@@ -528,7 +964,117 @@ export const useStore = create((set, get) => ({
     })
     return true
   },
-  closeFocus: () => set({ focusId: null, focusSolo: false }),
+  closeFocus: () => set({ focusId: null, focusSolo: false, focusPaint: false }),
+
+  /** Put the product screen up — after signing in, or from the logo. */
+  openLanding: (why = 'logo') => set({ landing: why }),
+  /**
+   * The drafts screen: the product screen's, with your drafts for cards — see
+   * ui/DraftsScreen and lib/drafts. Unlike the products it can be left without
+   * picking anything, which closeLanding is for.
+   */
+  // Opened from the product screen — its account menu — it goes back THERE,
+  // not to the ceiling: that screen has no skip, and a way round it through
+  // the drafts would be one. Opened again while up, it stays where it was.
+  openDrafts: () => set((s) => (s.landing === 'drafts' ? {} : { landing: 'drafts', draftsBack: s.landing ?? null })),
+  closeDrafts: () => set((s) => ({ landing: s.draftsBack ?? null, draftsBack: null })),
+  closeLanding: () => set({ landing: null, draftsBack: null }),
+  /**
+   * A draft opened: the whole ceiling it saved, put back — room, zone,
+   * obstructions, every set — with the brush and the background it was saved
+   * with, as a restored session has them. One undo step (fromJSON's), so
+   * Ctrl+Z is the ceiling that was there before.
+   *
+   * Whatever was open over the old ceiling is closed: an editor or a focus
+   * view on a set that is no longer there is a panel about nothing.
+   */
+  openDraft({ doc, brush = null, background = null }) {
+    const result = get().openDoc(doc, { brush })
+    if (background) get().setBackground(background)
+    get().closeFocus()
+    get().closeEditor()
+    set({ focusAsk: null, landing: null, draftsBack: null })
+    return result
+  },
+  /** A line for the bar's message slot from outside the bar — see barNote. */
+  sayInBar: (text) => set((s) => ({ barNote: { text, n: (s.barNote?.n ?? 0) + 1 } })),
+  /**
+   * A card on the product screen was picked: that product, and the
+   * configurator. Through setProduct, so it is exactly the Product list's
+   * choice — the ceiling is left as it is.
+   */
+  chooseProduct(type) {
+    if (!PRODUCT_TYPES[type] || PRODUCT_TYPES[type].comingSoon) return false
+    get().setProduct(type)
+    set({ landing: null })
+    return true
+  },
+
+  // ---- paint ----------------------------------------------------------------
+  /**
+   * How the paint is chosen. Switching drops the paint in hand: a picked paint
+   * is not a custom one being edited, and a custom one half-chosen is not a
+   * paint to pick over.
+   */
+  setPaintMode: (paintMode) => set({ paintMode, paint: null, paintNote: null }),
+  /** A paint from the Custom picker, or null while it is still incomplete. */
+  setPaint: (paint) => set({ paint }),
+  /** Put the paint down and pick again off the next set clicked. */
+  pickAgain: () => set({ paint: null, paintMode: 'pick', paintNote: null }),
+  /** Say something in the paint bar's note line, as a click with the paint does. */
+  sayPaint: (text, ok) => set((st) => ({ paintNote: { text, ok, n: (st.paintNote?.n ?? 0) + 1, at: Date.now() } })),
+  setFocusPaint: (focusPaint) => set({ focusPaint, paintNote: null }),
+
+  /**
+   * Whether the paint in hand would go on this set — for the cursor, before
+   * the click. 'pick' when the click would pick rather than paint.
+   */
+  paintVerdict(id, part = null, { onCeiling = false } = {}) {
+    const s = get()
+    const item = s.items.find((i) => i.id === id)
+    if (!item) return null
+    if (!s.paint) return s.paintMode === 'pick' || (part != null && !onCeiling) ? 'pick' : 'none'
+    return paintFor(s.paint, item, reconcileFor, part).ok ? 'ok' : 'no'
+  },
+
+  /**
+   * A click with the paint tool: on a set on the ceiling, or — `part` — on one
+   * fin or tile in Isolate, or one pebble ON THE CEILING (`onCeiling`: a left
+   * click on a Pebble paints the pebble under it, a right click the whole).
+   *
+   * With no paint in hand it PICKS one off what was clicked (in Pick mode, and
+   * always in Isolate). With one, it PAINTS: through update(), so it is one undo
+   * step and the product's own reconcile has the last word. A paint that does
+   * not fit changes nothing and says why.
+   */
+  paintClick(id, part = null, { onCeiling = false } = {}) {
+    const s = get()
+    const item = s.items.find((i) => i.id === id)
+    if (!item) return { ok: false }
+    const note = (text, ok) => set((st) => ({ paintNote: { text, ok, n: (st.paintNote?.n ?? 0) + 1, at: Date.now() } }))
+    if (!s.paint) {
+      // On the ceiling, a pebble is no different from a set: Custom with no
+      // finish chosen yet says so, as it does everywhere on the ceiling.
+      if (s.paintMode !== 'pick' && (part == null || onCeiling)) {
+        note('Choose a finish and its colour first.', false)
+        return { ok: false }
+      }
+      const got = pickPaint(item, part)
+      if (got.why) { note(got.why, false); return { ok: false, why: got.why } }
+      set({ paint: got.paint })
+      note('Picked — now click what to paint.', true)
+      return { ok: true, picked: got.paint }
+    }
+    const r = paintFor(s.paint, item, reconcileFor, part)
+    if (!r.ok) { note(r.why, false); return r }
+    if (r.same) { note('Already this finish.', true); return r }
+    if (!s.update(id, { params: r.patch })) {
+      note('That would not fit where it is, so nothing was painted.', false)
+      return { ok: false }
+    }
+    note('Painted.', true)
+    return r
+  },
 
   /**
    * Ask which focus is wanted rather than choosing one.
@@ -543,6 +1089,67 @@ export const useStore = create((set, get) => ({
     return true
   },
   cancelFocusAsk: () => set({ focusAsk: null }),
+  /** Light a BOM line, or put it out if it is the one already lit. */
+  toggleBomHighlight: (key) => set((s) => ({ bomHighlight: s.bomHighlight === key ? null : key })),
+  clearBomHighlight: () => set((s) => (s.bomHighlight == null ? {} : { bomHighlight: null })),
+
+  /**
+   * The pointer is over a set, or over its chip (`hold`).
+   *
+   * Cancels any pending unhover, so crossing from one set straight onto the
+   * next never flickers through nothing.
+   */
+  hover: (id, { hold = false } = {}) => {
+    clearTimeout(hoverTimer)
+    const s = get()
+    if (s.hoverId !== id || (hold && !s.hoverHeld)) set({ hoverId: id, hoverHeld: hold || (s.hoverId === id && s.hoverHeld) })
+  },
+  /**
+   * The pointer has left a set (or, with `release`, its chip).
+   *
+   * Not at once: HOVER_GRACE_MS later, and only if nothing has taken the hover
+   * in between — another set, or this set's own chip. A chip that vanished the
+   * instant the pointer left the model could never be reached.
+   */
+  unhover: (id, { release = false } = {}) => {
+    if (release) set({ hoverHeld: false })
+    else if (get().hoverHeld && get().hoverId === id) return
+    clearTimeout(hoverTimer)
+    hoverTimer = setTimeout(() => {
+      const s = get()
+      if (s.hoverId === id && !s.hoverHeld) set({ hoverId: null })
+    }, HOVER_GRACE_MS)
+  },
+
+  /**
+   * Open the editor modal from the pencil on a set.
+   *
+   * WHAT IT EDITS depends on whether that set is part of what is selected:
+   *
+   *   one of SEVERAL selected — a group clicked, a marquee, shift-clicks — and
+   *   the modal edits the whole selection, keeping it. With the right panel
+   *   gone the pencil is the only way into a selection's tools, and a pencil
+   *   on a selected set that threw the rest of the selection away would make
+   *   grouping and editing-together unreachable.
+   *
+   *   anything else — and it narrows the selection to that one set, reaching
+   *   past a group to do it, the way focus does: the pencil is on ONE set.
+   *
+   * `editId` is the set the pencil was on either way; the modal reads the
+   * selection to know which of the two it is showing.
+   */
+  openEditor: (id, anchor = null) => {
+    const s = get()
+    if (!id || !s.items.some((i) => i.id === id)) return false
+    clearTimeout(hoverTimer)
+    const keep = s.selectedIds.length > 1 && s.selectedIds.includes(id)
+    set({
+      ...(keep ? {} : sel([id])),
+      editId: id, editAnchor: anchor, hoverId: null, hoverHeld: false, tool: 'select', pebblePick: null, turnPick: null,
+    })
+    return true
+  },
+  closeEditor: () => set({ editId: null, editAnchor: null, pebblePick: null }),
 
   setFocusSolo(solo) {
     if (!solo) return set({ focusSolo: false })
@@ -560,7 +1167,9 @@ export const useStore = create((set, get) => ({
     // key repeat fires keydown continuously; only write on a real change
     if (get().spacePan !== spacePan) set({ spacePan, hoverCell: spacePan ? null : get().hoverCell })
   },
-  setBackground: (background) => set({ background }),
+  // Only ever one of the backgrounds offered — White or Grey. A colour saved
+  // while more were offered comes back as the nearer; see offeredBackground.
+  setBackground: (background) => set({ background: offeredBackground(background) }),
 
   /**
    * Turn preview on or off.
@@ -584,18 +1193,21 @@ export const useStore = create((set, get) => ({
    */
   setBrush: (patch) => set((s) => {
     if (s.brush.type === 'tiles') {
-      // Changing RANGE drops the tile count with it. The two ranges do not mean
-      // the same thing by it: Univic Strip's 4 x 3 is what its FILE holds, and
-      // carrying that into Wood Classic would arrive as a field the user never
-      // asked for. The same bargain a cloud's shape makes with its size.
-      const changingType = patch.ttype != null && patch.ttype !== s.brush.params.ttype
-      const base = changingType
-        ? { ...s.brush.params, cols: null, rows: null }
-        : s.brush.params
+      // Changing RANGE keeps the X x Y count. The range is the last question
+      // and the count the first, so taking it back would undo an answer given
+      // above the one being changed. The one exception is leaving a range
+      // whose FILE is a block — Univic Strip's 4 x 3 is what its model holds,
+      // not a count anybody typed — so that is not carried into a field.
+      const fromBlock = patch.ttype != null && patch.ttype !== s.brush.params.ttype
+        && !!tileTypeOf(s.brush.params.ttype).model
+      const base = fromBlock ? { ...s.brush.params, cols: null, rows: null } : s.brush.params
       return { brush: { ...s.brush, params: reconcileTile({ ...base, ...patch }) } }
     }
     if (s.brush.type === 'fly') {
       return { brush: { ...s.brush, params: reconcileFly({ ...s.brush.params, ...patch }) } }
+    }
+    if (s.brush.type === 'pebble') {
+      return { brush: { ...s.brush, params: reconcilePebble({ ...s.brush.params, ...patch }) } }
     }
     if (s.brush.type === 'clouds') {
       // A shape change drops the size with it: triangle has no 600, so a size
@@ -607,7 +1219,12 @@ export const useStore = create((set, get) => ({
       }
     }
     const changingType = patch.btype != null && patch.btype !== s.brush.params.btype
-    const base = changingType ? emptyBrushParams() : s.brush.params
+    // A new type starts the run's spec afresh — but keeps the X × Y, which is
+    // asked ABOVE the type, as a tile keeps its count across a change of range.
+    const keep = {}
+    if (s.brush.params.cols != null) keep.cols = s.brush.params.cols
+    if (s.brush.params.rows != null) keep.rows = s.brush.params.rows
+    const base = changingType ? { ...emptyBrushParams(), ...keep } : s.brush.params
     return { brush: { ...s.brush, params: reconcile({ ...base, ...patch }, { blank: true }) } }
   }),
 
@@ -707,20 +1324,59 @@ export const useStore = create((set, get) => ({
 
   // ---- undo ---------------------------------------------------------------
   pushUndo() {
-    set((s) => ({ undoStack: [...s.undoStack, JSON.stringify(documentOf(s))].slice(-UNDO_DEPTH) }))
+    // A slider being dragged, an arrow key held: the gesture's first change
+    // took the step, and this one rides on it. See lib/gesture.js.
+    if (mergedIntoGesture()) return
+    set((s) => ({ undoStack: keptHistory([...s.undoStack, JSON.stringify(documentOf(s))]) }))
   },
 
   undo() {
-    const stack = get().undoStack
+    const s = get()
+    const stack = s.undoStack
     if (!stack.length) return false
+    const now = JSON.stringify(documentOf(s))
     const doc = JSON.parse(stack[stack.length - 1])
     set({
       ...doc,
-      _room: effectiveRoom(doc.roomId, doc.ceilingOverride ?? null),
-      _roomKey: roomKey(doc.roomId, doc.ceilingOverride ?? null),
+      ...roomFor(s, doc),
       undoStack: stack.slice(0, -1),
+      // What this undo took away, for redo. The stack carries on from the last
+      // undo or redo only if nothing has changed since: an edit in between
+      // starts a new line of history, and the old redos are gone.
+      redoStack: [...(now === s.redoFrom ? s.redoStack : []), now],
       ...sel([]),
     })
+    set({ redoFrom: JSON.stringify(documentOf(get())) })
+    return true
+  },
+
+  /**
+   * REDO — put back what the last undo took away. Asked for on Ctrl+R and
+   * Ctrl+Shift+Z.
+   *
+   * Only while the ceiling is still as that undo (or the last redo) left it:
+   * redoing onto a ceiling edited since would bring back a past that never led
+   * here. Compared rather than cleared in pushUndo, because pushUndo also runs
+   * for a drag that ends where it began and takes its step back again — a
+   * click on a set after an undo would otherwise lose every redo.
+   */
+  redo() {
+    const s = get()
+    if (!s.redoStack.length) return false
+    const now = JSON.stringify(documentOf(s))
+    if (now !== s.redoFrom) {
+      set({ redoStack: [], redoFrom: null })
+      return false
+    }
+    const doc = JSON.parse(s.redoStack[s.redoStack.length - 1])
+    set({
+      ...doc,
+      ...roomFor(s, doc),
+      undoStack: keptHistory([...s.undoStack, now]),
+      redoStack: s.redoStack.slice(0, -1),
+      ...sel([]),
+    })
+    set({ redoFrom: JSON.stringify(documentOf(get())) })
     return true
   },
 
@@ -776,11 +1432,13 @@ export const useStore = create((set, get) => ({
     // from whatever this file happened to default to.
     if (!productReady(get().brush)) return null
     const g = get().grid()
-    const { base, fields } = get().brushShape()
+    const { fields } = get().brushShape()
     const rot = get().brush.params.rot ?? 0
-    const along = rot === 90 || rot === 270
-    const ci = along ? base.cj : base.ci
-    const cj = along ? base.ci : base.cj
+    const blk = brushBlock(get().brush, g)
+    const { ci, cj } = blk
+    // The count is the brush's, not the set's — see brushBlock. A tile's cols
+    // and rows are its own block, and stay.
+    if (xyCounted(fields.type)) { delete fields.params.cols; delete fields.params.rows }
     // Snapped to what this kind of set lands on — its own module for a tile,
     // 100 mm for everything else. The grid counts millimetres now, so without
     // this a dropped set would sit wherever the pointer happened to be.
@@ -793,6 +1451,40 @@ export const useStore = create((set, get) => ({
     const [i0, j0] = clampCorner(si, sj, ci, cj, g, snapStepOf(shape, g))
     const fp = { i0, j0, ci, cj }
     if (!get().canPlace(fp)) return null
+
+    // X × Y: separate items, edge to edge (a baffle run keeps its spacing to
+    // the next — see brushBlock), placed as a GROUP — they move, turn and
+    // delete together, and Ungroup frees one to edit on its own — or, with
+    // Ungrouped chosen (xyGrouped), as sets each on its own. All of them
+    // or none: a block with holes where some did not fit is not what the
+    // ghost showed. One undo step for the lot, all of it selected. Clouds
+    // first; every product but a tile since.
+    if (blk.step) {
+      const made = []
+      for (let r = 0; r < blk.ny; r++) {
+        for (let c = 0; c < blk.nx; c++) {
+          const item = {
+            id: uid(), ...fields, params: structuredClone(fields.params),
+            cell: [i0 + c * blk.step[0], j0 + r * blk.step[1]], rot,
+          }
+          if (!get().canPlace(footprint(item, g))) return null
+          made.push(item)
+        }
+      }
+      get().pushUndo()
+      if (!get().xyGrouped) {
+        set((s) => ({ items: [...s.items, ...made], ...sel(made.map((m) => m.id)) }))
+        return made[0].id
+      }
+      const id = gid()
+      set((s) => {
+        const items = [...s.items, ...made.map((it) => ({ ...it, groupId: id }))]
+        const n = s.groups.filter((gr) => membersOf(items, gr.id).length >= 2).length
+        return { ...pruneGroups(items, [...s.groups, { id, name: `Group ${n + 1}` }]), ...sel(made.map((m) => m.id)) }
+      })
+      return made[0].id
+    }
+
     get().pushUndo()
     const item = { id: uid(), cell: [i0, j0], rot, ...fields }
     set((s) => ({ items: [...s.items, item], ...sel([item.id]) }))
@@ -814,7 +1506,25 @@ export const useStore = create((set, get) => ({
       // cloud: reconciling one against the other's defaults produces an item
       // with a btype and no wood, which renders as a product nobody asked for.
       if (cur.type === 'tiles') next.params = reconcileTile({ ...cur.params, ...patch.params })
-      else if (cur.type === 'fly') next.params = reconcileFly({ ...cur.params, ...patch.params })
+      else if (cur.type === 'fly') {
+        // A NEW COLOUR FOR THE WHOLE FLY clears its wings' own, as the
+        // Pebble's does its pebbles' — see below. A new series likewise, even
+        // when the Fly's own code is in both (FB3_Blue_2 is).
+        const recolour = ((patch.params.colour != null && patch.params.colour !== cur.params.colour)
+          || (patch.params.family != null && patch.params.family !== cur.params.family))
+          && patch.params.wingOverrides === undefined
+        next.params = reconcileFly({ ...cur.params, ...patch.params, ...(recolour ? { wingOverrides: {} } : {}) })
+      }
+      else if (cur.type === 'pebble') {
+        // A NEW COLOUR FOR THE WHOLE PEBBLE clears the pebbles' own — decided
+        // with the user, the way a whole baffle run's paint clears its fins'.
+        // Here rather than in each control, so the editor, a group's edit and
+        // the paint tool all keep the one rule. A patch that says what the
+        // pebbles wear has the last word.
+        const recolour = patch.params.colour != null && patch.params.colour !== cur.params.colour
+          && patch.params.pebbleOverrides === undefined
+        next.params = reconcilePebble({ ...cur.params, ...patch.params, ...(recolour ? { pebbleOverrides: {} } : {}) })
+      }
       else if (cur.type === 'clouds') {
         next.params = reconcileCloud({ ...cur.params, ...patch.params })
       } else next.params = reconcile({ ...cur.params, ...patch.params })
@@ -1010,6 +1720,10 @@ export const useStore = create((set, get) => ({
     const members = it.groupId ? membersOf(get().items, it.groupId) : null
     const whole = members && members.every((m) => get().selectedIds.includes(m.id))
     const moving = (members && members.length > 1 && whole) ? members : [it]
+    // ITS OWN STEP, always: endDrag takes the top step back off when nothing
+    // moved, so a step merged into a gesture still open (an arrow held while
+    // the mouse starts a drag) would have it take somebody else's.
+    endGesture()
     get().pushUndo()
     set({
       dragFrom: { id, cells: moving.map((m) => [m.id, [...m.cell]]) },
@@ -1127,14 +1841,48 @@ export const useStore = create((set, get) => ({
     const g = get().grid()
     const it = get().items.find((i) => i.id === id)
     if (!it) return false
-    const before = footprint(it, g)
-    const cx = before.i0 + before.ci / 2
-    const cz = before.j0 + before.cj / 2
-    const rot = ((it.rot ?? 0) + rotStepFor(it.type)) % 360
-    const after = footprint({ ...it, rot }, g)
-    return get().update(id, {
-      rot, cell: [Math.round(cx - after.ci / 2), Math.round(cz - after.cj / 2)],
+    return get().update(id, turnStep(it, g))
+  },
+
+  /**
+   * Turn EVERYTHING selected, each set on its own centre by its own step.
+   *
+   * Asked for as "we should be able to rotate while multiselected too", and
+   * decided with the user: each in place — a cloud 45°, anything else a
+   * quarter turn, and nothing changes position. Not the group's turn
+   * (rotateGroup), which swings the members round their shared centre; that
+   * stays on the group panel.
+   *
+   * Each set lands where rotate() would put it on its own — turnStep, then
+   * update's own clamp to the ceiling and its rot written to params too — and
+   * the lot is checked together: against everything NOT selected, and against
+   * each other turned, since two long runs side by side can each fit alone and
+   * cross once both turn. All or nothing, one undo step. One set selected is
+   * rotate() itself.
+   *
+   * Returns whether it turned.
+   */
+  rotateSelected() {
+    const s = get()
+    const ids = s.selectedIds.length ? s.selectedIds : (s.selectedId ? [s.selectedId] : [])
+    const picked = s.items.filter((i) => ids.includes(i.id))
+    if (!picked.length) return false
+    if (picked.length === 1) return s.rotate(picked[0].id)
+    const g = s.grid()
+    const mine = new Set(picked.map((i) => i.id))
+    const turned = picked.map((it) => {
+      const { rot, cell } = turnStep(it, g)
+      const next = { ...it, rot, cell, params: it.params && it.params.rot !== rot ? { ...it.params, rot } : it.params }
+      const fp = footprint(next, g)
+      return { ...next, cell: clampCorner(fp.i0, fp.j0, fp.ci, fp.cj, g) }
     })
+    const fps = turned.map((m) => footprint(m, g))
+    if (!fps.every((fp) => s.canPlace(fp, mine))) return false
+    if (fps.some((fp, k) => fps.some((o, n) => n > k && overlaps(o, fp)))) return false
+    s.pushUndo()
+    const by = new Map(turned.map((m) => [m.id, m]))
+    set((st) => ({ items: st.items.map((i) => by.get(i.id) ?? i) }))
+    return true
   },
 
   // ---- groups -------------------------------------------------------------
@@ -1297,6 +2045,8 @@ export const useStore = create((set, get) => ({
         ? reconcileTile({ ...it.params, ...patch })
         : it.type === 'fly'
           ? reconcileFly({ ...it.params, ...patch })
+          : it.type === 'pebble'
+            ? reconcilePebble({ ...it.params, ...patch })
           : it.type === 'clouds'
             ? reconcileCloud({ ...it.params, ...patch })
             : reconcile({ ...it.params, ...patch })
@@ -1459,6 +2209,76 @@ export const useStore = create((set, get) => ({
     return null
   },
 
+  /**
+   * Duplicate EVERYTHING selected, in one undo step, laid out as it was.
+   *
+   * Asked for: "when i select some entity in 3d space in our app, i want it to
+   * be easily duplicable — there is already an option to duplicate but that is
+   * inside the edit panel". The selection bar's Duplicate comes here, and so
+   * does D, which used to copy only the last set picked.
+   *
+   * One set goes through duplicate() and a selection that is one whole group
+   * through duplicateGroup(), so both behave exactly as they always have. Any
+   * other mix is copied as one block: stepped by the block's own width, rounded
+   * up to the coarsest step any of it takes (as a group is), so every copy keeps
+   * its place relative to the others and lands on its own lattice.
+   *
+   * A group wholly inside the selection comes out as a new group of its own; a
+   * member taken without the rest of its group comes out loose. A copy that
+   * joined the original's group would make it one group in two places.
+   *
+   * The copies are selected. Returns their ids, or [] when no copy fits.
+   */
+  duplicateSelected() {
+    const s = get()
+    const ids = s.selectedIds.length ? s.selectedIds : (s.selectedId ? [s.selectedId] : [])
+    const picked = s.items.filter((i) => ids.includes(i.id))
+    if (!picked.length) return []
+    if (picked.length === 1) {
+      const id = s.duplicate(picked[0].id)
+      return id ? [id] : []
+    }
+    const whole = s.selectedGroup()
+    if (whole) {
+      const copy = s.duplicateGroup(whole.id)
+      return copy ? membersOf(get().items, copy).map((i) => i.id) : []
+    }
+    const g = s.grid()
+    const b = groupBounds(picked, g)
+    const [si, sj] = groupStep(picked, g)
+    const up = (v, st) => Math.ceil(v / st) * st
+    const dirs = [[up(b.ci, si), 0], [0, up(b.cj, sj)], [-up(b.ci, si), 0], [0, -up(b.cj, sj)]]
+    // Each group that came whole, to a new id of its own.
+    const remap = new Map()
+    for (const from of new Set(picked.map((i) => i.groupId).filter(Boolean))) {
+      if (membersOf(s.items, from).every((m) => ids.includes(m.id))) remap.set(from, gid())
+    }
+    for (let ring = 1; ring <= 8; ring++) {
+      for (const [dx, dz] of dirs) {
+        const made = picked.map((m) => ({
+          ...structuredClone(m),
+          id: uid(),
+          cell: [m.cell[0] + dx * ring, m.cell[1] + dz * ring],
+          groupId: remap.get(m.groupId) ?? null,
+        }))
+        // Against the document only: the copies cannot clash with each other,
+        // they all moved by one step from originals that did not.
+        if (!made.every((m) => get().canPlace(footprint(m, g)))) continue
+        const named = [...remap].map(([from, to]) => ({
+          id: to, name: `${s.groups.find((gr) => gr.id === from)?.name ?? 'Group'} copy`,
+        }))
+        get().pushUndo()
+        set((st) => ({
+          items: [...st.items, ...made],
+          groups: [...st.groups, ...named],
+          ...sel(made.map((m) => m.id)),
+        }))
+        return made.map((m) => m.id)
+      }
+    }
+    return []
+  },
+
   remove(id) {
     if (!get().items.some((i) => i.id === id)) return false
     get().pushUndo()
@@ -1476,6 +2296,28 @@ export const useStore = create((set, get) => ({
     return true
   },
 
+  /**
+   * Delete several sets at once — every one selected, in ONE undo step.
+   *
+   * Asked for: "when i have selected multiple using shift hold and i try to
+   * delete, it deletes them one by one LIFO order, i want them to be deleted
+   * all at once". Delete went to remove(selectedId), the last one picked; the
+   * selection then fell back to the one picked before it, so each press took
+   * one more off the end.
+   */
+  removeMany(ids) {
+    const gone = new Set(ids.filter((id) => get().items.some((i) => i.id === id)))
+    if (!gone.size) return false
+    get().pushUndo()
+    set((s) => ({
+      // A group left with fewer than two members dissolves, as on remove().
+      ...pruneGroups(s.items.filter((i) => !gone.has(i.id)), s.groups),
+      ...sel(s.selectedIds.filter((x) => !gone.has(x))),
+      selectedFin: gone.has(s.selectedFin?.id) ? null : s.selectedFin,
+    }))
+    return true
+  },
+
   clear() {
     if (!get().items.length) return
     get().pushUndo()
@@ -1483,6 +2325,37 @@ export const useStore = create((set, get) => ({
   },
 
   // ---- bulk layout --------------------------------------------------------
+  /**
+   * LINE UP the selection: one edge of every selected set on one line — see
+   * lib/align.js. `edge` is 'auto' (Auto align: it picks the way and the
+   * edge) or one of ALIGN_EDGES by name. Each set moves on its own, a group's
+   * members too. One undo step, none when nothing moves. Returns what it did,
+   * or why it did nothing, for the bar to say (alignSaid).
+   */
+  alignSelected(edge = 'auto') {
+    const r = alignPlacements(get().items, get().selectedIds, get().grid(), get().obstructions, edge)
+    if (!r.moves) return { moved: 0, why: r.why }
+    if (!r.moved) return r
+    get().pushUndo()
+    set((s) => ({ items: s.items.map((it) => (r.moves.has(it.id) ? { ...it, cell: r.moves.get(it.id) } : it)) }))
+    return r
+  },
+
+  /**
+   * CLEAN UP: every set on the ceiling into neat rows and columns, evenly
+   * spaced and centred, in the order they are in — see lib/cleanup.js. Groups
+   * move whole; tiles stay. One undo step, and none when nothing moves.
+   * Returns what it did, or why it did nothing, for the bar to say.
+   */
+  cleanUp() {
+    const r = cleanupPlacements(get().items, get().grid(), get().obstructions)
+    if (!r.moves) return { moved: 0, why: r.why }
+    if (!r.changed) return { moved: 0, tidy: true, units: r.units }
+    get().pushUndo()
+    set((s) => ({ items: s.items.map((it) => (r.moves.has(it.id) ? { ...it, cell: r.moves.get(it.id) } : it)) }))
+    return { moved: r.moves.size, rows: r.rows, cols: r.cols, gapMm: r.gapMm }
+  },
+
   /**
    * Fill the ceiling with rows of the current brush.
    *
@@ -1523,48 +2396,55 @@ export const useStore = create((set, get) => ({
    * ceiling most of a preset would now be silently refused, which reads as the
    * button being broken. Replacing is predictable, and Ctrl+Z restores.
    */
+  /**
+   * Fill the ceiling with the brush's product — the rest of it, or the whole
+   * of it, replacing everything (see fillPlacements). One undo step; the sets
+   * land as one group, as an X × Y does — or each on its own, as an X × Y
+   * does with Ungrouped chosen — and are selected. Tile blocks always as a
+   * group: a tile's X × Y is its own block, and the choice is not offered
+   * beside its fill buttons.
+   */
+  fillCeiling(whole = false) {
+    const g = get().grid()
+    const made = fillPlacements(get().brush, g, { items: get().items, blocked: get().obstructions, whole })
+      .map((it) => ({ id: uid(), ...it }))
+    if (!made.length) return { placed: 0 }
+    get().pushUndo()
+    const id = gid()
+    const grouped = (get().xyGrouped || !xyCounted(get().brush.type)) && made.length > 1
+    set((s) => {
+      const kept = whole ? [] : s.items
+      const items = [...kept, ...made.map((it) => (grouped ? { ...it, groupId: id } : it))]
+      const groups = [...(whole ? [] : s.groups), ...(grouped ? [{ id }] : [])]
+      const n = groups.filter((gr) => membersOf(items, gr.id).length >= 2).length
+      const named = groups.map((gr) => (gr.id === id ? { id, name: `Group ${n}` } : gr))
+      return { ...pruneGroups(items, named), ...sel(made.map((m) => m.id)) }
+    })
+    return { placed: made.length }
+  },
+
   applyPreset(presetKey) {
     const g = get().grid()
     // The brush is passed in so a preset arranges an imported model when one is
-    // chosen, instead of replacing it with the preset's catalogue product.
-    const specs = buildPreset(presetKey, get().room(), g, get().brush.params)
-    if (!specs.length) return { placed: 0, skipped: 0 }
-
-    // WHICH PRODUCT THE PRESET PLACES.
-    //
-    // This used to be the word 'baffles', three times over: defaultBaffleParams
-    // for the spec, baffleCells for the footprint, and 'baffles' on the item.
-    // A preset that laid clouds would have had them reconciled as baffles,
-    // measured as baffles and stored as baffles -- which is why clouds could
-    // not have presets at all rather than merely not having any.
-    //
-    // Defaulting to baffles rather than refusing: every preset carries a type
-    // now, and one that does not is one written before they did.
-    const kind = getPreset(presetKey)?.type ?? 'baffles'
-    const blocked = new Set(get().obstructions)
-    const items = []
-    let skipped = 0
-    for (const sp of specs) {
-      const params = kind === 'clouds'
-        ? reconcileCloud(sp.params)
-        : reconcile({ ...defaultBaffleParams(), ...sp.params })
-      const cells = kind === 'clouds'
-        ? cloudCells(params, g.pitch)
-        : baffleCells(params, g.pitch)
-      const item = { id: uid(), type: kind, cell: sp.cell, rot: sp.rot ?? 0, params, ...cells }
-      const fp = footprint(item, g)
-      const clash = items.some((o) => overlaps(footprint(o, g), fp))
-      if (!onGrid(fp, g) || clash || maskBlocks(fp, g, blocked)) { skipped++; continue }
-      items.push(item)
-    }
+    // chosen, instead of replacing it with the preset's catalogue product. What
+    // it places is worked out by presetPlacements, which the carousel's
+    // previews call too — so a preview is what a click lays down.
+    const { kind, items, skipped, total } = presetPlacements(
+      presetKey, get().room(), g, get().brush.params, new Set(get().obstructions))
+    if (!total) return { placed: 0, skipped: 0 }
 
     get().pushUndo()
+    // A card in another product's bar (the Fly designs) leaves the brush on
+    // that product: it is the Fly's bar, and the Fly stays chosen. A design's
+    // card never takes it (`adopts: false`), even in its own product's bar.
+    const preset = getPreset(presetKey)
+    const adopt = items.length && preset?.adopts !== false && kind === (preset?.type ?? kind)
     set((st) => ({
       items,
       groups: [],
       ...sel([]),
       // adopt the preset's product, so placing more by hand continues the look
-      brush: items.length ? { type: kind, params: structuredClone(items[0].params) } : st.brush,
+      brush: adopt ? { type: kind, params: structuredClone(items[0].params) } : st.brush,
     }))
     return { placed: items.length, skipped }
   },
@@ -1851,9 +2731,11 @@ export function itemsFromDoc(doc, g, k = 1) {
     // which rendered as a baffle set nobody had asked for.
     const kind = raw.type ?? 'baffles'
     const params = kind === 'tiles'
-      ? reconcileTile(raw.params ?? {})
+      ? reconcileTile(migrateTileParams(raw.params ?? {}, doc.version))
       : kind === 'fly'
         ? reconcileFly(raw.params ?? {})
+        : kind === 'pebble'
+          ? reconcilePebble(raw.params ?? {})
         : kind === 'clouds'
           ? reconcileCloud(raw.params ?? {})
           : reconcile({ ...defaultBaffleParams(), ...(raw.params ?? {}) })
@@ -1897,6 +2779,58 @@ export function itemsFromDoc(doc, g, k = 1) {
  * would fill itself in and "pick a length" would answer itself. In blank mode
  * nothing is chosen on the user's behalf.
  */
+/** Each product's own reconcile, by item type — what update() runs. */
+/**
+ * What a preset places on this ceiling: the sets, each reconciled and given its
+ * footprint, with any that would land off the grid, on another or on a blocked
+ * cell left out and counted. `total` is how many the preset asked for.
+ *
+ * Shared by applyPreset and the carousel's previews (see PresetCarousel), so a
+ * preview is exactly what a click lays down.
+ */
+export function presetPlacements(presetKey, room, g, brushParams, blocked = new Set()) {
+  const specs = buildPreset(presetKey, room, g, brushParams)
+  // WHICH PRODUCT THE PRESET PLACES.
+  //
+  // This used to be the word 'baffles', three times over: defaultBaffleParams
+  // for the spec, baffleCells for the footprint, and 'baffles' on the item.
+  // A preset that laid clouds would have had them reconciled as baffles,
+  // measured as baffles and stored as baffles -- which is why clouds could
+  // not have presets at all rather than merely not having any.
+  //
+  // Defaulting to baffles rather than refusing: every preset carries a type
+  // now, and one that does not is one written before they did.
+  // The Fly designs are cards in the Fly's bar that place Pebble-drawn items
+  // (`places`, lib/presets.js).
+  const kind = placesOf(getPreset(presetKey))
+  if (!specs.length) return { kind, items: [], skipped: 0, total: 0 }
+
+  const items = []
+  let skipped = 0
+  for (const sp of specs) {
+    // Through the product's own reconcile and footprint — every product has
+    // presets now: tiles, Fly and Pebble as well as baffles and clouds.
+    const params = kind === 'baffles'
+      ? reconcile({ ...defaultBaffleParams(), ...sp.params })
+      : reconcileFor(kind)(sp.params)
+    const cells = productCells({ type: kind, params }, g.pitch)
+    const item = { id: uid(), type: kind, cell: sp.cell, rot: sp.rot ?? 0, params, ...cells }
+    const fp = footprint(item, g)
+    const clash = items.some((o) => overlaps(footprint(o, g), fp))
+    if (!onGrid(fp, g) || clash || maskBlocks(fp, g, blocked)) { skipped++; continue }
+    items.push(item)
+  }
+  return { kind, items, skipped, total: specs.length }
+}
+
+export function reconcileFor(type) {
+  if (type === 'tiles') return reconcileTile
+  if (type === 'fly') return reconcileFly
+  if (type === 'pebble') return reconcilePebble
+  if (type === 'clouds') return reconcileCloud
+  return reconcile
+}
+
 export function reconcile(p, { blank = false } = {}) {
   const bt = BAFFLE_TYPES[p.btype] ?? BAFFLE_TYPES.vmt
   const next = { ...p }
@@ -1906,13 +2840,26 @@ export function reconcile(p, { blank = false } = {}) {
   // Only a model can defer to materials of its own, so only a model needs
   // telling to use the catalogue instead. A parametric fin has no such choice —
   // its finish IS the catalogue — so the flag does not exist for one.
-  if (next.model) next.finishAll = next.finishAll === true
+  if (next.model && !bt.modelsFrom) next.finishAll = next.finishAll === true
   else delete next.finishAll
 
   if (bt.shapes) {
     if (!next.shape || !bt.shapes[next.shape]) next.shape = fill(next.shape, Object.keys(bt.shapes)[0])
   } else {
     next.shape = null
+  }
+
+  // A type drawn on another's files — VMT on Blade's — takes the file for its
+  // shape, here, so a saved VMT, a preset's and the brush's all draw the same
+  // way. Nothing until a shape is chosen; and if the files are not loaded,
+  // nothing, and the fins are built from the catalogue as before.
+  // A type with no shapes (Box) takes its type's one file, with nothing to wait for.
+  if (bt.modelsFrom) {
+    const m = bt.shapes
+      ? (next.shape ? modelFor(modelTypeOf(next.btype), next.shape) : null)
+      : modelOfType(modelTypeOf(next.btype))
+    next.model = m?.id ?? null
+    next.modelName = m?.name ?? null
   }
 
   if (!bt.thicknesses.includes(next.thickness)) next.thickness = fill(next.thickness, bt.thicknesses[0])
@@ -1967,6 +2914,24 @@ export function reconcile(p, { blank = false } = {}) {
       )
   }
 
+  // BAFFLE HEIGHT HAS A DEFAULT — the one dimension that does. Asked for: the
+  // field was left blank once everything above it was chosen, with nothing to
+  // say what a sensible answer was.
+  //
+  // IN ITS TURN, not before. Given only once every answer the panel asks ABOVE
+  // it is in — read off the same list the panel's locks are, so the two cannot
+  // disagree about when that is. Before then it stays empty and locked like any
+  // other field; after, it is a choice already made that can be changed. And
+  // AFTER the length block, so it is chosen against the length the set will
+  // actually have.
+  if (blank && next.width == null) {
+    const chain = baffleRequired(next)
+    const at = chain.findIndex(([k]) => k === 'width')
+    if (at >= 0 && chain.slice(0, at).every(([k]) => next[k] != null)) {
+      next.width = defaultBaffleHeight(next)
+    }
+  }
+
   // A model is sized BY the catalogue — from the thickness, length and width
   // just settled — rather than by free millimetre sliders of its own. Derived
   // here, after those three are known to be legal values.
@@ -1983,8 +2948,27 @@ export function reconcile(p, { blank = false } = {}) {
 
   // A model fin takes the finishes a model can actually wear, which is not the
   // same list as the catalogue type's.
-  const families = next.model ? MODEL_FIN_FAMILIES : bt.families
+  const families = next.model && !bt.modelsFrom ? MODEL_FIN_FAMILIES : bt.families
   if (!families.includes(next.family)) next.family = fill(next.family, families[0])
+
+  // Signature Ombré's six invented colours, as saved before the real range
+  // arrived, open in the nearest real one — the set's and any one fin's.
+  if (next.family === 'signature-ombre' && OMBRE_RENAMED[next.colour]) next.colour = OMBRE_RENAMED[next.colour]
+  if (next.finOverrides) {
+    for (const [i, ov] of Object.entries(next.finOverrides)) {
+      if (OMBRE_RENAMED[ov?.colour] && (ov.family ?? next.family) === 'signature-ombre') {
+        next.finOverrides = { ...next.finOverrides, [i]: { ...ov, colour: OMBRE_RENAMED[ov.colour] } }
+      }
+    }
+  }
+  // ...and its BLEND, which every Signature Ombré set has: 30/70 unless chosen.
+  // Not a question — it comes answered, like a cloud's thickness — and it is
+  // not carried by a set in any other finish.
+  if (next.family === 'signature-ombre') {
+    next.blend = OMBRE_BLENDS.includes(next.blend) ? next.blend : OMBRE_DEFAULT_BLEND
+  } else {
+    delete next.blend
+  }
 
   // A user fabric is legal in any family that accepts uploads; otherwise the
   // colour has to be a code the chosen family actually publishes, or changing
@@ -2001,7 +2985,8 @@ export function reconcile(p, { blank = false } = {}) {
   // set — but it is the natural default for an imported model, which is a whole
   // object in its own right. Spacing likewise: the catalogue's 50-200 mm is
   // scaled for 25 mm fins and far too tight for a metre-wide model.
-  const lim = next.model
+  // A borrowed model is a catalogue fin and keeps the catalogue's run.
+  const lim = next.model && !bt.modelsFrom
     ? { count: [1, 24], spacing: [MODEL_SPACING.min, MODEL_SPACING.max], byDefault: [1, 200] }
     : { count: [2, 24], spacing: [50, 200], byDefault: [8, 100] }
   next.count = Math.min(lim.count[1], Math.max(lim.count[0], Math.round(next.count ?? lim.byDefault[0])))
@@ -2074,9 +3059,10 @@ export function buildSchedule(items) {
         // perforation, or a fabric key. Both are in the key so a block of two
         // fabrics is two lines, the same as a block with an accent veneer.
         const k = ['tile', p.ttype, p.size, p.thickness, f.wood, f.perforation, f.textile,
-          tile.x, tile.z].join('|')
+          f.pattern, tile.x, tile.z].join('|')
         const row = rows.get(k) ?? {
           key: k,
+          members: [],
           name: 'Ceiling tile',
           model: null,
           // The board, in millimetres. It changes nothing on screen and
@@ -2090,7 +3076,10 @@ export function buildSchedule(items) {
           family: null,
           // A fabric-faced tile is scheduled by its fabric key — FB1_Blue_2 is
           // what you would order — and a veneer one by its panel code.
-          colour: f.textile ?? f.wood,
+          // A printed tile is ordered by its ARTWORK CODE — CT2-NC-03 is what
+          // goes on the order, the way FB1_Blue_2 does for a fabric and
+          // WD-NC-13 for a veneer.
+          colour: f.pattern ?? f.textile ?? f.wood,
           // The PANEL SIZE leads the finish, not the name. The name is followed
           // by the tile's own dimensions, so "Ceiling tile 600×600 / 1265×1289"
           // read as a contradiction — the 1265 is the tile in the model, the 600
@@ -2100,14 +3089,25 @@ export function buildSchedule(items) {
           // its panel key and nothing else — there is no perforation to add —
           // and without that it scheduled as a bare "600×600", which names the
           // size twice and the finish not at all.
-          finishLabel: [
-            p.size?.replace('x', '×'),
-            f.textile ?? [f.wood, f.perforation].filter(Boolean).join(' + '),
-          ].filter(Boolean).join(' · ') || '—',
+          // A quarter of a set is named as well as coded — "Pattern 1 · A" is
+          // how the picker shows it, and an order line that only said
+          // CT5-NC-01_3 could not be matched back to the panel that was picked.
+          // The size as it is SAID — 600×1200, short side first — not the key.
+          finishLabel: [TILE_SIZES[p.size]?.label.replace(/ /g, ''), tileFacing(f),
+            patternPanelName(tileTypeOf(p.ttype)?.family, f.pattern)].filter(Boolean).join(' · ') || '—',
+          // The facing alone, as it is ordered — what the hover chip names.
+          code: tileFacing(f),
+          // The panel's own picture, for a swatch that shows it: the artwork of
+          // a printed tile, the veneer of a wood one. A FILE, not an image — the
+          // picture is made in the browser (lib/tileThumbs), and this is data.
+          face: f.pattern
+            ? { file: patternOf(tileTypeOf(p.ttype)?.family, f.pattern)?.file ?? null, printed: true }
+            : f.wood ? { file: woodOf(p.size, f.wood)?.file ?? null, printed: false } : null,
           qty: 0,
           unitRunM: 0, // a tile has no run; that is a baffle's measurement
         }
         row.qty += 1
+        row.members.push({ id: it.id, part: i })
         rows.set(k, row)
       }
       continue
@@ -2116,23 +3116,81 @@ export function buildSchedule(items) {
     // four wings are 456 x 585 mm each, so a Fly 4 is 1.07 m² of felt inside a
     // 1.28 m² plan and a Fly 8 twice that. Ordering by footprint would under-
     // count the cloth by a fifth.
+    // A FLY OF MIXED WINGS is still one Fly, its wings counted by colour —
+    // "same like pebble". Flys mixed alike share a line.
     if (it.type === 'fly') {
       const p = it.params
       const e = flyExtent(p)
-      const k = ['fly', p.size, p.family, p.colour].join('|')
+      const mix = flyMix(p)
+      const mixed = mix.length > 1
+      // A PRESET is named on its line, its textures counted under it, as the
+      // Pebble's are: "Fly 8 · Sage & Slate". See lib/flyPresets.js.
+      const preset = flyPresetFor(p.preset)
+      const k = ['fly', p.size, p.family, p.colour, mixed ? mix.map((m) => `${m.colour}:${m.n}`).join(',') : '', preset?.id ?? ''].join('|')
       const row = rows.get(k) ?? {
+        ...(mixed ? {
+          mix,
+          finishLabel: mix.map((m) => `${m.n} ${getSwatch(p.family ?? 'designer-textiles', m.colour)?.label ?? m.colour}`).join(', '),
+        } : {}),
+        ...(preset ? { preset: preset.id } : {}),
         key: k,
-        name: `Fly ${p.size ?? '?'}`,
+        members: [],
+        name: preset ? `Fly ${p.size ?? '?'} · ${preset.name}` : `Fly ${p.size ?? '?'}`,
         model: null,
         thickness: null,
         lengthMm: Math.round(e.length * 1000),
         depthMm: Math.round(e.width * 1000),
         family: p.family ?? 'designer-textiles',
         colour: p.colour,
+        code: designCode(p.family ?? 'designer-textiles', p.colour),
         qty: 0,
         unitRunM: 0,
       }
       row.qty += 1
+      row.members.push({ id: it.id, part: null })
+      rows.set(k, row)
+      continue
+    }
+    // One Pebble per item, as placed — the eight pebbles and their frame are
+    // one unit, ordered as one, the way a Fly is. Its line is the colour.
+    //
+    // A PEBBLE OF MIXED COLOURS is still one Pebble — decided with the user —
+    // with its pebbles counted by colour: "5 Teal, 3 Navy". Pebbles mixed the
+    // same way share a line; a different mix is a different line, because it
+    // is a different thing to make.
+    if (it.type === 'pebble') {
+      const p = it.params
+      const e = pebbleExtent(p)
+      const mix = pebbleMix(p)
+      const mixed = mix.length > 1
+      // A PRESET is named on its line, its textures counted under it as any
+      // mix is — "Pebble · Sage & Slate", "2 FB-PT-58, …" — decided with the
+      // user, so a preset Pebble is still something that can be ordered. A
+      // Flower's is named for the Flower — "Flower · Pale Blue" — and, in one
+      // fabric, is that fabric's line as a one-colour Pebble is.
+      const preset = pebblePresetFor(p.preset)
+      const k = ['pebble', p.model, p.family, p.colour, mixed ? mix.map((m) => `${m.colour}:${m.n}`).join(',') : '', preset?.id ?? ''].join('|')
+      const row = rows.get(k) ?? {
+        ...(mixed ? {
+          mix,
+          finishLabel: mix.map((m) => `${m.n} ${getSwatch(p.family ?? 'pet-solid', m.colour)?.label ?? m.colour}`).join(', '),
+        } : {}),
+        ...(preset ? { preset: preset.id } : {}),
+        key: k,
+        members: [],
+        name: preset ? presetLabel(preset) : 'Pebble',
+        model: null,
+        thickness: null,
+        lengthMm: Math.round(e.length * 1000),
+        depthMm: Math.round(e.width * 1000),
+        family: p.family ?? 'pet-solid',
+        colour: p.colour,
+        code: designCode(p.family ?? 'pet-solid', p.colour),
+        qty: 0,
+        unitRunM: 0,
+      }
+      row.qty += 1
+      row.members.push({ id: it.id, part: null })
       rows.set(k, row)
       continue
     }
@@ -2143,6 +3201,7 @@ export function buildSchedule(items) {
       const k = ['cloud', p.shape, p.size, p.thickness, p.family, p.colour].join('|')
       const row = rows.get(k) ?? {
         key: k,
+        members: [],
         name: `${(p.shape ?? '?')[0].toUpperCase()}${(p.shape ?? '?').slice(1)} cloud`,
         model: null,
         // The product's thickness, not the model's. See CLOUD_THICKNESSES.
@@ -2153,10 +3212,12 @@ export function buildSchedule(items) {
         // colour or a photographed fabric, and they are different order lines.
         family: p.family ?? 'cloud-solid',
         colour: p.colour,
+        code: designCode(p.family ?? 'cloud-solid', p.colour),
         qty: 0,
         unitRunM: 0,
       }
       row.qty += 1
+      row.members.push({ id: it.id, part: null })
       rows.set(k, row)
       continue
     }
@@ -2165,9 +3226,10 @@ export function buildSchedule(items) {
         // `model` is part of the key: two different models scaled to the same
         // size are not the same line on an order.
         const k = [fin.model, fin.btype, fin.shape, fin.thickness,
-          fin.lengthMm, fin.depthMm, fin.family, fin.colour].join('|')
+          fin.lengthMm, fin.depthMm, fin.family, fin.colour, fin.blend ?? ''].join('|')
         const row = rows.get(k) ?? {
           key: k,
+          members: [],
           name: baffleLabel(fin),
           model: fin.model ?? null,
           thickness: fin.thickness,
@@ -2175,10 +3237,14 @@ export function buildSchedule(items) {
           depthMm: fin.depthMm,
           family: fin.family,
           colour: fin.colour,
+          blend: fin.blend ?? null,
+          // "BL-02 · 30/70": a Signature Ombré is ordered by its blend too
+          code: fin.blend ? `${designCode(fin.family, fin.colour)} · ${blendLabel(fin.blend)}` : designCode(fin.family, fin.colour),
           qty: 0,
           unitRunM: fin.lengthMm * MM,
         }
         row.qty += 1
+        row.members.push({ id: it.id, part: fin.index })
         rows.set(k, row)
       }
     }
@@ -2209,6 +3275,79 @@ export function buildSchedule(items) {
  * Returns null when there are no groups at all — the caller then shows the flat
  * schedule rather than one section called "Ungrouped" holding everything.
  */
+/**
+ * What the lit BOM line covers, per item: 'all' for a whole set, or the tile or
+ * fin indexes inside it. A Map from item id, empty when nothing is lit.
+ *
+ * Cached on (items, key), so every set on the ceiling can ask for its own entry
+ * on every render and get the SAME array back — which is what lets a store
+ * selector return it without re-rendering every set on every change.
+ */
+let litCache = { items: null, key: null, map: new Map() }
+/**
+ * THE CHIPS OVER THE CANVAS: the schedule's lines — except a Pebble's, which
+ * are counted by the PEBBLE, by colour. Decided with the user with the per-
+ * pebble colours: the schedule keeps one Pebble to a line, and the chips count
+ * pebbles by colour, so a Pebble of five Teal and three Navy is two chips, ×5
+ * and ×3 — the way a baffle run's chip counts its fins and a tile block's its
+ * tiles — and lighting one lights exactly those pebbles. Pebbles of every mix
+ * are pooled by colour, where the first Pebble line stood.
+ */
+export function bomChips(items) {
+  const byId = new Map(items.map((i) => [i.id, i]))
+  const out = []
+  // A Pebble counted by the pebble, and a Fly by the wing — "same like
+  // pebble" — each by colour, a chip per colour.
+  const parts = {
+    pebble: { prefix: 'pebble|', key: 'pebbles', count: pebbleCountOf, at: pebbleColourAt },
+    fly: { prefix: 'fly|', key: 'wings', count: flyWingCountOf, at: flyColourAt },
+  }
+  const chips = {}
+  for (const row of buildSchedule(items).rows) {
+    const kind = Object.keys(parts).find((t) => row.key.startsWith(parts[t].prefix))
+    if (!kind) { out.push(row); continue }
+    const how = parts[kind]
+    if (!chips[kind]) { chips[kind] = new Map(); out.push(chips[kind]) }
+    for (const m of row.members) {
+      const p = byId.get(m.id)?.params
+      if (!p) continue
+      for (let i = 0; i < how.count(p); i++) {
+        const c = how.at(p, i)
+        // A Fly's size is in its wings' chip: a Fly 4's wing is a Fly 4's.
+        const k = `${how.key}|${kind === 'fly' ? `${p.size}|` : ''}${row.family}|${c}`
+        const chip = chips[kind].get(k) ?? {
+          ...row, key: k, colour: c, code: designCode(row.family, c),
+          finishLabel: undefined, mix: undefined, qty: 0, members: [], unit: how.key,
+        }
+        chip.qty += 1
+        chip.members.push({ id: m.id, part: i })
+        chips[kind].set(k, chip)
+      }
+    }
+  }
+  // The pebbles' and the wings' chips commonest first, as the schedule reads a mix.
+  return out.flatMap((r) => (r instanceof Map
+    ? [...r.values()].sort((a, b) => b.qty - a.qty || String(a.colour).localeCompare(String(b.colour)))
+    : [r]))
+}
+
+export function bomHighlightOf(items, key) {
+  if (litCache.items === items && litCache.key === key) return litCache.map
+  const map = new Map()
+  // A schedule line, or a chip that is not one — a Pebble's colour, counted
+  // by the pebble.
+  const row = key == null ? null
+    : buildSchedule(items).rows.find((r) => r.key === key) ?? bomChips(items).find((r) => r.key === key) ?? null
+  for (const m of row?.members ?? []) {
+    if (m.part == null) { map.set(m.id, 'all'); continue }
+    const had = map.get(m.id)
+    if (had === 'all') continue
+    map.set(m.id, [...(had ?? []), m.part])
+  }
+  litCache = { items, key, map }
+  return map
+}
+
 export function scheduleByGroup(items, groups) {
   if (!groups?.length) return null
   const sections = []
@@ -2238,6 +3377,7 @@ export function itemExtent(it) {
   if (it?.type === 'tiles') return tileBlockExtent(it.params)
   if (it?.type === 'clouds') return cloudExtent(it.params)
   if (it?.type === 'fly') return flyExtent(it.params)
+  if (it?.type === 'pebble') return pebbleExtent(it.params)
   if (it?.type === 'baffles') return baffleExtent(it.params)
   return null
 }

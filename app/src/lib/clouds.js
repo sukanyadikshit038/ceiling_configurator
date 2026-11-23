@@ -44,8 +44,9 @@ import { TEXTILE_SHEET, loadTextileSheet, panelFor, textileReady } from './texti
 import {
   cloudSeriesReady, splitSeriesSwatch, seriesPanel, SERIES_PANELS,
 } from './cloudSeries.js'
+import { catalogUrl, modelUrl } from './assets.js'
+import { XY_FIELD, xyCount } from './xy.js'
 
-const BASE = import.meta.env?.BASE_URL ?? '/'
 
 /** How far a cloud hangs below the slab, in metres — to the top of the panel. */
 export const CLOUD_DROP = { min: 0.05, max: 2, default: 0.48 }
@@ -68,7 +69,7 @@ export function applyCloudManifest(list) {
 
 export async function loadCloudManifest() {
   try {
-    const res = await fetch(`${BASE}models/manifest.json`, { cache: 'no-cache' })
+    const res = await fetch(catalogUrl('models'), { cache: 'no-cache' })
     if (!res.ok) throw new Error(String(res.status))
     return applyCloudManifest((await res.json()).clouds)
   } catch (e) {
@@ -323,7 +324,7 @@ export function subscribeCloudModel(fn) {
 
 export const cloudModel = (id) => loaded.get(id) ?? null
 
-const asset = (f) => `${BASE}models/${f.split('/').map(encodeURIComponent).join('/')}`
+const asset = modelUrl
 
 /**
  * Load one cloud, normalised the way every other product here is: centred in
@@ -421,6 +422,17 @@ export function loadCloudModel(id) {
 // the product
 // ---------------------------------------------------------------------------
 
+/**
+ * How many clouds one click lays down: X across, Y down. A BRUSH setting, not a
+ * cloud's — the clouds land as separate items, grouped, edge to edge, so a
+ * placed cloud has no count of its own (see placeAt and brushBlock in the
+ * store). Asked for as "put the x, y thing in clouds too", like the tiles'.
+ *
+ * Every product but a tile has one now — see lib/xy.js, whose rule these are.
+ */
+export const CLOUD_FIELD = XY_FIELD
+export const cloudCount = xyCount
+
 export function defaultCloudParams() {
   return {
     shape: null,
@@ -433,6 +445,9 @@ export function defaultCloudParams() {
     colour: null,
     drop: CLOUD_DROP.default,
     rot: 0,
+    // One cloud a click, until asked for more.
+    cols: CLOUD_FIELD.default,
+    rows: CLOUD_FIELD.default,
   }
 }
 
@@ -614,6 +629,10 @@ export function reconcileCloud(p = {}) {
     // the step rather than listed, so a layout saved at 45 does not quietly
     // come back at 0 if the step is ever changed again.
     rot: CLOUD_ROTATIONS.includes(p.rot) ? p.rot : 0,
+    // Kept in range where there is one — the brush's — and not added where
+    // there is not: a placed cloud has no count.
+    ...(p.cols != null ? { cols: cloudCount(p.cols) } : {}),
+    ...(p.rows != null ? { rows: cloudCount(p.rows) } : {}),
   }
 }
 

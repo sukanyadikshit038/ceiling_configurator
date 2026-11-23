@@ -7,7 +7,7 @@
 // workbook is transcribed.
 //
 // Measured data — room ceiling planes, model dimensions, mesh counts — comes
-// from public/models/manifest.json instead. See lib/rooms.js and lib/models.js.
+// from the API's model catalogue instead. See lib/rooms.js and lib/models.js.
 //
 // All dimensions are in millimetres as the workbook specifies; builders convert
 // to metres at the boundary.
@@ -102,19 +102,151 @@ export const OPENING_LENGTH = 1800
 // colour families
 // ---------------------------------------------------------------------------
 
+// VMT'S FINISHES, from the handoff in assets/textures/baffles/vmt
+// (PANEL_URLS_HANDOFF.md): 37 Wood Classics and two Concretes photographed on
+// the UniVicoustic CDN, and Signature Ombré, which is not photographed at all
+// but drawn from a colour and a blend. The CDN answers
+// Access-Control-Allow-Origin: *, so — decided with the user — a panel is
+// fetched the first time a fin wears it, the way Designer Textile's are, and
+// nothing is downloaded into the project.
+export const VMT_CDN = 'https://d27tzvhakjjy0q.cloudfront.net/static'
+const vmtPanel = (dir, code) => ({
+  panel: `${VMT_CDN}/images/flat-embossed-vmt/panels/${dir}/${code}.jpg`,
+  // NOT the API's thumbnail_url, which still says /thumb/… and which the CDN
+  // answers 403. The handoff's rule: /static/_thumbcache/ + the rest of it.
+  thumb: `${VMT_CDN}/_thumbcache/flat-embossed-vmt/panels/${dir}/${code}.jpg`,
+})
+
+// The three supplied before the handoff, on disk in
+// assets/textures/baffles/wood-classic, with the colours they fall back to.
+// A local copy is read in preference to the CDN — the same panel, no round trip.
+const WOOD_ON_DISK = {
+  'WD-NC-05': { file: 'WD-NC-05.jpg', base: '#c08a5e', grain: '#9c6b45' },
+  'WD-NC-13': { file: 'WD-NC-13.jpg', base: '#a97b3f', grain: '#7d5a2c' },
+  'WD-NC-15': { file: 'WD-NC-15.jpg', base: '#6f4a2f', grain: '#452c1c' },
+}
+// What a fin shows for the moment before its photo lands: a mid veneer.
+const WOOD_FALLBACK = { base: '#a8835c', grain: '#7a5a3b' }
+export const WOOD_CLASSIC_COUNT = 37
+
+/**
+ * Signature Ombré's 55 colours, by group, as the handoff lists them. Shown to
+ * the user by CODE (BL-01), never by hex.
+ */
+const OMBRE_COLOURS = [
+  ['Blue', 'BL-01', '#7cabc5'],
+  ['Blue', 'BL-02', '#355270'],
+  ['Blue', 'BL-03', '#828fa3'],
+  ['Blue', 'BL-04', '#91bad9'],
+  ['Blue', 'BL-05', '#a0b7c9'],
+  ['Blue', 'BL-06', '#006f8a'],
+  ['Blue', 'BL-07', '#7cb3bd'],
+  ['Blue', 'BL-08', '#93cbc9'],
+  ['Brown', 'BR-01', '#7c4d25'],
+  ['Brown', 'BR-02', '#6e512d'],
+  ['Brown', 'BR-03', '#543d24'],
+  ['Brown', 'BR-04', '#ab8d70'],
+  ['Green', 'GR-01', '#5f855a'],
+  ['Green', 'GR-02', '#708b6d'],
+  ['Green', 'GR-03', '#689885'],
+  ['Green', 'GR-04', '#578d79'],
+  ['Green', 'GR-05', '#928b48'],
+  ['Green', 'GR-06', '#abaa75'],
+  ['Green', 'GR-07', '#a5a35d'],
+  ['Grey', 'GY-01', '#d9d9d9'],
+  ['Grey', 'GY-02', '#edece1'],
+  ['Grey', 'GY-03', '#8e8e8e'],
+  ['Grey', 'GY-04', '#7c807e'],
+  ['Grey', 'GY-05', '#797374'],
+  ['Grey', 'GY-06', '#858283'],
+  ['Grey', 'GY-07', '#c3cbcd'],
+  ['Grey', 'GY-08', '#cac6c3'],
+  ['Grey', 'GY-09', '#7a7e80'],
+  ['Grey', 'GY-10', '#b2aab1'],
+  ['Neutral', 'NE-01', '#ebdfd9'],
+  ['Neutral', 'NE-02', '#e7d0bd'],
+  ['Neutral', 'NE-03', '#845e4f'],
+  ['Neutral', 'NE-04', '#e8c9ab'],
+  ['Neutral', 'NE-05', '#e9c5a4'],
+  ['Neutral', 'NE-06', '#bc9c7a'],
+  ['Neutral', 'NE-07', '#ccbfa6'],
+  ['Neutral', 'NE-08', '#e3b692'],
+  ['Neutral', 'NE-09', '#806449'],
+  ['Neutral', 'NE-10', '#f4d1a8'],
+  ['Neutral', 'NE-11', '#f0e1d4'],
+  ['Pink', 'PK-01', '#b57777'],
+  ['Pink', 'PK-02', '#ac827d'],
+  ['Pink', 'PK-03', '#d3a7ae'],
+  ['Pink', 'PK-04', '#d69fa0'],
+  ['Pink', 'PK-05', '#ddbac8'],
+  ['Rust', 'RU-01', '#813923'],
+  ['Rust', 'RU-02', '#5d241b'],
+  ['Rust', 'RU-03', '#9d6632'],
+  ['Rust', 'RU-04', '#9b3b22'],
+  ['Rust', 'RU-05', '#8e4725'],
+  ['Yellow', 'YL-01', '#f3dd41'],
+  ['Yellow', 'YL-02', '#cfbd46'],
+  ['Yellow', 'YL-03', '#d89a2f'],
+  ['Yellow', 'YL-04', '#f8c941'],
+  ['Yellow', 'YL-05', '#fcb606'],
+]
+
+/** How the fade is split: 30/70, 40/60 or 50/50, stored as 30, 40 or 50. */
+export const OMBRE_BLENDS = [30, 40, 50]
+export const OMBRE_DEFAULT_BLEND = 30
+export const blendLabel = (b) => `${b}/${100 - b}`
+
+/**
+ * The fade, as the live configurator draws it — the handoff's ombreGradient,
+ * kept to the letter so the two agree. Returns 33 stops from the pale end
+ * (0, the panel's TOP: 22% colour, 78% white) to the full colour (1, its
+ * bottom), along a smootherstep S-curve whose midpoint a bigger blend moves.
+ */
+export const OMBRE_TINT = 0.22
+export function ombreStops(hex, blendPct = OMBRE_DEFAULT_BLEND) {
+  const col = [0, 2, 4].map((i) => parseInt(String(hex).replace('#', '').slice(i, i + 2), 16))
+  const top = col.map((c) => Math.round(c * OMBRE_TINT + 255 * (1 - OMBRE_TINT)))
+  const pct = Math.max(0.05, Math.min(0.95, blendPct / 100 + 0.15))
+  const mid = Math.max(0.05, Math.min(0.95, 1 - pct))
+  const exp = Math.log(0.5) / Math.log(mid)
+  const out = []
+  for (let i = 0; i <= 32; i++) {
+    const y = i / 32
+    const t = Math.pow(y, exp)
+    const s = t * t * t * (t * (t * 6 - 15) + 10)
+    out.push([y, top.map((v, k) => Math.round(v + (col[k] - v) * s))])
+  }
+  return out
+}
+const ombreTint = (hex) => '#' + ombreStops(hex)[0][1].map((v) => v.toString(16).padStart(2, '0')).join('')
+
+/**
+ * The six invented ombrés this range had before the handoff, and the real
+ * colour each saved one now opens in: the nearest of the same hue.
+ */
+export const OMBRE_RENAMED = {
+  'OM-01': 'RU-03', 'OM-02': 'BL-02', 'OM-03': 'GR-01',
+  'OM-04': 'RU-01', 'OM-05': 'GY-04', 'OM-06': 'YL-03',
+}
+
 export const COLOUR_FAMILIES = {
   'wood-classic': {
     label: 'Wood Classic',
     kind: 'wood',
-    // Real veneer sheet photos live in public/textures/baffles/wood-classic (1220 x 2800
-    // mm per sheet); fins are cut as vertical strips along the grain. More codes
-    // are added by dropping a file + manifest entry there. base/grain are only
-    // offline fallbacks for when the photo has not loaded.
-    swatches: [
-      { code: 'WD-NC-05', file: 'WD-NC-05.jpg', base: '#c08a5e', grain: '#9c6b45' },
-      { code: 'WD-NC-13', file: 'WD-NC-13.jpg', base: '#a97b3f', grain: '#7d5a2c' },
-      { code: 'WD-NC-15', file: 'WD-NC-15.jpg', base: '#6f4a2f', grain: '#452c1c' },
-    ],
+    // A photographed veneer sheet (1220 x 2800 mm); fins are cut as vertical
+    // strips along the grain. WD-NC-01 to 37, from the CDN when first worn —
+    // see VMT_CDN. base/grain are only what shows until the photo has loaded.
+    //
+    // CUT TO SCALE on a model fin too. A VMT is drawn on Blade's models now,
+    // and the generic path a model fin took tiled a square of the sheet every
+    // 500 mm and squashed it into the fin's depth: seams along the fin, and
+    // the grain three times too fine. Cut to scale it is what a VMT built from
+    // the catalogue always wore.
+    cutToScale: true,
+    swatches: Array.from({ length: WOOD_CLASSIC_COUNT }, (_, i) => {
+      const code = `WD-NC-${String(i + 1).padStart(2, '0')}`
+      return { code, ...(WOOD_ON_DISK[code] ?? WOOD_FALLBACK), ...vmtPanel('vmd-wood-classics', code) }
+    }),
   },
   'designer-textiles': {
     label: 'Designer Textiles',
@@ -130,22 +262,22 @@ export const COLOUR_FAMILIES = {
   concrete: {
     label: 'Concrete',
     kind: 'concrete',
+    // Photographed, like the wood: ST-NC-31 and 32, which the live catalogue
+    // files under "Marble" (vmd-marble) rather than any "Concrete". The hex is
+    // what shows until the photo has loaded. Cut to scale, like the wood.
+    cutToScale: true,
     swatches: [
-      { code: 'ST-NC-31', hex: '#b5b1aa' },
-      { code: 'ST-NC-32', hex: '#8b8781' },
+      { code: 'ST-NC-31', hex: '#b5b1aa', ...vmtPanel('vmd-marble', 'ST-NC-31') },
+      { code: 'ST-NC-32', hex: '#8b8781', ...vmtPanel('vmd-marble', 'ST-NC-32') },
     ],
   },
   'signature-ombre': {
     label: 'Signature Ombre',
     kind: 'ombre',
-    swatches: [
-      { code: 'OM-01', from: '#c65a33', to: '#cdbd9f' },
-      { code: 'OM-02', from: '#41586e', to: '#7fa8c9' },
-      { code: 'OM-03', from: '#3f5d50', to: '#7d8c5c' },
-      { code: 'OM-04', from: '#7d3040', to: '#d8a29a' },
-      { code: 'OM-05', from: '#383d42', to: '#aeb6bc' },
-      { code: 'OM-06', from: '#c8a13a', to: '#e9e4d9' },
-    ],
+    // DRAWN, not photographed: a colour faded from a pale tint — see
+    // ombreStops — with the split chosen as the set's Blend. `from`/`to` are
+    // only the swatch's preview of that fade.
+    swatches: OMBRE_COLOURS.map(([group, code, hex]) => ({ code, hex, group, from: ombreTint(hex), to: hex })),
   },
   'cloud-solid': {
     label: 'Solid Colours',
@@ -174,6 +306,18 @@ export const COLOUR_FAMILIES = {
     // Designer Textiles and Colour Core Ombre are filled from theirs. Empty
     // here on purpose: the set is 64 files on disk and a list copied by hand
     // would be a second place for CL-02 to have to be remembered.
+    swatches: [],
+  },
+  'statement-solution': {
+    label: 'Statement Solution',
+    // The Pebble's third series: fourteen collections, each a print in two to
+    // four cuts and the plain fabrics made to go with it (lib/pebbleStatement).
+    // A swatch is one TEXTURE -- a print's cut or a fabric -- and the Pebble is
+    // mixed by hand, a pebble at a time, as decided with the user. Two kinds
+    // under one series, so the swatch says which (`kind`).
+    kind: 'statement',
+    // Filled from the built manifest by applyStatementSwatches(), as Cloud
+    // Series is from its own.
     swatches: [],
   },
   'pet-solid': {
@@ -320,18 +464,9 @@ export const PF_PATTERNS = [
 // baffles
 // ---------------------------------------------------------------------------
 
-export const BAFFLE_TYPES = {
-  vmt: {
-    label: 'VMT Baffles (all sides VMT)',
-    thicknesses: [25, 50, 80],
-    widthsByThickness: { 25: [100, 150, 200], 50: [150, 200, 250], 80: [200, 250, 300] },
-    lengths: [1200, 1800, 2400, 2780],
-    families: ['wood-classic', 'designer-textiles', 'concrete', 'signature-ombre'],
-    defaults: { thickness: 25, width: 150, length: 2400, family: 'wood-classic', colour: 'WD-NC-13' },
-  },
-  blade: {
-    label: 'Blade',
-    shapes: {
+// Blade's shapes, named once because VMT borrows two of them whole — see
+// BAFFLE_TYPES.vmt.
+const BLADE_SHAPES = {
       // THE LIST IS SHORTCUTS, NOT THE RANGE. Every blade shape is made
       // between 75 and 300 mm deep — Flow says so in its own entry and is the
       // same product on the same tooling — so the published sizes are the ones
@@ -357,7 +492,43 @@ export const BAFFLE_TYPES = {
       // other shape has buttons — which read as the option being missing. It
       // gets a stepper over the range instead: see depthRangeOf.
       flow: { label: 'Flow', widths: ['75-300'], depthRange: { min: 75, max: 300, step: 5 } },
+}
+
+export const BAFFLE_TYPES = {
+  vmt: {
+    label: 'VMT Baffles (all sides VMT)',
+    // VMT IS DRAWN ON BLADE'S MODELS, PLAIN. Asked for as "for VMT baffles, we
+    // want to re-use the blade baffles, with just a little visual difference,
+    // the top edge would be white" — and then put the right way round: "the
+    // normal ones are actually vmt and the ones with white on top are normal
+    // ones". So VMT is the plain fin, finished on every side ("all sides
+    // VMT"), and it is BLADE that has the white top edge — see its `topEdge`.
+    // Decided with the user: all three Blade shapes, and VMT's own sizes and
+    // finishes — only the 3D shape is borrowed.
+    // - `modelsFrom`: whose model files draw it (assets/models/baffles/Blade).
+    modelsFrom: 'blade',
+    // Standard is VMT's own straight fin, so its heights are VMT's, by
+    // thickness (no `widths` here — see baffleWidths). VMT publishes no taper
+    // or flow, so those two take Blade's profiles.
+    shapes: {
+      standard: { label: 'Standard' },
+      tapered: BLADE_SHAPES.tapered,
+      flow: BLADE_SHAPES.flow,
     },
+    thicknesses: [25, 50, 80],
+    widthsByThickness: { 25: [100, 150, 200], 50: [150, 200, 250], 80: [200, 250, 300] },
+    lengths: [1200, 1800, 2400, 2780],
+    families: ['wood-classic', 'designer-textiles', 'concrete', 'signature-ombre'],
+    defaults: { shape: 'standard', thickness: 25, width: 150, length: 2400, family: 'wood-classic', colour: 'WD-NC-13' },
+  },
+  blade: {
+    label: 'Blade',
+    // THE WHITE TOP EDGE: the colour of the fin's top edge, the narrow face
+    // along its length that meets the clamps. "The ones with white on top are
+    // normal ones" — Blade. On its model files and on a fin built from the
+    // catalogue alike; see topEdgeGeometry and buildBaffleSet.
+    topEdge: '#f4f4f1',
+    shapes: BLADE_SHAPES,
     thicknesses: [12, 25],
     lengths: [1200, 1800, 2400, 2780],
     families: ['pet-solid', 'colour-core-fabric', 'colour-core-ombre'],
@@ -365,6 +536,12 @@ export const BAFFLE_TYPES = {
   },
   box: {
     label: 'Box',
+    // DRAWN ON ITS OWN MODEL FILE, as a catalogue product — the same footing
+    // as VMT on Blade's: Box's sizes, finishes, run and order line, with only
+    // the shape from the file (baffles/Box/simplified/box.glb, built from the
+    // supplied installation by build-box.mjs). Box has no shapes, so the file
+    // is its type's one; see reconcile.
+    modelsFrom: 'box',
     thicknesses: [50],
     widths: [75, 100, 150, 175, 200],
     lengths: [1200, 1800, 2400, 2780],
@@ -514,13 +691,17 @@ export const CLOUD_SHARED = {
  */
 export const PRODUCT_TYPES = {
   baffles: { id: 'baffles', label: 'Baffles', hint: 'VMT · Blade · Box · Embossed', rotStep: 90 },
-  tiles: { id: 'tiles', label: 'Ceiling Tiles', hint: 'Wood Classic · perforated', rotStep: 90 },
+  tiles: { id: 'tiles', label: 'Ceiling Tiles', hint: 'Wood Classic · Perforation · printed', rotStep: 90 },
   clouds: { id: 'clouds', label: 'Clouds', hint: 'Square · Circle · Hexagon · Triangle', rotStep: 45 },
   // Quarter turns, not eighths: a Fly is a rectangle — 1099 x 1166 or
   // 1099 x 2366 — so 45 degrees would leave it sitting across a grid it
   // cannot be set out on. A cloud turns in eighths because it is round,
   // hexagonal or square about its own centre.
   fly: { id: 'fly', label: 'Fly', hint: 'Fly 4 · Fly 8', rotStep: 90 },
+  // Placed like a Fly — one fixed assembly — and turned like one, in quarters:
+  // it is a 2,207 x 1,100 mm rectangle of rails set out on the grid (squared:
+  // the model is drawn turned 5°, see pebbleYawOf in lib/pebble).
+  pebble: { id: 'pebble', label: 'Pebble', hint: 'Eight pebbles · Solid PET', rotStep: 90 },
   statement: { id: 'statement', label: 'Statement Solution (Horizon)', hint: 'Coming soon', comingSoon: true, rotStep: 90 },
 }
 
@@ -537,6 +718,25 @@ export function getSwatch(familyKey, code) {
   const fam = COLOUR_FAMILIES[familyKey]
   if (!fam) return null
   return fam.swatches.find((s) => s.code === code) ?? fam.swatches[0] ?? null
+}
+
+/**
+ * The code a finish is ordered by, or null when none has been chosen.
+ *
+ * Not getSwatch: that falls back to the family's FIRST swatch, which is right
+ * for painting something while it loads and wrong for naming it — an unpicked
+ * colour would be labelled as somebody else's. This looks the code up exactly
+ * and, failing that, says the code it was given.
+ *
+ * Cloud Series stores a design and a colour joined — CL-04_Blue — and is said
+ * as CL-04 Blue, which is its swatch label. Everything else is its code.
+ */
+export function designCode(familyKey, code) {
+  if (!code) return null
+  if (String(code).startsWith('fabric:')) return 'Uploaded fabric'
+  const fam = COLOUR_FAMILIES[familyKey]
+  if (!fam?.series) return String(code)
+  return fam.swatches.find((s) => s.code === code)?.label ?? String(code).replace('_', ' ')
 }
 
 /**
@@ -558,6 +758,18 @@ export function getSwatch(familyKey, code) {
  */
 export function applyCloudSeriesSwatches(swatches) {
   const fam = COLOUR_FAMILIES['cloud-series']
+  fam.swatches.length = 0
+  for (const s of swatches) fam.swatches.push(s)
+  return fam.swatches.length
+}
+
+/**
+ * Hand Statement Solution its swatches once its manifest has been read: one
+ * per texture, the same code however many collections list it. Mutates the
+ * live array, like the others.
+ */
+export function applyStatementSwatches(swatches) {
+  const fam = COLOUR_FAMILIES['statement-solution']
   fam.swatches.length = 0
   for (const s of swatches) fam.swatches.push(s)
   return fam.swatches.length
@@ -610,7 +822,10 @@ export function familySwatches(familyKey, userFabrics = []) {
 export function baffleWidths(p) {
   const bt = BAFFLE_TYPES[p.btype]
   if (!bt) return [150]
-  if (bt.shapes) return bt.shapes[p.shape ?? 'standard']?.widths ?? [150]
+  // A shape with no list of its own — VMT's Standard — takes the type's.
+  const own = bt.shapes?.[p.shape ?? 'standard']?.widths
+  if (own) return own
+  if (bt.shapes && !bt.widthsByThickness) return [150]
   if (bt.widthsByThickness) return bt.widthsByThickness[p.thickness] ?? bt.widthsByThickness[bt.thicknesses[0]]
   return bt.widths ?? [150]
 }
@@ -638,14 +853,48 @@ export function depthRangeOf(p) {
  * proportion a long fin and a short one can share, not an acoustic
  * recommendation.
  *
- * It is where the FIRST NUDGE lands, not a value written into the spec: depth
- * stays a question the panel asks, like every other field in the staircase.
+ * Where the stepper's first nudge lands, and the length-suited depth that
+ * defaultBaffleHeight picks its published size by.
  */
 export function defaultDepthMm(p) {
   const range = depthRangeOf(p)
   if (!range) return null
   const snapped = Math.round(((p?.length ?? 1800) / 12) / range.step) * range.step
   return Math.min(range.max, Math.max(range.min, snapped))
+}
+
+/**
+ * The Baffle height a brush is GIVEN when the field's turn comes.
+ *
+ * Asked for: "keep a default baffle height, the user might change it if he
+ * wants to". It used to be the one dimension left empty after you had chosen
+ * the others — a blank field in the middle of the staircase, with nothing to
+ * say what a sensible answer was.
+ *
+ * A SIZE THE WORKBOOK PUBLISHES, nearest a twelfth of the fin's length — the
+ * same proportion the stepper already starts from: 1200 -> 100, 1800 -> 150,
+ * 2400 -> 200, and 2780 -> 200 rather than an unlisted 230. On a tapered blade
+ * that is the profile whose deep end is nearest. Flow publishes its range as
+ * its only size, so it gets the length-suited depth inside that range. A type
+ * with no depth range (VMT, Box, Embossed) uses the same proportion against
+ * its own list, so an 80 mm VMT fin still lands on a face it is made in.
+ *
+ * Always a legal value for this spec, so reconcile has nothing to correct.
+ */
+export function defaultBaffleHeight(p) {
+  const range = depthRangeOf(p)
+  const target = defaultDepthMm(p) ?? Math.round((p?.length ?? 1800) / 12)
+  const sizes = baffleWidths(p)
+  // Flow: its one listed "size" IS the range — there is nothing to pick from.
+  if (range && !range.taper) {
+    const listed = sizes.filter((w) => typeof w === 'number')
+    if (!listed.length) return target
+  }
+  const deep = (w) => { const { a, b } = parseWidth(w); return Math.max(a, b) }
+  return sizes.reduce(
+    (best, w) => (Math.abs(deep(w) - target) < Math.abs(deep(best) - target) ? w : best),
+    sizes[0],
+  ) ?? target
 }
 
 /** Colour families a baffle type may be finished in. */
@@ -942,22 +1191,37 @@ export const MODEL_SPACING = { min: 0, max: 2000, step: 50 }
  * What a new set must have chosen before it can be placed, panel order.
  *
  * The brush no longer opens on a complete product. Only the type is decided;
- * everything down to the spacing is a decision someone has to make, so that
+ * everything in this list is a decision someone has to make, so that
  * placing a baffle means placing the one they specified rather than the one
  * this file happened to open on.
  *
  * Shape only counts where the type HAS shapes — VMT has none, and a null shape
  * there is the answer rather than a gap.
+ *
+ * THE SETTING-OUT FIRST, THEN THE PRODUCT. The meeting of 6 September settled
+ * the ceiling tiles that way — "that finishes all of your technical stuff. Now
+ * it comes to the product" — grid before tile, and the clouds as shape, size,
+ * thickness, series, colour. Baffles follow the same rule, agreed with the
+ * user: what the run is and how it lies on the ceiling (type, shape,
+ * direction, how many, how far apart), then the fin's height, then its finish.
+ *
+ * BUT THE FIN'S THICKNESS AND LENGTH COME BEFORE THE SPACING. Asked for as
+ * "thickness and length of the baffle needs to be asked before baffle spacing
+ * distance": a gap is set against the fins either side of it — centre to
+ * centre is the gap plus the thickness, and what the ceiling can hold depends
+ * on both — so the spacing is asked once the fin it separates is known. The
+ * count sits between them and the spacing on the panel, beside the spacing it
+ * is worked out with; it is not in this list because it always has a value.
  */
 const REQUIRED = [
   ['shape', 'Shape'],
+  ['rot', 'Direction'],
   ['thickness', 'Thickness'],
   ['length', 'Baffle length'],
+  ['spacing', 'Baffle spacing'],
   ['width', 'Baffle height'],
   ['family', 'Series'],
   ['colour', 'Colour'],
-  ['rot', 'Direction'],
-  ['spacing', 'Baffle spacing'],
 ]
 
 /**
@@ -1028,7 +1292,7 @@ export function defaultBaffleParams() {
     // suspended. Only NEW sets — anything already placed keeps what it was given.
     drop: 0.3,
     finOverrides: {}, // per-fin edits keyed by fin index
-    // null = built from the catalogue above. An id from public/models/baffles
+    // null = built from the catalogue above. An id from assets/models/baffles
     // renders that file instead, sized by sizeMm. modelName is carried so an
     // exported layout says which model it used, not just an opaque id.
     model: null,
@@ -1125,15 +1389,29 @@ export function baffleSizeMm(p) {
   }
 }
 
+/**
+ * Is this a catalogue type drawn on a model file it does not configure — VMT on
+ * Blade's, Box on its own? Its sizes, finishes, label and order line are the
+ * catalogue's; only the shape it is drawn with comes from the file. So everywhere a model set would defer to
+ * its file, or be named and ordered as the file, this one behaves as the
+ * catalogue product it is.
+ */
+export const borrowsModel = (p) => !!BAFFLE_TYPES[p?.btype]?.modelsFrom
+
+/** Whose model files draw this type: its own, or the type it borrows from. */
+export const modelTypeOf = (btype) => BAFFLE_TYPES[btype]?.modelsFrom ?? btype
+
 export function finFinish(p, index) {
   const ov = p.finOverrides?.[index] ?? {}
+  // A borrowed model wears the catalogue finish, never the file's.
+  const fileFinish = !!p.model && !borrowsModel(p)
   if (ov.family !== undefined || ov.colour !== undefined) {
     return {
-      family: ov.family ?? (p.model ? MODEL_FIN_FAMILIES[0] : p.family),
+      family: ov.family ?? (fileFinish ? MODEL_FIN_FAMILIES[0] : p.family),
       colour: ov.colour ?? null,
     }
   }
-  if (!p.model) return { family: p.family, colour: p.colour }
+  if (!fileFinish) return { family: p.family, colour: p.colour }
   return p.finishAll ? { family: p.family, colour: p.colour } : null
 }
 
@@ -1144,7 +1422,8 @@ export function finSchedule(p) {
   const overrides = p.finOverrides ?? {}
   const out = []
 
-  if (p.model) {
+  // A VMT drawn on a Blade file is still a VMT on the order — see borrowsModel.
+  if (p.model && !borrowsModel(p)) {
     const sz = p.sizeMm ?? { l: 0, w: 0, h: 0 }
     for (let i = 0; i < Math.max(1, p.count | 0); i++) {
       const ov = overrides[i] ?? {}
@@ -1182,6 +1461,8 @@ export function finSchedule(p) {
       depthMm: Math.round((w.a + w.b) / 2),
       family: finP.family,
       colour: finP.colour,
+      // Signature Ombré is ordered by its blend as well as its colour.
+      blend: finP.family === 'signature-ombre' ? (p.blend ?? OMBRE_DEFAULT_BLEND) : null,
     })
   }
   return out
@@ -1189,7 +1470,7 @@ export function finSchedule(p) {
 
 /** Label for a baffle set, e.g. "Blade · Tapered". */
 export function baffleLabel(p) {
-  if (p.model) return p.modelName ?? p.model
+  if (p.model && !borrowsModel(p)) return p.modelName ?? p.model
   const bt = BAFFLE_TYPES[p.btype]
   if (!bt) return PRODUCT_TYPES.baffles.label
   const shape = p.shape && bt.shapes?.[p.shape]?.label

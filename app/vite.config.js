@@ -1,87 +1,91 @@
 import { defineConfig } from 'vite'
 import react from '@vitejs/plugin-react'
-import path from 'path'
-import { execFile } from 'child_process'
-// From its own dependency-free module, NOT from build-manifest: anything a
-// Vite config imports becomes a config dependency, and build-manifest reaches
-// src/lib/tiles.js — which made every edit to the tile module restart the dev
-// server and blank the page. See scripts/model-files.mjs.
-import { isModelFile } from './scripts/model-files.mjs'
+// ONE DEFINITION OF BOTH PORTS, shared with the API — see server/ports.mjs.
+import { API_PORT, WEB_PORT, PREVIEW_PORT } from '../server/ports.mjs'
 
 // base '/ceiling/' mirrors production (BRIEF §4): the app is served from the
 // S3 bucket behind CloudFront's /ceiling/* behavior. Running dev on the same
 // base means a wrong asset path shows up here, not after the first deploy.
 
+// THE MODEL MANIFEST IS NOT BUILT HERE ANY MORE. A plugin in this file used to
+// rebuild it whenever a model changed, which made the catalogue a property of
+// the dev server: production had whatever was baked in at the last frontend
+// build, and a new texture needed a redeploy of an app that had not changed.
+// The API builds it now and serves it at /api/catalog — see
+// server/catalog.mjs, which also watches the folders this plugin did not.
+
 /**
- * Keeps public/models/manifest.json in step with the model folders.
+ * A proxy to the API, with an error that says what is wrong.
  *
- * A browser cannot list a directory, so "drop a file in and it appears in the
- * app" needs a generated manifest. Rebuilt on dev-server start, whenever a
- * model file is added/removed/replaced, and once before every production build
- * — so the folders stay the single source of truth.
+ * A DEAD API USED TO PRINT A STACK TRACE AND NOTHING ELSE. Four lines of
+ * `AggregateError [ECONNREFUSED]` and `internalConnectMultiple`, naming neither
+ * the cause nor the cure, while the app showed "Could not reach the server."
+ * So: one line that says both, and a JSON 503 the sign-in form can show
+ * instead of a body it cannot parse.
+ *
+ * ONE definition for every prefix, and ONE "said it" shared between them: with
+ * the assets behind the API too, a dead API fails a hundred texture requests a
+ * second, and the message is worth reading exactly once.
  */
-function modelManifest() {
-  const ROOT = path.resolve('public/models')
-  let building = false
-  let queued = false
-
-  /**
-   * Run the scanner in a CHILD PROCESS, not by importing it.
-   *
-   * Importing it was subtly wrong in a way that cost an afternoon. The import
-   * was cache-busted with a query, so edits to the scanner itself were picked
-   * up — but the scanner imports src/lib/models.js and src/lib/modelFins.js,
-   * and those are NOT cache-busted. Node keeps them for the life of the
-   * process, so a dev server left running since breakfast regenerated the
-   * manifest with breakfast's code: measurements silently reverted, warnings
-   * silently disappeared, and the file on disk disagreed with the source in the
-   * same repository.
-   *
-   * A child process has no cache to be stale. It costs a few hundred
-   * milliseconds on a file drop, which is nothing next to not being able to
-   * trust the output.
-   */
-  const run = (why) => new Promise((resolve) => {
-    if (building) { queued = true; resolve(); return }
-    building = true
-    execFile(
-      process.execPath,
-      [path.resolve('scripts/build-manifest.mjs')],
-      { cwd: process.cwd() },
-      (err, stdout, stderr) => {
-        const tail = String(stdout).trim().split('\n').pop() ?? ''
-        if (err) console.error('  [models] manifest failed:', String(stderr).trim() || err.message)
-        else console.log(`  [models] ${why}: ${tail.trim()}`)
-        building = false
-        if (queued) { queued = false; run('follow-up change') }
-        resolve()
-      },
-    )
-  })
-
+let saidDown = false
+function toApi() {
   return {
-    name: 'model-manifest',
-    async buildStart() { await run('scanned') },
-    configureServer(server) {
-      server.watcher.add(ROOT)
-      const onChange = (f) => { if (isModelFile(f)) run(`${path.basename(f)} changed`) }
-      server.watcher.on('add', onChange)
-      server.watcher.on('unlink', onChange)
-      server.watcher.on('change', onChange)
+    target: `http://localhost:${API_PORT}`,
+    changeOrigin: false,
+    configure: (proxy) => {
+      proxy.on('error', (err, _req, res) => {
+        const down = err.code === 'ECONNREFUSED' || err.code === 'ECONNRESET'
+        if (down && !saidDown) {
+          saidDown = true
+          console.log(
+            `\n  [api] not running on ${API_PORT} — sign-in, the catalogue and every model`
+            + '\n        and texture come from it. Start both with:  npm run dev\n',
+          )
+        }
+        if (!down) console.error(`  [api] proxy: ${err.code ?? err.message}`)
+        // `res` is a socket on a websocket upgrade, which has no writeHead.
+        if (typeof res?.writeHead !== 'function' || res.headersSent) return
+        res.writeHead(503, { 'content-type': 'application/json' })
+        res.end(JSON.stringify({
+          error: down
+            ? 'The API is not running. Start it with: npm run dev'
+            : 'The API could not be reached.',
+        }))
+      })
     },
   }
 }
 
 export default defineConfig({
   base: '/ceiling/',
-  plugins: [react(), modelManifest()],
+  plugins: [react()],
   // three's loaders treat these as binary assets, not modules
   assetsInclude: ['**/*.glb', '**/*.gltf', '**/*.fbx'],
   // host: true binds every interface, not just loopback, so the app is reachable
   // from a phone or another machine on the same network at http://<lan-ip>:5190/ceiling/
-  server: { port: 5190, strictPort: true, host: true },
+  server: {
+    port: WEB_PORT,
+    strictPort: true,
+    host: true,
+    // ANY HOST, as asked: "allow everyone to access it". A tunnel's address
+    // (*.trycloudflare.com, a new one every time) was refused with "Blocked
+    // request. This host is not allowed". The preview takes the same setting.
+    allowedHosts: true,
+    // See the note above defineConfig: same origin, or the session cookie is
+    // neither stored nor sent.
+    // SAME ORIGIN BY ARRANGEMENT — the session cookie is httpOnly and
+    // SameSite=Lax, so the API has to look like part of this site. Vite does
+    // it here; CloudFront does it in production.
+    // Both go to the API: /api for accounts and the catalogue, /assets for the
+    // model and texture files themselves until they move to their own bucket.
+    proxy: { '/api': toApi(), '/assets': toApi() },
+  },
   // A built bundle can be looked at without stopping the dev server, which is
   // the only way to check a change against production output while someone is
   // still working in the app.
-  preview: { port: 5191, strictPort: true, host: true },
+  //
+  // It proxies /api and /assets as the dev server does — preview.proxy is
+  // server.proxy unless said otherwise — so a built bundle signs in and loads
+  // models exactly as dev does. That is what `npm run share` relies on.
+  preview: { port: PREVIEW_PORT, strictPort: true, host: true },
 })

@@ -118,7 +118,8 @@ export default function FocusChooser() {
         onClick={(e) => e.stopPropagation()}
       >
         <header className="border-b border-line-soft px-5 py-4">
-          <h2 className="font-display text-[14px] font-semibold text-txt">Focus on what?</h2>
+          {/* Isolate, like the button that asks it — see EditModal. */}
+          <h2 className="font-display text-[14px] font-semibold text-txt">Isolate what?</h2>
           <p className="mt-0.5 text-[11px] text-txt-3">
             {isTile ? (
               <>

@@ -5,9 +5,12 @@
   "type": "module",
   "homepage": "/ceiling",
   "scripts": {
-    "dev": "vite",
+    "dev": "node scripts/dev-all.mjs",
+    "dev:web": "vite",
+    "api": "node --no-warnings ../server/index.mjs",
     "build": "vite build",
     "preview": "vite preview",
+    "share": "node scripts/share.mjs",
     "manifest": "node scripts/build-manifest.mjs",
     "verify": "node scripts/verify.mjs",
     "fix-tiles": "node scripts/fix-tile-models.mjs && node scripts/build-manifest.mjs"

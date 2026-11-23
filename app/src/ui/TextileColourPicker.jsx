@@ -21,7 +21,7 @@
 // colour groups behind a filter, has nothing left pointing at it.
 
 import { useEffect, useState, useSyncExternalStore } from 'react'
-import { Field, Note } from './bits.jsx'
+import { Field, Note, SWATCHES, SWATCH } from './bits.jsx'
 import {
   shadeGroups, fabricsForShade, panelOf, splitKey,
   textileReady, subscribeTextile, textileVersion, panelFor,
@@ -98,7 +98,7 @@ export default function TextileColourPicker({ colour, onChange, field = 'colour'
               <div className="mb-1 text-[10px] font-medium uppercase tracking-wider text-txt-3">
                 {g.name}
               </div>
-              <div className="flex flex-wrap gap-1.5">
+              <div className={SWATCHES}>
                 {g.shades.map((id) => {
                   const p = panelOf(shownIn, id) ?? panelOf(fabricsForShade(id)[0], id)
                   if (!p) return null
@@ -111,7 +111,7 @@ export default function TextileColourPicker({ colour, onChange, field = 'colour'
                       style={{
                         background: `${p.hex} url(${p.thumbnailUrl}) center/cover no-repeat`,
                       }}
-                      className={`h-7 w-7 rounded-md ring-offset-2 ring-offset-surface transition ${
+                      className={`${SWATCH} ${
                         shadeId === id ? 'ring-2 ring-accent' : 'ring-1 ring-line'
                       }`}
                     />
@@ -128,7 +128,10 @@ export default function TextileColourPicker({ colour, onChange, field = 'colour'
           and five pictures of the colour you just picked tell you everything. */}
       {shadeId && (
         <Field label="Fabric" hint={chosen?.fabricId ?? '—'}>
-          <div className="flex flex-wrap gap-1.5">
+          {/* All five weaves on one row, a fifth of it each, like the colours
+              above. At 44 px they wrapped four and one in the sidebar, which
+              split the one comparison this row is for. */}
+          <div className="grid grid-cols-5 gap-1">
             {fabrics.map((f) => {
               const p = panelOf(f, shadeId)
               if (!p) return null
@@ -138,7 +141,7 @@ export default function TextileColourPicker({ colour, onChange, field = 'colour'
                   type="button"
                   title={`${f} · ${shadeId}`}
                   onClick={() => { setFabricId(f); emit(p.key) }}
-                  className={`flex flex-col items-center gap-1 rounded-md p-1 transition ${
+                  className={`flex min-w-0 flex-col items-center gap-1 rounded-md p-0.5 transition ${
                     chosen?.fabricId === f ? 'bg-fill-2' : 'hover:bg-fill'
                   }`}
                 >
@@ -146,7 +149,7 @@ export default function TextileColourPicker({ colour, onChange, field = 'colour'
                     style={{
                       background: `${p.hex} url(${p.thumbnailUrl}) center/cover no-repeat`,
                     }}
-                    className={`block h-11 w-11 rounded ring-offset-2 ring-offset-surface transition ${
+                    className={`block aspect-square w-full rounded ring-offset-2 ring-offset-surface transition ${
                       chosen?.fabricId === f ? 'ring-2 ring-accent' : 'ring-1 ring-line'
                     }`}
                   />
@@ -158,8 +161,8 @@ export default function TextileColourPicker({ colour, onChange, field = 'colour'
             })}
           </div>
           <Note>
-            The same colour in each weave. Bigger than the swatches above because
-            this is the difference you are looking for.
+            The same colour in each weave — this is the difference you are
+            looking for.
           </Note>
         </Field>
       )}

@@ -1,4 +1,4 @@
-import { useSyncExternalStore } from 'react'
+import { useContext, useEffect, useSyncExternalStore } from 'react'
 import { depthRangeOf,
   BAFFLE_TYPES, BAFFLE_SHARED, COLOUR_FAMILIES,
   baffleWidths, baffleExtent, familySwatches, parseWidth,
@@ -6,7 +6,8 @@ import { depthRangeOf,
   MODEL_SPACING, modelPitch, runLimits, modelMinDropMm, MODEL_FIN_FAMILIES,
   defaultDepthMm,
   acrossUnitMm, pitchOf, gapOf,
-  MODEL_SIZE_LIMITS, baffleRequired,
+  MODEL_SIZE_LIMITS, baffleRequired, borrowsModel, modelTypeOf,
+  OMBRE_BLENDS, OMBRE_DEFAULT_BLEND, blendLabel,
 } from '../lib/catalog.js'
 import { gateOf } from '../lib/gate.js'
 import { FABRICS, subscribe as subscribeFabrics, fabricURL } from '../lib/fabrics.js'
@@ -14,11 +15,12 @@ import {
   MODELS, getModelEntry, subscribe as subscribeModels, statusOf, errorOf,
 } from '../lib/models.js'
 import { useStore } from '../lib/store.js'
+import { toMm } from '../lib/units.js'
 import ColourCorePicker from './ColourCorePicker.jsx'
 import TextileColourPicker from './TextileColourPicker.jsx'
 import OmbrePicker from './OmbrePicker.jsx'
 import { gridOf } from '../lib/grid.js'
-import { Field, Choice, Stepper, Select, Note, Button, LockedBlock, SubLabel } from './bits.jsx'
+import { Field, Choice, Stepper, HeightStepper, Select, Note, Button, LockedBlock, SubLabel, SWATCHES, SWATCH, DropdownChoices } from './bits.jsx'
 
 /**
  * The parameter editor for a baffle set.
@@ -44,28 +46,48 @@ function useFabrics() {
   )
 }
 
-function swatchStyle(sw) {
+export function swatchStyle(sw) {
   if (sw.fabric) {
     const url = fabricURL(sw.fabric.id)
     return url ? { backgroundImage: `url(${url})`, backgroundSize: 'cover' } : { background: '#5b6770' }
   }
   if (sw.from) return { background: `linear-gradient(90deg, ${sw.from}, ${sw.to})` }
+  // The photo itself, where a swatch is one (Univic Strip, VMT's Wood Classic
+  // and Concrete): the real face, with its colour beneath it for the moment
+  // before it has loaded. Before the flat hex, which Concrete has as well.
+  if (sw.thumb) {
+    return {
+      backgroundImage: `url(${sw.thumb}), linear-gradient(160deg, ${sw.base ?? sw.hex}, ${sw.grain ?? sw.hex})`,
+      backgroundSize: 'cover',
+      backgroundPosition: 'center',
+    }
+  }
   if (sw.hex) return { background: sw.hex }
   if (sw.base) return { background: `linear-gradient(160deg, ${sw.base}, ${sw.grain})` }
   return { background: '#5b6770' }
 }
 
-/** Colour family, then a swatch from it. Uploaded fabrics join their family. */
-export function FinishPicker({ families, family, colour, onChange }) {
+/**
+ * Colour family, then a swatch from it. Uploaded fabrics join their family.
+ *
+ * `showSeries` false leaves the family's own box off — the Paint panel's
+ * Custom picker asks for the finish itself, in one list with the tile ranges,
+ * and only borrows the colour half of this.
+ */
+export function FinishPicker({ families, family, colour, onChange, colourLocked = true, showSeries = true }) {
   const fabrics = useFabrics()
   const swatches = familySwatches(family, fabrics)
   const current = swatches.find((s) => s.code === colour)
 
   const familyField = (
-    <Field label="Series">
+    <Field label="Series" summary={COLOUR_FAMILIES[family]?.label ?? null}>
       <Select
         value={family}
-        options={families.map((f) => ({ value: f, label: COLOUR_FAMILIES[f]?.label ?? f }))}
+        options={[
+          // shown while no series is chosen — never offered as a row
+          { value: '', label: 'Choose a series…' },
+          ...families.map((f) => ({ value: f, label: COLOUR_FAMILIES[f]?.label ?? f })),
+        ]}
         /* the family's first swatch comes with it: a colour code from the old
            family is not one the new family publishes, and a finish naming a
            colour its family has never heard of renders as neither */
@@ -74,12 +96,32 @@ export function FinishPicker({ families, family, colour, onChange }) {
     </Field>
   )
 
+  // NO SERIES YET: the colour waits for it, like every later field waits for the
+  // one above. Series and Colour share one lock block with the rest of the
+  // panel, so without this they opened together and Colour sat unlocked — an
+  // empty grid — below an unanswered Series. It was hidden while the Series box
+  // showed "Solid Coloured PET" for nothing chosen, which read as answered.
+  //
+  // Its lock comes FROM THE PANEL, which knows whether this is the field that
+  // should say what it is waiting for or one that should only dim — only the
+  // topmost locked field speaks. Deciding here gave two explanations at once.
+  if (family == null) {
+    return (
+      <>
+        {showSeries && familyField}
+        <Field label="Colour" hint="—" locked={colourLocked}>
+          <div className="h-7" />
+        </Field>
+      </>
+    )
+  }
+
   // An ombré is a base colour and the overlay it fades into — two steps, like
   // the weave, and 106 of them.
   if (COLOUR_FAMILIES[family]?.kind === 'colour-core-ombre') {
     return (
       <>
-        {familyField}
+        {showSeries && familyField}
         <OmbrePicker colour={colour} onChange={(patch) => onChange({ family, ...patch })} />
       </>
     )
@@ -94,7 +136,7 @@ export function FinishPicker({ families, family, colour, onChange }) {
   if (COLOUR_FAMILIES[family]?.sheet) {
     return (
       <>
-        {familyField}
+        {showSeries && familyField}
         <TextileColourPicker colour={colour} onChange={(patch) => onChange({ family, ...patch })} />
       </>
     )
@@ -104,7 +146,7 @@ export function FinishPicker({ families, family, colour, onChange }) {
   if (COLOUR_FAMILIES[family]?.kind === 'colour-core') {
     return (
       <>
-        {familyField}
+        {showSeries && familyField}
         <ColourCorePicker colour={colour} onChange={(patch) => onChange({ family, ...patch })} />
       </>
     )
@@ -112,19 +154,23 @@ export function FinishPicker({ families, family, colour, onChange }) {
 
   return (
     <>
-      <Field label="Series">
+      {showSeries && <Field label="Series" summary={COLOUR_FAMILIES[family]?.label ?? null}>
         <Select
           value={family}
-          options={families.map((f) => ({ value: f, label: COLOUR_FAMILIES[f]?.label ?? f }))}
+          options={[
+          // shown while no series is chosen — never offered as a row
+          { value: '', label: 'Choose a series…' },
+          ...families.map((f) => ({ value: f, label: COLOUR_FAMILIES[f]?.label ?? f })),
+        ]}
           /* the family's first swatch comes with it: a colour code from the
              old family is not one the new family publishes, and a finish that
              names a colour its family has never heard of renders as neither */
           onChange={(f) => onChange({ family: f, colour: familySwatches(f, fabrics)[0]?.code ?? null })}
         />
-      </Field>
+      </Field>}
 
       <Field label="Colour" hint={current?.label ?? current?.code ?? '—'}>
-        <div className="flex flex-wrap gap-1.5">
+        <div className={SWATCHES}>
           {swatches.map((sw) => (
             <button
               key={sw.code}
@@ -135,7 +181,7 @@ export function FinishPicker({ families, family, colour, onChange }) {
                  first swatch, so every swatch here would paint the same thing */
               onClick={() => onChange({ family, colour: sw.code })}
               style={swatchStyle(sw)}
-              className={`h-6 w-6 rounded-md ring-offset-2 ring-offset-surface transition ${
+              className={`${SWATCH} ${
                 colour === sw.code ? 'ring-2 ring-accent' : 'ring-1 ring-line'
               }`}
             />
@@ -156,7 +202,7 @@ function useModels() {
 
 /**
  * Where a baffle's geometry comes from: the catalogue, or a file dropped into
- * public/models/baffles.
+ * assets/models/baffles.
  *
  * Without this control a model in that folder is measured into the manifest and
  * then unreachable — there is nothing in the app that would ever render it.
@@ -190,7 +236,7 @@ function finishOverrideCount(finOverrides) {
  * picked" looks like. Picking a swatch is what adopts the catalogue, so the
  * flag that used to be a button is now a consequence of the choice.
  */
-export function SetFinish({ params, onChange }) {
+export function SetFinish({ params, onChange, blank = false, colourLocked }) {
   const p = params
   const bt = BAFFLE_TYPES[p.btype] ?? BAFFLE_TYPES.vmt
   // how many fins carry a finish of their own — this picker is about to
@@ -199,13 +245,13 @@ export function SetFinish({ params, onChange }) {
 
   // A catalogue set always has a finish. A model set has one only once it has
   // been chosen, because until then its fins are still wearing the file's.
-  const chosen = !p.model || !!p.finishAll
+  const chosen = !p.model || borrowsModel(p) || !!p.finishAll
 
   // The finish here is the SET's finish, so it paints every fin — a fin that
   // was given its own colour included. Leaving those behind would mean the
   // whole-set colour visibly failed to apply to the whole set.
   const setFinish = (patch) => {
-    const next = p.model ? { ...patch, finishAll: true } : patch
+    const next = p.model && !borrowsModel(p) ? { ...patch, finishAll: true } : patch
     if (!finFinishes) return onChange(next)
     onChange({ ...next, finOverrides: withoutFinFinishes(p.finOverrides).kept })
   }
@@ -213,11 +259,33 @@ export function SetFinish({ params, onChange }) {
   return (
     <>
       <FinishPicker
-        families={p.model ? MODEL_FIN_FAMILIES : bt.families}
-        family={chosen ? p.family : MODEL_FIN_FAMILIES[0]}
+        families={p.model && !borrowsModel(p) ? MODEL_FIN_FAMILIES : bt.families}
+        // THE BRUSH SHOWS WHAT IS CHOSEN, which is nothing until it is. A
+        // placed model set with no finish of its own opens on the first family
+        // so its colours are one click away; the brush used to do the same, and
+        // its Series box read "Solid Coloured PET" while the line above it said
+        // Series was still to choose. Noticed once Baffle height had a default,
+        // which brings you to this field a step sooner.
+        family={blank ? p.family : (chosen ? p.family : MODEL_FIN_FAMILIES[0])}
         colour={chosen ? p.colour : null}
         onChange={setFinish}
+        colourLocked={colourLocked}
       />
+
+      {/* Signature Ombré's split — "Blend" in the live configurator: 30/70,
+          40/60 or 50/50. Comes answered, at 30/70. */}
+      {p.family === 'signature-ombre' && chosen && (
+        <Field label="Blend" help="How the fade is split between the pale end and the full colour."
+          summary={blendLabel(p.blend ?? OMBRE_DEFAULT_BLEND)}>
+          <div data-ombre-blend>
+            <Select
+              value={p.blend ?? OMBRE_DEFAULT_BLEND}
+              options={OMBRE_BLENDS.map((b) => ({ value: b, label: blendLabel(b) }))}
+              onChange={(blend) => onChange({ blend: Number(blend) })}
+            />
+          </div>
+        </Field>
+      )}
 
       {p.model && !chosen && (
         <Note>Until a colour is picked, every fin keeps the material the file was authored with.</Note>
@@ -245,15 +313,16 @@ export function SetFinish({ params, onChange }) {
 
 /**
  * A type or shape is buildable when a model file sits in the tree for it —
- * public/models/baffles/<Type>/<Shape>.fbx. Everything the workbook lists is
+ * assets/models/baffles/<Type>/<Shape>.fbx. Everything the workbook lists is
  * still shown; what has no file is offered as coming soon, which is truer than
  * omitting a product that exists on paper.
  */
 function useAvailability() {
   const models = useModels()
+  // A type that borrows another's files (VMT, Blade's) is ready when they are.
   return {
-    forType: (btype) => models.filter((m) => m.type === btype),
-    forShape: (btype, shape) => models.find((m) => m.type === btype && m.shape === shape) ?? null,
+    forType: (btype) => models.filter((m) => m.type === modelTypeOf(btype)),
+    forShape: (btype, shape) => models.find((m) => m.type === modelTypeOf(btype) && m.shape === shape) ?? null,
   }
 }
 
@@ -272,9 +341,26 @@ function pickProduct(onChange, avail, btype, shape, blank = false) {
 
 function TypeField({ params: p, onChange, blank = false }) {
   const avail = useAvailability()
+  const dropdown = useContext(DropdownChoices)
 
   return (
-    <Field label="Baffle type">
+    <Field label="Baffle type" summary={BAFFLE_TYPES[p.btype]?.label ?? null}>
+      {/* A dropdown in the editor (see DropdownChoices), buttons elsewhere. */}
+      {dropdown ? (
+        <Select
+          value={p.btype ?? ''}
+          options={[
+            { value: '', label: 'Choose…', disabled: true },
+            ...Object.entries(BAFFLE_TYPES).map(([key, t]) => {
+              const ready = avail.forType(key).length > 0
+              return { value: key, label: t.label, disabled: !ready, note: ready ? undefined : 'no model yet' }
+            }),
+          ]}
+          onChange={(key) => pickProduct(
+            onChange, avail, key, blank ? null : (BAFFLE_TYPES[key].shapes ? Object.keys(BAFFLE_TYPES[key].shapes)[0] : null), blank,
+          )}
+        />
+      ) : (
       <div className="grid grid-cols-2 gap-1.5">
         {Object.entries(BAFFLE_TYPES).map(([key, t]) => {
           const ready = avail.forType(key).length > 0
@@ -294,10 +380,11 @@ function TypeField({ params: p, onChange, blank = false }) {
           )
         })}
       </div>
+      )}
       {!avail.forType(p.btype).length && (
         <div className="mt-1.5">
           <Note tone="warn">
-            No model for this type yet. Drop one into public/models/baffles/ under a folder
+            No model for this type yet. Drop one into assets/models/baffles/ under a folder
             named for the type and it appears here.
           </Note>
         </div>
@@ -308,14 +395,29 @@ function TypeField({ params: p, onChange, blank = false }) {
 
 function ShapeField({ params: p, onChange }) {
   const avail = useAvailability()
+  const dropdown = useContext(DropdownChoices)
   const bt = BAFFLE_TYPES[p.btype]
   if (!bt?.shapes) return null
 
   return (
     <Field
       label="Shape"
+      summary={bt.shapes[p.shape]?.label ?? null}
       help="Standard — constant depth. Flow — depth undulates along the run. Tapered — depth runs from one value to another."
     >
+      {dropdown ? (
+        <Select
+          value={p.shape ?? ''}
+          options={[
+            { value: '', label: 'Choose…', disabled: true },
+            ...Object.entries(bt.shapes).map(([key, sh]) => {
+              const ready = !!avail.forShape(p.btype, key)
+              return { value: key, label: sh.label, disabled: !ready, note: ready ? undefined : 'no model yet' }
+            }),
+          ]}
+          onChange={(key) => pickProduct(onChange, avail, p.btype, key)}
+        />
+      ) : (
       <div className="grid grid-cols-3 gap-1.5">
         {Object.entries(bt.shapes).map(([key, sh]) => {
           const ready = !!avail.forShape(p.btype, key)
@@ -333,6 +435,7 @@ function ShapeField({ params: p, onChange }) {
           )
         })}
       </div>
+      )}
     </Field>
   )
 }
@@ -343,10 +446,22 @@ function ShapeField({ params: p, onChange }) {
  * The cap is the point: update() refuses a run that will not fit, and refuses it
  * silently, so an uncapped control would just snap back.
  */
-function CountField({ params: p, onChange, locked = null }) {
+function CountField({ params: p, onChange, locked = null, blank = false }) {
   const room = useStore((s) => s.room())
   const limits = runLimits(p, gridOf(room))
   const maxCount = Math.min(24, limits.maxCount)
+  // Asked BEFORE the spacing, so the cap is only a rough one until the gap is
+  // in, and can tighten under a count already chosen — and a thickness or
+  // length changed afterwards tightens it too. On a placed set update() would
+  // refuse such a run; on the brush nothing would, and Place would then
+  // silently do nothing. So the brush's count comes down to what fits, in step
+  // with the warning below. Only the brush: a placed set never holds a run
+  // that does not fit.
+  useEffect(() => {
+    if (blank && !locked && Number.isFinite(maxCount) && p.count > Math.max(1, maxCount)) {
+      onChange({ count: Math.max(1, maxCount) })
+    }
+  }, [blank, locked, maxCount, p.count]) // eslint-disable-line react-hooks/exhaustive-deps
 
   return (
     <>
@@ -354,6 +469,7 @@ function CountField({ params: p, onChange, locked = null }) {
         label="Baffles in the set"
         help="How many fins in this run. The set's footprint grows with it."
         locked={locked}
+        summary={p.count == null ? null : `${p.count} ${p.count === 1 ? 'fin' : 'fins'}`}
       >
         <Stepper
           value={Math.min(p.count, Math.max(1, maxCount))}
@@ -398,14 +514,24 @@ function CountField({ params: p, onChange, locked = null }) {
  * renderer spaces by. Storing both would let them disagree, and then nothing on
  * screen would say which one the run was actually built to.
  */
-function SpacingField({ params: p, onChange, locked = null }) {
+function SpacingField({ params: p, onChange, locked = null, blank = false }) {
   const room = useStore((s) => s.room())
   const limits = runLimits(p, gridOf(room))
-  const range = p.model ? MODEL_SPACING : { min: 50, max: 200 }
+  const range = p.model && !borrowsModel(p) ? MODEL_SPACING : { min: 50, max: 200 }
   const capped = Number.isFinite(limits.maxSpacing)
     ? Math.min(range.max, limits.maxSpacing)
     : range.max
   const max = Math.max(range.min, capped)
+  // The brush's spacing comes down to what fits when the count or the fin
+  // above it changes afterwards — see the same in CountField.
+  useEffect(() => {
+    if (blank && !locked && p.spacing != null && p.spacing > max) onChange({ spacing: max })
+  }, [blank, locked, max, p.spacing]) // eslint-disable-line react-hooks/exhaustive-deps
+  // Centre to centre is the gap plus the fin's own thickness, which is asked
+  // BEFORE the spacing, so the spacing never opens without it. Still guarded:
+  // a figure worked out from a thickness nobody chose would be one nothing
+  // builds to.
+  const pitchKnown = p.thickness != null
   // A preset the ceiling cannot take is not offered. A button that snaps back
   // is worse than no button.
   const opts = BAFFLE_SHARED.spacings.filter((v) => v >= range.min && v <= max)
@@ -429,6 +555,7 @@ function SpacingField({ params: p, onChange, locked = null }) {
             cols={Math.min(4, opts.length)}
             value={p.spacing}
             options={mmOpts(opts)}
+            custom="Other — typed below"
             onChange={(spacing) => onChange({ spacing })}
           />
         )}
@@ -447,7 +574,8 @@ function SpacingField({ params: p, onChange, locked = null }) {
 
         <SubLabel className="mt-2.5">Centre to centre</SubLabel>
         <Stepper
-          value={pitchOf(p)}
+          value={pitchKnown ? pitchOf(p) : null}
+          disabled={!pitchKnown}
           min={range.min + unit} max={max + unit} step={5}
           startAt={start + unit}
           unit="mm"
@@ -457,6 +585,9 @@ function SpacingField({ params: p, onChange, locked = null }) {
              was asked for, which is the figure worth trusting. */
           onChange={(pitch) => onChange({ spacing: Math.round(gapOf(p, pitch)) })}
         />
+        {!locked && !pitchKnown && (
+          <div className="mt-1.5"><Note>Worked out once the thickness is chosen, above.</Note></div>
+        )}
       </Field>
       {!locked && max < range.max && (
         <Note tone="warn">
@@ -508,8 +639,9 @@ function DropField({ params: p, onChange, locked = null }) {
 
   return (
     <>
-      <Field label="Suspension height" locked={locked}>
-        <Stepper
+      <Field label="Suspension height" locked={locked}
+        summary={p.drop == null ? null : `${Math.max(Math.round(p.drop * 1000), min)} mm`}>
+        <HeightStepper
           value={Math.max(Math.round(p.drop * 1000), min)}
           min={min} max={max}
           step={10} unit="mm"
@@ -601,7 +733,7 @@ export default function BaffleFields({
   // never disagree about what is outstanding.
   //
   // A type with no shapes drops Shape from its own chain, and `gate.before`
-  // then leaves Thickness free rather than waiting for a question that range
+  // then leaves Direction free rather than waiting for a question that range
   // never asks. Baffle type is not in the chain at all — it always carries a
   // value — so it is never locked, and is the answer everything else descends
   // from.
@@ -609,17 +741,26 @@ export default function BaffleFields({
   // On the other three surfaces this costs nothing: a set that has been placed
   // has answered all of REQUIRED (that is what Place waits for), so every gate
   // reads null and the panel is exactly what it was.
+  //
+  // THE SETTING-OUT FIRST, THEN THE PRODUCT — see REQUIRED in lib/catalog.js.
+  // Direction; the fin's thickness and length, which the spacing is set
+  // against; how many and how far apart; the height; then the finish; and the
+  // suspension height last, because it is optional.
   const gate = gateOf(p, baffleRequired(p))
   const waits = {
+    rot: gate.before('rot'),
     thickness: gate.before('thickness'),
     length: gate.before('length'),
+    // not in the chain — it always has a value — so it waits on what is above it
+    count: gate('length'),
+    spacing: gate.before('spacing'),
     width: gate.before('width'),
     finish: gate.before('family'),
-    rot: gate.before('rot'),
-    mirror: gate('rot'),
-    spacing: gate.before('spacing'),
-    count: gate('spacing'),
-    drop: gate('spacing'),
+    // inside the finish block, after Series: open only once a series is chosen
+    colour: gate.before('colour'),
+    // part of the finish — it only does anything to one that fades
+    mirror: gate('colour'),
+    drop: gate('colour'),
   }
   // Only the topmost locked field says what it is waiting for; the rest just
   // dim. See Field: a string explains, `true` is silent.
@@ -630,12 +771,13 @@ export default function BaffleFields({
   // finish that does not fade — leaves every locked field dimmed in silence
   // with nothing anywhere saying why.
   const order = [
-    'thickness', 'length', 'width',
-    ...(finish ? ['finish'] : []),
     ...(showDirection ? ['rot'] : []),
-    ...(showPattern ? ['mirror'] : []),
-    ...(showSpacing ? ['spacing'] : []),
+    ...(showDims ? ['thickness', 'length'] : []),
     'count',
+    ...(showSpacing ? ['spacing'] : []),
+    ...(showDims ? ['width'] : []),
+    ...(finish ? ['finish', 'colour'] : []),
+    ...(showPattern ? ['mirror'] : []),
     ...(showDrop ? ['drop'] : []),
   ]
   const first = order.find((k) => waits[k])
@@ -645,6 +787,31 @@ export default function BaffleFields({
     <div className="space-y-3.5">
       {showType && <TypeField params={p} onChange={onChange} blank={blank} />}
       {showShape && <ShapeField params={p} onChange={onChange} />}
+
+      {/* THE SETTING-OUT FIRST: which way the run lies; the fin's thickness
+          and length, which the gap is set against; how many and how far
+          apart. Then the height, then the finish — see REQUIRED in lib/catalog. */}
+      {showDirection && (
+        <Field
+          label="Direction"
+          hint={lies == null ? '—' : (lies === 0 ? 'Vertical' : 'Horizontal')}
+          help="Which way the run lies on the ceiling."
+          locked={lock('rot')}
+        >
+          {/* `p.rot`, not `p.rot ?? 0`. Direction is a field somebody has to
+              choose — it is in REQUIRED and Place stays faded until it is
+              answered — so defaulting the DISPLAY to 0 lit Vertical under a
+              question nobody had answered, beside a Place button whose tooltip
+              still listed Direction as outstanding. The same trap the depth
+              label fell into with parseWidth. */}
+          <Choice
+            cols={2}
+            value={lies}
+            options={[{ value: 0, label: 'Vertical' }, { value: 90, label: 'Horizontal' }]}
+            onChange={(rot) => onChange({ rot })}
+          />
+        </Field>
+      )}
 
       {showDims && (
       <Field label="Thickness" hint={mm(p.thickness)} locked={lock('thickness')}>
@@ -664,6 +831,9 @@ export default function BaffleFields({
       </Field>
       )}
 
+      <CountField params={p} onChange={onChange} locked={lock('count')} blank={blank} />
+      {showSpacing && <SpacingField params={p} onChange={onChange} locked={lock('spacing')} blank={blank} />}
+
       {showDims && (
       <Field
         label="Baffle height"
@@ -680,6 +850,7 @@ export default function BaffleFields({
             cols={Math.min(5, widths.length)}
             value={p.width}
             options={widths.map((v) => ({ value: v, label: String(v) }))}
+            custom="Other — typed below"
             onChange={(width) => onChange({ width })}
           />
         )}
@@ -715,30 +886,8 @@ export default function BaffleFields({
           which answer everything is waiting on. */}
       {finish && (
         <LockedBlock locked={lock('finish')} className="space-y-3.5">
-          <SetFinish params={p} onChange={onChange} />
+          <SetFinish params={p} onChange={onChange} blank={blank} colourLocked={lock('colour')} />
         </LockedBlock>
-      )}
-
-      {showDirection && (
-        <Field
-          label="Direction"
-          hint={lies == null ? '—' : (lies === 0 ? 'Vertical' : 'Horizontal')}
-          help="Which way the run lies on the ceiling."
-          locked={lock('rot')}
-        >
-          {/* `p.rot`, not `p.rot ?? 0`. Direction is a field somebody has to
-              choose — it is in REQUIRED and Place stays faded until it is
-              answered — so defaulting the DISPLAY to 0 lit Vertical under a
-              question nobody had answered, beside a Place button whose tooltip
-              still listed Direction as outstanding. The same trap the depth
-              label fell into with parseWidth. */}
-          <Choice
-            cols={2}
-            value={lies}
-            options={[{ value: 0, label: 'Vertical' }, { value: 90, label: 'Horizontal' }]}
-            onChange={(rot) => onChange({ rot })}
-          />
-        </Field>
       )}
 
       {/* showPattern reads the SET's family, not the selected fin's: mirroring
@@ -750,6 +899,7 @@ export default function BaffleFields({
           label="Pattern"
           help="Alternate mirrors every second baffle, so a directional finish reverses down the run."
           locked={lock('mirror')}
+          summary={BAFFLE_SHARED.mirrors.find((m) => m.value === (p.mirror ?? 'straight'))?.label ?? null}
         >
           <Choice
             cols={2}
@@ -760,14 +910,11 @@ export default function BaffleFields({
         </Field>
       )}
 
-      {showSpacing && <SpacingField params={p} onChange={onChange} locked={lock('spacing')} />}
-
-      <CountField params={p} onChange={onChange} locked={lock('count')} />
       {showDrop && <DropField params={p} onChange={onChange} locked={lock('drop')} />}
 
       {Number.isFinite(extent.length) && Number.isFinite(extent.width) ? (
         <Note>
-          Set covers {extent.length.toFixed(2)} × {extent.width.toFixed(2)} m
+          Set covers {toMm(extent.length)} × {toMm(extent.width)} mm
           {' · '}{p.count} fin{p.count === 1 ? '' : 's'}
         </Note>
       ) : (

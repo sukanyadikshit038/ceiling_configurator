@@ -1,4 +1,13 @@
-// Re-cut the supplied Grid_*.fbx tiles onto a TRUE module.
+// Re-cut the supplied grid tiles onto a TRUE module.
+//
+// THE SOURCES are the three files in ceiling_tiles/new/ — 15mm Grid, 24mm Grid
+// and Silhouette Grid — supplied as "the models we use now". Each is ONE cell,
+// with no size in its name, and none is set out to a 600 module: measured,
+// their rail centres are 594 x 588, 578 x 578 and 586 x 586 mm (an earlier cut
+// was 660 x 644). Asked for: "just cut them for now". Every size comes from the
+// one cell — a 1200 x 600 is the same tee, lengthened, which a straight
+// extrusion survives unchanged. The Grid_*.fbx set they replace is still on
+// disk and still what this script was first written against.
 //
 // The supplied files set out to the PANEL and hang the tee rails outside it, so
 // the module comes out as panel + flange — 617 or 632 mm instead of 600 — and a
@@ -26,6 +35,7 @@
 
 import fs from 'fs'
 import path from 'path'
+import { ASSET_DIR } from '../../server/paths.mjs'
 import { pathToFileURL } from 'url'
 
 // FBXLoader and GLTFExporter both reach for browser globals; these stubs are
@@ -55,7 +65,7 @@ if (typeof globalThis.URL.createObjectURL !== 'function') {
 import * as THREE from 'three'
 import { GLTFExporter } from 'three/examples/jsm/exporters/GLTFExporter.js'
 
-const SRC = path.join('public', 'models', 'ceiling_tiles')
+const SRC = path.join(ASSET_DIR, 'models', 'ceiling_tiles')
 const OUT = path.join(SRC, 'corrected')
 
 /** The setting-out every tile is put onto. Nominal, which is the point. */
@@ -85,15 +95,27 @@ function parts(root) {
   return { panel, rails }
 }
 
+/**
+ * A tee, as opposed to something laid along one.
+ *
+ * Silhouette's grid carries four black REVEAL strips — 2.5 mm wide, 0.7 mm
+ * deep, lying on the tee faces — beside its four rails. They are part of the
+ * grid and are re-cut with it, but they are not tees: counted as tees they
+ * would set the flange at 2.5 mm. Told apart by DEPTH, which a strip on a face
+ * does not have.
+ */
+const isTee = (r, all) => r.s.y > 0.25 * Math.max(...all.map((x) => x.s.y))
+
 /** Rail centre to rail centre, per axis — what the file is actually set out to. */
 function measure(rails) {
   const cx = []; const cz = []
-  for (const r of rails) {
+  const tees = rails.filter((r) => isTee(r, rails))
+  for (const r of tees) {
     const c = r.b.getCenter(V())
     if (r.s.z > r.s.x) cx.push(c.x); else cz.push(c.z)
   }
   const step = (v) => (v.length < 2 ? null : Math.max(...v) - Math.min(...v))
-  const flange = rails.map((r) => Math.min(r.s.x, r.s.z)).sort((a, b) => a - b)
+  const flange = tees.map((r) => Math.min(r.s.x, r.s.z)).sort((a, b) => a - b)
   return {
     module: { x: step(cx), z: step(cz) },
     flange: flange[Math.floor(flange.length / 2)],
@@ -115,10 +137,35 @@ function planarUV(g) {
   g.setAttribute('uv', new THREE.BufferAttribute(uv, 2))
 }
 
-/** Bake a mesh's world transform into a geometry of its own. */
+/**
+ * Bake a mesh's world transform into a geometry of its own.
+ *
+ * A MIRRORED transform (negative determinant) reverses every triangle's winding
+ * when it is baked, and the faces then point inward and are culled — one rail of
+ * the 15 mm file is mirrored. three corrects for that on a live object by
+ * reading the determinant; a baked geometry has no transform left to read, so
+ * the winding is put back here.
+ */
 function baked(m) {
   const g = m.geometry.clone()
   g.applyMatrix4(m.matrixWorld)
+  if (m.matrixWorld.determinant() < 0) {
+    if (g.index) {
+      const ix = g.index.array
+      for (let i = 0; i < ix.length; i += 3) { const t = ix[i + 1]; ix[i + 1] = ix[i + 2]; ix[i + 2] = t }
+      g.index.needsUpdate = true
+    } else {
+      for (const a of Object.values(g.attributes)) {
+        const s = a.itemSize; const arr = a.array
+        for (let i = 0; i < a.count; i += 3) {
+          for (let k = 0; k < s; k++) {
+            const t = arr[(i + 1) * s + k]; arr[(i + 1) * s + k] = arr[(i + 2) * s + k]; arr[(i + 2) * s + k] = t
+          }
+        }
+        a.needsUpdate = true
+      }
+    }
+  }
   return g
 }
 
@@ -129,7 +176,7 @@ function scaleAbout(g, sx, sy, sz, cx, cy, cz) {
   g.translate(cx, cy, cz)
 }
 
-async function fix(file, sizeKey, gridMm, turn) {
+export async function fix(file, sizeKey, gridMm, turn) {
   const { FBXLoader } = await import('three/examples/jsm/loaders/FBXLoader.js')
   const b = fs.readFileSync(path.join(SRC, file))
   const root = new FBXLoader().parse(b.buffer.slice(b.byteOffset, b.byteOffset + b.byteLength), '')
@@ -217,18 +264,34 @@ async function fix(file, sizeKey, gridMm, turn) {
   return { out, was, after, panelWas: panel.s, panelNow: pb, want }
 }
 
-const JOBS = [
-  ['Grid_600x600mm _15mm.fbx', '600x600', 15, false, 'Tile 600x600 15mm.glb'],
-  ['Grid_600x600mm _24mm.fbx', '600x600', 24, false, 'Tile 600x600 24mm.glb'],
-  ['Grid_600x1200mm _15mm.fbx', '1200x600', 15, true, 'Tile 1200x600 15mm.glb'],
-  ['Grid_600x1200mm _24mm.fbx', '1200x600', 24, true, 'Tile 1200x600 24mm.glb'],
+// Each new grid, at both sizes. Silhouette is a 15 mm tee with a reveal, and
+// is named for what it is so the catalogue can offer it as its own grid.
+export const JOBS = [
+  ['new/15mm Grid.fbx', '600x600', 15, false, 'Tile 600x600 15mm.glb'],
+  ['new/15mm Grid.fbx', '1200x600', 15, false, 'Tile 1200x600 15mm.glb'],
+  ['new/24mm Grid.fbx', '600x600', 24, false, 'Tile 600x600 24mm.glb'],
+  ['new/24mm Grid.fbx', '1200x600', 24, false, 'Tile 1200x600 24mm.glb'],
+  ['new/Silhouette Grid.fbx', '600x600', 15, false, 'Tile 600x600 Silhouette.glb'],
+  ['new/Silhouette Grid.fbx', '1200x600', 15, false, 'Tile 1200x600 Silhouette.glb'],
 ]
 
-export async function buildCorrected({ quiet = false } = {}) {
+/**
+ * Only the jobs whose output is missing or older than its source — so the
+ * catalogue builder can call this on every rebuild, and putting a file back
+ * into new/ re-cuts it without anybody running anything.
+ */
+const stale = ([file, , , , outFile]) => {
+  const src = path.join(SRC, file)
+  const dst = path.join(OUT, outFile)
+  if (!fs.existsSync(src)) return false
+  return !fs.existsSync(dst) || fs.statSync(dst).mtimeMs < fs.statSync(src).mtimeMs
+}
+
+export async function buildCorrected({ quiet = false, onlyStale = false } = {}) {
   const say = (...a) => { if (!quiet) console.log(...a) }
   fs.mkdirSync(OUT, { recursive: true })
   const done = []
-  for (const [file, sizeKey, gridMm, turn, outFile] of JOBS) {
+  for (const [file, sizeKey, gridMm, turn, outFile] of JOBS.filter((j) => !onlyStale || stale(j))) {
     const r = await fix(file, sizeKey, gridMm, turn)
     const glb = await new Promise((res, rej) => {
       new GLTFExporter().parse(r.out, res, rej, { binary: true })

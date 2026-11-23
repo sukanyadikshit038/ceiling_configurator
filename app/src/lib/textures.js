@@ -3,13 +3,13 @@
 //
 // Everything procedural is generated at runtime, so the bundle ships no image
 // for it and a new colour family costs nothing to add. Sources that ARE files
-// (veneer sheets, user fabrics) load through BASE_URL, which is '/ceiling/' in
-// production — a hardcoded '/textures/...' would 404 behind CloudFront.
+// (the veneer sheets) load through assets.js — the asset folder is not the
+// app's own path, and a hardcoded '/textures/...' would 404 behind CloudFront.
 import * as THREE from 'three';
 import { maxAnisotropy } from './gpu.js';
 import { FABRICS, getFabric, fabricURL } from './fabrics.js';
+import { assetUrl, catalogUrl } from './assets.js';
 
-const BASE = import.meta.env?.BASE_URL ?? '/';
 
 export const FELT_COLORS = [
   { name: 'Graphite',   hex: '#383d42' },
@@ -346,20 +346,39 @@ export function forgetFabricTexture(id) {
 // as vertical strips along the sheet, so we pre-rotate each sheet into a
 // landscape canvas (grain along U) — then a fin maps as
 // repeat.x = length/SHEET.h, repeat.y = depth/SHEET.w, with offset.y stepping
-// one strip per fin like successive cuts from the same sheet.
+// one strip per fin like successive cuts from the same sheet — or the same
+// strip on every fin, which is what FIN_CUT in baffle.js now chooses.
 export const WOOD_SHEET = { w: 1.22, h: 2.8 }; // metres, per client spec
-const realWoodLib = new Map(); // code -> {canvas, tex, hex, file}
+const realWoodLib = new Map(); // code -> {canvas, tex, hex, file, sheet}
 
 export async function initWoodLibrary() {
   let list;
   try {
-    const res = await fetch(BASE + 'textures/baffles/wood-classic/manifest.json');
+    const res = await fetch(catalogUrl('baffle-wood-classic'));
     if (!res.ok) return;
     list = await res.json();
   } catch { return; }
+  await loadSheetLibrary(list, 'textures/baffles/wood-classic/', WOOD_SHEET);
+}
+
+/**
+ * Photographed SHEETS, by code: decoded, turned so their length runs along U,
+ * and kept with the size of sheet they are a picture of.
+ *
+ * Wood Classic's loader, generalised the moment a second range needed it —
+ * Univic Strip is a photographed panel too, cut into fins the same way, but its
+ * panel is not Wood Classic's 1220 x 2800. So the SIZE travels with the
+ * picture, and the fin cutter reads it off the entry rather than assuming wood.
+ */
+export async function loadSheetLibrary(list, dir, sheet) {
   await Promise.all(list.map(entry => new Promise(resolve => {
     if (realWoodLib.has(entry.code)) return resolve();
     const img = new Image();
+    // BEFORE src. This sheet is drawn into a canvas and READ BACK —
+    // getImageData, for the swatch colour — and a browser refuses that for a
+    // cross-origin image fetched without CORS. The assets are headed for their
+    // own S3 bucket; same-origin, this changes nothing.
+    img.crossOrigin = 'anonymous';
     img.onload = () => {
       const H = 1024; // across the sheet width
       const W = Math.min(2048, Math.round(H * (img.height / img.width)));
@@ -380,16 +399,71 @@ export async function initWoodLibrary() {
       for (let i = 0; i < d.length; i += 4) { r += d[i]; g += d[i + 1]; b += d[i + 2]; }
       const n = d.length / 4;
       const hex = '#' + [r / n, g / n, b / n].map(v => Math.round(v).toString(16).padStart(2, '0')).join('');
-      realWoodLib.set(entry.code, { canvas: c, tex, hex, file: entry.file });
+      realWoodLib.set(entry.code, { canvas: c, tex, hex, file: entry.file, sheet });
       resolve();
     };
     img.onerror = () => resolve();
-    img.src = BASE + 'textures/baffles/wood-classic/' + entry.file;
+    img.src = assetUrl(dir + entry.file);
   })));
 }
 
 export function realWood(code) {
   return realWoodLib.get(code) || null;
+}
+
+// ---------- VMT panels, fetched the first time they are worn ----------
+// Wood Classic's 37 and Concrete's two live on the UniVicoustic CDN (see
+// VMT_CDN in catalog.js). Fetched one at a time, as a fin asks for one, into
+// the same library the boot-time sheets are in — so realWood, the fin cutter
+// and catalogTexture need nothing new. Decoded AT A RESIZE: createImageBitmap
+// with resizeWidth never holds the panel's 27 megapixels, where an <img>
+// would (Designer Textile's loader, for the same reason).
+const panelsComing = new Map(); // code -> promise
+const panelListeners = new Set();
+let panelVersion = 0;
+export const subscribePanels = (fn) => { panelListeners.add(fn); return () => panelListeners.delete(fn); };
+/** Bumped as each panel lands, so a set wearing it rebuilds. */
+export const panelsVersion = () => panelVersion;
+
+export function ensurePanelSheet(sw, sheet = WOOD_SHEET) {
+  if (!sw?.code || realWoodLib.has(sw.code)) return null;
+  if (panelsComing.has(sw.code)) return panelsComing.get(sw.code);
+  // A copy on disk wins — the same panel, same origin, no round trip.
+  const url = sw.file ? assetUrl('textures/baffles/wood-classic/' + sw.file) : sw.panel;
+  if (!url || typeof createImageBitmap !== 'function') return null;
+  const promise = (async () => {
+    const res = await fetch(url, sw.file ? undefined : { mode: 'cors' });
+    if (!res.ok) throw new Error(`${res.status} fetching ${sw.code}`);
+    const bmp = await createImageBitmap(await res.blob(), { resizeWidth: 1024, resizeQuality: 'high' });
+    // the same canvas loadSheetLibrary makes: the portrait panel turned a
+    // quarter so its length runs along U, 1024 across
+    const H = 1024;
+    const W = Math.min(2048, bmp.height);
+    const c = makeCanvas(W);
+    c.height = H;
+    const ctx = c.getContext('2d');
+    ctx.translate(W, 0);
+    ctx.rotate(Math.PI / 2);
+    ctx.drawImage(bmp, 0, 0, H, W);
+    const s = makeCanvas(4);
+    const sctx = s.getContext('2d');
+    sctx.drawImage(bmp, 0, 0, 4, 4);
+    bmp.close();
+    const d = sctx.getImageData(0, 0, 4, 4).data;
+    let r = 0, g = 0, b = 0;
+    for (let i = 0; i < d.length; i += 4) { r += d[i]; g += d[i + 1]; b += d[i + 2]; }
+    const n = d.length / 4;
+    const hex = '#' + [r / n, g / n, b / n].map(v => Math.round(v).toString(16).padStart(2, '0')).join('');
+    realWoodLib.set(sw.code, { canvas: c, tex: toTexture(c), hex, file: url, sheet });
+    panelVersion += 1;
+    panelListeners.forEach((l) => l());
+  })();
+  panelsComing.set(sw.code, promise);
+  promise.catch((e) => {
+    console.warn(`[panel] ${sw.code}:`, e.message);
+    panelsComing.delete(sw.code);
+  });
+  return promise;
 }
 
 // ---------- catalog textures (product families from the spec workbook) ----------
@@ -442,13 +516,14 @@ function drawConcrete(ctx, size, hex) {
   }
 }
 
-function drawOmbre(ctx, size, from, to) {
+// Signature Ombré: the handoff's own fade (ombreStops), pale at U = 0 and the
+// full colour at U = 1 — along the fin's length, the way a fin is cut from a
+// panel along its length. No noise: the live configurator draws it clean.
+function drawOmbre(ctx, size, stops) {
   const g = ctx.createLinearGradient(0, 0, size, 0);
-  g.addColorStop(0, from);
-  g.addColorStop(1, to);
+  for (const [at, rgb] of stops) g.addColorStop(at, `rgb(${rgb})`);
   ctx.fillStyle = g;
   ctx.fillRect(0, 0, size, size);
-  baseCanvasNoise(ctx, size, 42, 7000, 0.05);
 }
 
 function drawVicStrip(ctx, size, baseHex, stripHex, variation) {
@@ -669,8 +744,18 @@ export function catalogTexture(spec) {
       }
       break;
     }
-    case 'concrete': drawConcrete(ctx, size, spec.hex); break;
-    case 'ombre': drawOmbre(ctx, size, spec.from, spec.to); break;
+    case 'concrete': {
+      // the photographed panel once it is here, cropped square like a veneer
+      const rw = spec.real && realWood(spec.code);
+      if (rw) {
+        const side = Math.min(rw.canvas.width, rw.canvas.height);
+        ctx.drawImage(rw.canvas, (rw.canvas.width - side) / 2, 0, side, side, 0, 0, size, size);
+      } else {
+        drawConcrete(ctx, size, spec.hex);
+      }
+      break;
+    }
+    case 'ombre': drawOmbre(ctx, size, spec.stops); break;
     case 'vic': drawVicStrip(ctx, size, spec.base, spec.strip, spec.variation); break;
     case 'rattan': drawRattan(ctx, size, spec.code); break;
     case 'heritage': drawHeritage(ctx, size, spec.code); break;

@@ -9,10 +9,11 @@
 
 import fs from 'node:fs'
 import path from 'node:path'
+import { ASSET_DIR } from '../../server/paths.mjs'
 import '../scripts/build-manifest.mjs'
 import * as THREE from 'three'
 
-const DIR = path.resolve('public/models/Fly')
+const DIR = path.join(ASSET_DIR, 'models', 'Fly')
 const files = fs.readdirSync(DIR).filter((f) => /\.fbx$/i.test(f)).sort()
 
 const mm = (v) => `${Math.round(v)}`

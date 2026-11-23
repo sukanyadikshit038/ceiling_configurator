@@ -18,8 +18,7 @@ import { Canvas, useThree } from '@react-three/fiber'
 import { OrbitControls, Html } from '@react-three/drei'
 import * as THREE from 'three'
 import { setMaxAnisotropy } from '../lib/gpu.js'
-import { useStore, useAccent } from '../lib/store.js'
-import { BoxOutline } from './Outline.jsx'
+import { useStore } from '../lib/store.js'
 import { useCloud, useCloudParts, useCloudFinish } from './useCloudModel.js'
 
 /**
@@ -30,7 +29,7 @@ import { useCloud, useCloudParts, useCloudFinish } from './useCloudModel.js'
  * most because a cloud is seen from below and its face would otherwise be the
  * darkest thing on screen.
  */
-function FocusLights() {
+export function FocusLights() {
   return (
     <>
       <hemisphereLight args={['#ffffff', '#cfc9bd', 0.9]} />
@@ -42,8 +41,9 @@ function FocusLights() {
   )
 }
 
-/** Frames the cloud, then leaves the camera alone until Reset view asks. */
-function FitCamera({ boxRef, resetKey }) {
+/** Frames the cloud, then leaves the camera alone. Shared
+ * with the Fly's Isolate view, which frames the same way. */
+export function FitCamera({ boxRef, resetKey }) {
   const camera = useThree((s) => s.camera)
   const controls = useThree((s) => s.controls)
 
@@ -75,8 +75,6 @@ function FitCamera({ boxRef, resetKey }) {
 }
 
 function Contents({ item, resetKey }) {
-  // The selection colour follows the theme; see lib/theme.js.
-  const accent = useAccent()
   const background = useStore((s) => s.background)
   const scene = useThree((s) => s.scene)
 
@@ -100,7 +98,7 @@ function Contents({ item, resetKey }) {
     w: extent.z,
     h: wholeH,
     // Aimed at the middle of panel-plus-wire rather than at the panel, so the
-    // slab end of the wire is in shot instead of off the top.
+    // top end of the wire is in shot instead of off the top.
     target: [0, -drop / 2, 0],
   }
 
@@ -109,13 +107,11 @@ function Contents({ item, resetKey }) {
       <FocusLights />
       <FitCamera boxRef={boxRef} resetKey={resetKey} />
 
-      {/* The slab the cloud hangs from, so the drop reads as a height rather
-          than as the object floating. A thin disc, wider than the cloud, at
-          y = 0 — which is where the loader puts the top of the panel's wire. */}
-      <mesh position={[0, 0.004, 0]} rotation={[-Math.PI / 2, 0, 0]} raycast={() => {}}>
-        <planeGeometry args={[Math.max(extent.x, extent.z) * 3, Math.max(extent.x, extent.z) * 3]} />
-        <meshStandardMaterial color="#d8d2c6" roughness={0.95} side={THREE.DoubleSide} />
-      </mesh>
+      {/* NO SLAB. There was one — a plain plane at y = 0 for the wire to hang
+          from — and it was taken out when asked "why is there a solid ceiling
+          in isolate view": seen from below it filled the shot behind the
+          cloud, and the baffle and tile views never had one ("no room, no
+          slab, no grid"). The wire still shows the drop. */}
 
       {parts ? (
         <group position={[0, -drop, 0]}>
@@ -133,12 +129,9 @@ function Contents({ item, resetKey }) {
         </Html>
       )}
 
-      {/* The cloud is the subject and there is nothing to pick out of it, so it
-          is always the thing outlined — the same green it gets on the ceiling. */}
-      <BoxOutline
-        l={extent.x} h={boxH} w={extent.z} position={[0, -drop - boxH / 2, 0]}
-        color={accent} opacity={1}
-      />
+      {/* NO FRAME ROUND IT — asked for as "remove the red border for when
+          models go in isolate". The cloud is the only thing in the view, so a
+          box round it said nothing. */}
 
       <OrbitControls makeDefault enablePan enableDamping dampingFactor={0.08} />
     </>

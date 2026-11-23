@@ -16,7 +16,7 @@
 import { useSyncExternalStore } from 'react'
 import { subscribe, getVersion } from '../lib/colourCore.js'
 import { COLOUR_CORE_OMBRE, overlaysFor } from '../lib/colourCoreOmbre.js'
-import { Field, Note } from './bits.jsx'
+import { Field, Note, SWATCHES, SWATCH, WIDE_SWATCHES, WIDE_SWATCH } from './bits.jsx'
 
 /** The swatch itself: the fade, running the way it runs on the fin. */
 const fade = (from, to) => ({ background: `linear-gradient(90deg, ${from}, ${to})` })
@@ -43,7 +43,7 @@ export default function OmbrePicker({ colour, onChange }) {
   return (
     <>
       <Field label="Base colour" hint={current?.baseColorName ?? '—'}>
-        <div className="flex flex-wrap gap-1.5">
+        <div className={SWATCHES}>
           {COLOUR_CORE_OMBRE.baseColors.map((c) => (
             <button
               key={c.id}
@@ -51,7 +51,7 @@ export default function OmbrePicker({ colour, onChange }) {
               title={`${c.name} — ${overlaysFor(c.id).length} overlays`}
               onClick={() => pickBase(c.id)}
               style={{ background: c.hex }}
-              className={`h-6 w-6 rounded-md ring-offset-2 ring-offset-surface transition ${
+              className={`${SWATCH} ${
                 c.id === baseId ? 'ring-2 ring-accent' : 'ring-1 ring-line'
               }`}
             />
@@ -64,7 +64,8 @@ export default function OmbrePicker({ colour, onChange }) {
         hint={current ? `${overlays.length} in ${current.baseColorName}` : '—'}
         help="The colour the base fades into, along the length of the baffle."
       >
-        <div className="flex flex-wrap gap-1.5">
+        {/* A fade is long, so it is a wide swatch: three to a row at 2:1. */}
+        <div className={WIDE_SWATCHES}>
           {overlays.map((t) => (
             <button
               key={t.key}
@@ -72,7 +73,7 @@ export default function OmbrePicker({ colour, onChange }) {
               title={`${t.baseColorName} → ${t.overlayHex}`}
               onClick={() => onChange({ colour: t.key })}
               style={fade(t.baseColorHex, t.overlayHex)}
-              className={`h-6 w-10 rounded-md ring-offset-2 ring-offset-surface transition ${
+              className={`${WIDE_SWATCH} ${
                 t.key === colour ? 'ring-2 ring-accent' : 'ring-1 ring-line'
               }`}
             />

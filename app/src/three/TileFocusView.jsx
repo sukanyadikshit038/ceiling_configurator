@@ -14,8 +14,10 @@ import { OrbitControls, Html } from '@react-three/drei'
 import * as THREE from 'three'
 import { setMaxAnisotropy } from '../lib/gpu.js'
 import { useStore, useAccent } from '../lib/store.js'
-import { BoxOutline } from './Outline.jsx'
 import { useTileModel, useTileBlock, useTileFinishes } from './useTileBlock.js'
+import { tileFieldSize } from '../lib/tiles.js'
+import { paintPart, paintPartCursor } from './paintPointer.js'
+import { isLeft } from './pointer.js'
 
 /**
  * Lighting for a single object rather than a room.
@@ -37,7 +39,7 @@ function FocusLights() {
   )
 }
 
-/** Frames the block, then leaves the camera alone until Reset view asks. */
+/** Frames the block, then leaves the camera alone — but for a switch to or from one tile. */
 function FitCamera({ boxRef, resetKey }) {
   const camera = useThree((s) => s.camera)
   const controls = useThree((s) => s.controls)
@@ -94,8 +96,6 @@ function TileHighlight({ block, index }) {
 }
 
 function Contents({ item, resetKey }) {
-  // The selection colour follows the theme; see lib/theme.js.
-  const accent = useAccent()
   const selectedFin = useStore((s) => s.selectedFin)
   const selectFinOf = useStore((s) => s.selectFinOf)
   const focusSolo = useStore((s) => s.focusSolo)
@@ -110,7 +110,9 @@ function Contents({ item, resetKey }) {
 
   useEffect(() => { scene.background = new THREE.Color(background) }, [scene, background])
 
-  const size = model?.size ?? { x: 5.1, y: 0.05, z: 3.9 }
+  // The whole field, as on the ceiling — framing one file's size put the
+  // camera on the middle tile of any block bigger than 1 x 1.
+  const size = tileFieldSize(model, item.params.cols, item.params.rows) ?? { x: 5.1, y: 0.05, z: 3.9 }
   const boxH = Math.max(0.02, size.y)
   // The rods are part of the product, so they are shown here too — scaled to the
   // block's own drop, exactly as the ceiling scene scales them. Hidden in solo:
@@ -164,9 +166,13 @@ function Contents({ item, resetKey }) {
   useEffect(() => () => { document.body.style.cursor = '' }, [])
 
   const pickTile = (e) => {
+    // The left button only — see pointer.js.
+    if (!isLeft(e)) return
     const index = e.object?.userData?.tileIndex
     if (index == null) return
     e.stopPropagation()
+    // With Paint on, the click paints (or picks) this one tile instead.
+    if (paintPart(item.id, index)) return
     selectFinOf(item.id, index)
   }
 
@@ -191,7 +197,7 @@ function Contents({ item, resetKey }) {
             onPointerOver={(e) => {
               if (e.object?.userData?.tileIndex == null) return
               e.stopPropagation()
-              document.body.style.cursor = 'pointer'
+              document.body.style.cursor = paintPartCursor(item.id, e.object.userData.tileIndex) ?? 'pointer'
             }}
             onPointerOut={() => { document.body.style.cursor = '' }}
           >
@@ -203,16 +209,11 @@ function Contents({ item, resetKey }) {
           </Html>
         )}
 
-        {solo ? null : picked ? (
-          <TileHighlight block={block} index={tileIndex} />
-        ) : (
-          // Nothing picked out of the block means the block is the subject, and
-          // it is outlined as one — the same green it gets on the ceiling.
-          <BoxOutline
-            l={size.x} h={boxH} w={size.z} position={[0, -boxH / 2, 0]}
-            color={accent} opacity={1}
-          />
-        )}
+        {/* A tile picked out of the block is ringed, so it is plain which one
+            the panel is editing. The whole block is NOT boxed — asked for as
+            "remove the red border for when models go in isolate": it is the
+            only thing in the view, so a frame round it said nothing. */}
+        {!solo && picked && <TileHighlight block={block} index={tileIndex} />}
       </group>
 
       <OrbitControls makeDefault enablePan enableDamping dampingFactor={0.08} />
@@ -233,7 +234,7 @@ export default function TileFocusView({ item, resetKey }) {
       /* Clicking past the block drops the tile selection — except in solo, where
          that tile IS the view: a stray click while orbiting would otherwise put
          the whole block back on screen. */
-      onPointerMissed={() => { if (!focusSolo) selectFinOf(item.id, null) }}
+      onPointerMissed={(e) => { if (isLeft(e) && !focusSolo) selectFinOf(item.id, null) }}
       onCreated={(state) => {
         state.gl.outputColorSpace = THREE.SRGBColorSpace
         state.gl.toneMapping = THREE.ACESFilmicToneMapping

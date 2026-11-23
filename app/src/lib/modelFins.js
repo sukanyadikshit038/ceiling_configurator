@@ -31,6 +31,16 @@ export const FIN_ASPECT = 10
 // cylinder stretched per instance, so every rod shares one geometry.
 const ROD_GEO = new THREE.CylinderGeometry(1, 1, 1, 8)
 const ROD_RADIUS = 0.006
+
+/**
+ * How far apart the rods that hang a cross rail are. The Box installation
+ * hangs each 1.8 m rail from three rods 589 and 609 mm apart, so a rail of any
+ * length gets one about every 600 mm — never fewer than two.
+ */
+export const RAIL_ROD_SPACING_M = 0.6
+
+/** A part counts as spanning the run once it reaches this many fin pitches across. */
+export const SPAN_PITCHES = 1.5
 const ROD_MAT = new THREE.MeshStandardMaterial({ color: 0x2b2e31, roughness: 0.5, metalness: 0.6 })
 ROD_MAT.userData.shared = true
 
@@ -301,6 +311,45 @@ export function shaftSection(geometry) {
 }
 
 /**
+ * The part of the texture a fin's two BIG faces actually use: { u: [lo, hi],
+ * v: [lo, hi] }, over the triangles that face along z. Null without UVs.
+ *
+ * Measured because "the UVs run 0..1" is true of the fin and not of its faces.
+ * Blade Standard was laid out for tiling, and normaliseFinUV rescales over the
+ * WHOLE fin, edges included — which leaves the faces anyone looks at in
+ * v 0.933..1, seven per cent of the map. Flow's own layout puts them in
+ * 0.279..0.721. A finish that is merely tinted or speckled cannot tell; one
+ * cut from a photographed panel to scale shows a sliver of it, and Univic
+ * Strip's grooves — 13 mm apart — never crossed a face at all. Knowing the band,
+ * the cut can be stretched to fill it.
+ *
+ * Read-only: it measures the geometry, it does not change it.
+ */
+export function faceUVBand(geometry) {
+  const pos = geometry?.attributes?.position
+  const uv = geometry?.attributes?.uv
+  if (!pos || !uv) return null
+  const idx = geometry.index
+  const n = idx ? idx.count : pos.count
+  const at = (k) => (idx ? idx.getX(k) : k)
+  let u0 = Infinity; let u1 = -Infinity; let v0 = Infinity; let v1 = -Infinity
+  const a = new THREE.Vector3(); const b = new THREE.Vector3(); const c = new THREE.Vector3()
+  for (let t = 0; t + 2 < n; t += 3) {
+    const i = at(t); const j = at(t + 1); const k = at(t + 2)
+    a.fromBufferAttribute(pos, i); b.fromBufferAttribute(pos, j); c.fromBufferAttribute(pos, k)
+    const nrm = b.clone().sub(a).cross(c.clone().sub(a))
+    const len = nrm.length()
+    if (!(len > 0) || Math.abs(nrm.z / len) < 0.9) continue   // not a big face
+    for (const q of [i, j, k]) {
+      const u = uv.getX(q); const v = uv.getY(q)
+      u0 = Math.min(u0, u); u1 = Math.max(u1, u); v0 = Math.min(v0, v); v1 = Math.max(v1, v)
+    }
+  }
+  if (!(u1 > u0) || !(v1 > v0)) return null
+  return { u: [u0, u1], v: [v0, v1] }
+}
+
+/**
  * Give a fin texture coordinates when its file ships none.
  *
  * Blade Tapered arrived with no UV attribute at all. A material with a map but
@@ -418,6 +467,15 @@ export function normaliseFinUV(geometry) {
  * moving it would drag the front along with the back. On a slab the faces have
  * opposite normals and so do not share vertices, but a smooth-shaded or welded
  * export could, and a corrupted front face is worse than a mismatched one.
+ *
+ * AND OVER THE SAME SPAN. Agreeing on direction was not enough. Blade
+ * Standard lays its two faces side by side in one strip of the map — the front
+ * on u 0..0.5, the back on 0.5..1 — so each side wears a different half of
+ * whatever it is given. Reported on a Signature Ombré VMT: "the color on one
+ * side of the fin is lighter from the other side" — one face had the pale half
+ * of the fade and the other the dark half. So the back is also stretched onto
+ * the front's span, and every point along the fin then reads the same place in
+ * the map on both sides. faceUVBand, run after this, measures that span.
  */
 export function matchFaceUVs(geometry) {
   if ('uvFacesMatched' in geometry.userData) return geometry.userData.uvFacesMatched
@@ -454,20 +512,31 @@ export function matchFaceUVs(geometry) {
   const fs2 = Math.sign(side.front.sense)
   const bs = Math.sign(side.back.sense)
   if (!fs2 || !bs) return done(null)          // only one face, or no lengthwise run
-  if (fs2 === bs) return done({ moved: 0 })   // already agree; nothing to do
+
+  const span = (verts) => {
+    let lo = Infinity; let hi = -Infinity
+    for (const i of verts) { const u = uv.getX(i); lo = Math.min(lo, u); hi = Math.max(hi, u) }
+    return [lo, hi]
+  }
+  const [flo, fhi] = span(side.front.verts)
+  const [blo, bhi] = span(side.back.verts)
+  const turned = fs2 !== bs
+  const respanned = Math.abs(flo - blo) > 1e-6 || Math.abs(fhi - bhi) > 1e-6
+  if (!turned && !respanned) return done({ moved: 0 })   // already agree; nothing to do
+  if (!(bhi > blo)) return done(null)
 
   for (const i of side.back.verts) {
     if (side.front.verts.has(i)) return done(null) // welded; leave well alone
   }
 
-  let lo = Infinity; let hi = -Infinity
+  // Turned round where it ran the other way, and laid over the front's span.
+  const k = (fhi - flo) / (bhi - blo)
   for (const i of side.back.verts) {
     const u = uv.getX(i)
-    lo = Math.min(lo, u); hi = Math.max(hi, u)
+    uv.setX(i, flo + (turned ? bhi - u : u - blo) * k)
   }
-  for (const i of side.back.verts) uv.setX(i, lo + hi - uv.getX(i))
   uv.needsUpdate = true
-  return done({ moved: side.back.verts.size })
+  return done({ moved: side.back.verts.size, turned, respanned })
 }
 
 /**
@@ -480,7 +549,11 @@ export function matchFaceUVs(geometry) {
 export function analyseFins(object) {
   if (!object?.children?.length) return null
 
-  const meshes = object.children.filter((o) => o.isMesh && o.geometry?.attributes?.position)
+  // A RAIL HANGER (build-box: one supplied rod, as its fittings) is no fin and
+  // no fin's hardware: it hangs the rails, at positions the run decides.
+  const isRailHanger = (m) => /^RailHanger(Foot|Head|Shaft)/.test(m.name)
+  const railHangerParts = object.children.filter((o) => o.isMesh && isRailHanger(o))
+  const meshes = object.children.filter((o) => o.isMesh && o.geometry?.attributes?.position && !isRailHanger(o))
   if (!meshes.length) return null
 
   const described = meshes.map((mesh) => {
@@ -507,7 +580,11 @@ export function analyseFins(object) {
   }
   if (!groups.size) return null
 
-  const finGroup = [...groups.values()].sort((a, b) => b.length - a.length)[0]
+  // The most numerous group is the run. On a TIE the deepest wins: Box ships a
+  // black channel along the top of each of its eight felt panels, so panels and
+  // channels are two groups of eight, and which came first in the file decided
+  // it — the channel, 23 mm deep, then sized every fin. A fin is the deep part.
+  const finGroup = [...groups.values()].sort((a, b) => b.length - a.length || b[0].size.y - a[0].size.y)[0]
   if (finGroup.length < 2) return null // one fin is not a run
 
   // Which way the fins run is a property of the FINS, not of the file's overall
@@ -543,6 +620,56 @@ export function analyseFins(object) {
     ? (spread[spread.length - 1] - spread[0]) / (fins.length - 1)
     : 0
   const thickness = fins[0].size[spreadAxis]
+
+  // PARTS THAT SPAN THE RUN — Box's cross rails, 1.8 m across all eight fins.
+  // Tied to its nearest fin, a rail would be repeated on every fin, 1.8 m wide
+  // each time. It belongs to the run: taken out of the per-fin hardware here,
+  // and stretched across however many fins a run has by buildModelRun.
+  const spanning = new Set(authoredPitch > 0
+    ? described.filter((d) => !finSet.has(d.mesh) && d.size[spreadAxis] >= SPAN_PITCHES * authoredPitch).map((d) => d.mesh)
+    : [])
+  for (let i = hardware.length - 1; i >= 0; i--) if (spanning.has(hardware[i].mesh)) hardware.splice(i, 1)
+  const spans = described.filter((d) => spanning.has(d.mesh)).map((d) => {
+    d.mesh.geometry.computeBoundingBox()
+    const bb = d.mesh.geometry.boundingBox
+    return {
+      mesh: d.mesh,
+      // where along the fins it crosses them
+      along: d.centre[longAxis],
+      // its ends, across the run
+      lo: bb.min[spreadAxis], hi: bb.max[spreadAxis],
+      topY: bb.max.y,
+    }
+  })
+  // How far a span reaches past the outer fins, in pitches — Box's rails, half
+  // a pitch each side — so a run of any spacing overhangs by the same share.
+  const spanOverhang = spans.length && authoredPitch > 0
+    ? spans.reduce((t, sp) => t + ((spread[0] - sp.lo) + (sp.hi - spread[spread.length - 1])) / 2, 0) / spans.length / authoredPitch
+    : 0
+
+  // The rails' hanger, measured against the rail it stood on: how far the
+  // gripper reaches below and above the rail's top, how tall the ceiling fixing
+  // is, how thick the rod between them, and where each fitting's axis is.
+  let railHanger = null
+  const partOf = (n) => railHangerParts.find((m) => m.name.startsWith(n))
+  const foot = partOf('RailHangerFoot'); const head = partOf('RailHangerHead'); const shaft = partOf('RailHangerShaft')
+  if (spans.length && foot && head && shaft) {
+    const boxOf = (m) => { m.geometry.computeBoundingBox(); return m.geometry.boundingBox }
+    const fb = boxOf(foot); const hb = boxOf(head); const sb = boxOf(shaft)
+    const axis = sb.getCenter(new THREE.Vector3())
+    const railTop = Math.max(...spans.map((sp) => sp.topY))
+    railHanger = {
+      foot: foot, head: head,
+      // the rod's own axis, which both fittings are placed on
+      axis: { x: axis.x, z: axis.z },
+      footBelow: railTop - fb.min.y,
+      footAbove: fb.max.y - railTop,
+      footTop: fb.max.y,
+      headHeight: hb.max.y - hb.min.y,
+      headTop: hb.max.y,
+      radius: (sb.max.x - sb.min.x) / 2,
+    }
+  }
 
   // Vertical landmarks of the repeating unit, measured about the FIN's top.
   //
@@ -658,6 +785,14 @@ export function analyseFins(object) {
       // where along the fin the hardware sits, so suspension rods line up with
       // it — derived from the same list, so the two cannot drift apart
       hardwareX: suspensions.map((s) => s.x),
+      // parts that span the whole run (Box's cross rails), and how far past
+      // the outer fins they reach, in pitches. With any, the run hangs from
+      // them rather than fin by fin.
+      spans,
+      spanOverhang: +spanOverhang.toFixed(4),
+      // the supplied rod that hangs them, as its two fittings; null to draw
+      // plain rods instead
+      railHanger,
     },
     fins,
     hardware,
@@ -698,7 +833,22 @@ export function modelMinDrop(finset, sizeMm) {
   // hardware rides the fin's own fit, so the height it reaches above the fin is
   // its authored height through the fin's vertical scale
   const sy = sizeMm ? (sizeMm.h / 1000) / depth : 1
-  return +(above * sy).toFixed(4)
+  return +Math.max(above * sy, railHangerMinDrop(finset, sy)).toFixed(4)
+}
+
+/**
+ * The least drop a railed run can hang at with the supplied rod's fittings:
+ * the rail above the fin, the gripper above the rail, the ceiling fixing, and
+ * RAIL_HANGER_MIN_ROD of rod between them. The fittings are real hardware and
+ * keep their size; only the rail rides the fin's scale.
+ */
+export const RAIL_HANGER_MIN_ROD = 0.01
+export function railHangerMinDrop(finset, sy = 1) {
+  const h = finset?.unit?.railHanger
+  const spans = finset?.unit?.spans ?? []
+  if (!h || !spans.length) return 0
+  const railTop = (Math.max(...spans.map((sp) => sp.topY)) - finset.unit.finTopY) * sy
+  return railTop + h.footAbove + RAIL_HANGER_MIN_ROD + h.headHeight
 }
 
 const NO_RAYCAST = () => {}
@@ -732,7 +882,8 @@ export function showOnlyFin(group, index) {
   group.traverse((o) => {
     if (!o.isMesh) return
     const owner = ownerFin(o, group)
-    const shown = index == null || owner == null || owner === index
+    // a part of the whole RUN — a cross rail and its rods — is no part of one fin
+    const shown = index == null || (owner == null ? !o.userData.runPart : owner === index)
     o.visible = shown
     // remember whatever the part had — some are no-ops already (hardware is
     // never a pick target), and restoring the wrong thing would make them one
@@ -767,7 +918,120 @@ export function runDropOffset(params, finset) {
  * rotDeg }. `materialFor(family, colour, fin)` supplies a finish when one is
  * asked for; anything not overridden keeps the material the file shipped with.
  */
-export function buildModelRun(finset, params, materialFor) {
+/**
+ * A fin's geometry with its TOP EDGE as a second material group, for Blade's
+ * white top — see BAFFLE_TYPES.blade.topEdge.
+ *
+ * The top edge is the narrow face along the length that meets the clamps.
+ * Measured on all three Blade files (scripts/probe-blade-top.mjs): two
+ * triangles facing straight up, exactly length x thickness in area, and
+ * nothing else faces up — Flow undulates along its BOTTOM only. So a triangle
+ * is the top edge when it faces up or down (either winding) and all three of
+ * its corners sit at the fin's top.
+ *
+ * The attributes are the fin's own, shared; only the index is new, with the
+ * rest first (group 0) and the top edge after it (group 1). Built once per
+ * file and kept on the unit, like the fin's geometry it is cut from.
+ */
+const TOP_FACING = 0.9
+const TOP_BAND = 0.02 // of the fin's depth
+
+export function splitTopEdge(src) {
+  const pos = src.attributes.position
+  const at = (k) => (src.index ? src.index.getX(k) : k)
+  const n = (src.index ? src.index.count : pos.count) / 3
+  src.computeBoundingBox()
+  const { min, max } = src.boundingBox
+  const floor = max.y - Math.max(1e-6, (max.y - min.y) * TOP_BAND)
+  const a = new THREE.Vector3(), b = new THREE.Vector3(), c = new THREE.Vector3()
+  const e1 = new THREE.Vector3(), e2 = new THREE.Vector3()
+  const rest = [], top = []
+  for (let t = 0; t < n; t++) {
+    const tri = [at(3 * t), at(3 * t + 1), at(3 * t + 2)]
+    a.fromBufferAttribute(pos, tri[0]); b.fromBufferAttribute(pos, tri[1]); c.fromBufferAttribute(pos, tri[2])
+    e1.subVectors(b, a); e2.subVectors(c, a); e1.cross(e2)
+    const len = e1.length()
+    const isTop = len > 0 && Math.abs(e1.y) / len > TOP_FACING && Math.min(a.y, b.y, c.y) >= floor
+    ;(isTop ? top : rest).push(...tri)
+  }
+  const g = new THREE.BufferGeometry()
+  for (const [name, attr] of Object.entries(src.attributes)) g.setAttribute(name, attr)
+  g.setIndex([...rest, ...top])
+  g.addGroup(0, rest.length, 0)
+  g.addGroup(rest.length, top.length, 1)
+  g.boundingBox = src.boundingBox.clone()
+  g.computeBoundingSphere()
+  return g
+}
+
+/** A model file's fin, split once and kept with it — see splitTopEdge. */
+export function topEdgeGeometry(unit) {
+  if (!unit.finTopSplit) unit.finTopSplit = splitTopEdge(unit.fin.geometry)
+  return unit.finTopSplit
+}
+
+/**
+ * A box-mapped panel (build-box.mjs names them BoxPanel…, boxUV maps them):
+ * faces 0..1 along and down, ends and top and bottom a true-scale slice.
+ */
+export const BOX_MAPPED = /^BoxPanel/
+
+/**
+ * The fin's geometry with its ENDS and its TOP AND BOTTOM mapped at the size
+ * the fin is DRAWN, not the size it was modelled.
+ *
+ * Reported: "its better from the below edge but still not fixed for front and
+ * back edges". boxUV gives an end a slice of the map as wide as the MODEL's
+ * thickness over its length — 25 / 2780 — but a Box is drawn 50 thick and 2400
+ * long, so the run's own scale stretched that slice 2.3 times across 50 mm:
+ * the weave magnified into streaks. The bottom, likewise, 2.7 times. The faces
+ * stretch with the map, so only these slices are put right: an end's u by the
+ * drawn w / l over the model's, a top's or bottom's v by the drawn w / h over
+ * the model's. Each axis is classed by the vertex's own normal (fins along x,
+ * spread along z, as loadWhole leaves them).
+ *
+ * Only for a box-mapped panel — anything else is returned as it is — and kept
+ * per size on the unit, so every set the same size shares one. Twelve
+ * triangles.
+ */
+export function trueScaleEdges(unit, finSize, sizeMm) {
+  if (!BOX_MAPPED.test(unit?.fin?.name ?? '') || !sizeMm || !finSize) return unit.fin.geometry
+  const key = `${sizeMm.l}|${sizeMm.w}|${sizeMm.h}`
+  unit.edgeScaled ??= new Map()
+  if (unit.edgeScaled.has(key)) return unit.edgeScaled.get(key)
+  const src = unit.fin.geometry
+  const g = src.clone()
+  const uv = g.attributes.uv
+  const nrm = g.attributes.normal
+  if (!uv || !nrm) return src
+  const kEnd = (sizeMm.w / sizeMm.l) / (finSize.thickness / finSize.length)
+  const kFlat = (sizeMm.w / sizeMm.h) / (finSize.thickness / finSize.depth)
+  for (let i = 0; i < uv.count; i++) {
+    const nx = Math.abs(nrm.getX(i)), ny = Math.abs(nrm.getY(i)), nz = Math.abs(nrm.getZ(i))
+    if (nx >= ny && nx >= nz) uv.setX(i, uv.getX(i) * kEnd)        // an end
+    else if (ny >= nz) uv.setY(i, uv.getY(i) * kFlat)             // the top or bottom
+  }
+  uv.needsUpdate = true
+  unit.edgeScaled.set(key, g)
+  return g
+}
+
+/**
+ * One shared material per top-edge colour. Flagged `shared`, the flag
+ * disposeGroup in lib/baffle.js already skips, because a fin built from the
+ * catalogue is disposed with its set and this is not its to free.
+ */
+const TOP_EDGE_MATS = new Map()
+export function topEdgeMaterial(hex) {
+  if (!TOP_EDGE_MATS.has(hex)) {
+    const m = new THREE.MeshStandardMaterial({ color: hex, roughness: 0.85, metalness: 0 })
+    m.userData.shared = true
+    TOP_EDGE_MATS.set(hex, m)
+  }
+  return TOP_EDGE_MATS.get(hex)
+}
+
+export function buildModelRun(finset, params, materialFor, { topEdge = null } = {}) {
   const g = new THREE.Group()
   if (!finset) return g
 
@@ -790,6 +1054,10 @@ export function buildModelRun(finset, params, materialFor) {
   // own does not move every other fin — which is the point of editing one fin.
   const pitch = (params.spacing + size.w) / 1000
   const overrides = params.finOverrides ?? {}
+  // A run with cross rails hangs from THEM — "rods on the rails", decided with
+  // the user — so its fins get no rods of their own.
+  const spans = finset.unit.spans ?? []
+  const railed = spans.length > 0
 
   // The unit is recentred on its own fin — in Y as well as X and Z — so
   // scaling and placement act about the fin's TOP, not about wherever the file
@@ -843,7 +1111,7 @@ export function buildModelRun(finset, params, materialFor) {
     // short rod; the plain span from there to the ceiling is drawn here so
     // there is never a gap between the ceiling and what hangs from it.
     const rise = drop - hardwareTop
-    if (rise > 0.001) {
+    if (rise > 0.001 && !railed) {
       // The extension has to live OUTSIDE the scaled group — its length is the
       // gap up to the slab, which is nothing the model knows — so the fin's own
       // scale is applied to it by hand. Applying exactly that scale, to its
@@ -878,8 +1146,17 @@ export function buildModelRun(finset, params, materialFor) {
     // A finish that is not ready yet returns nothing, and the fin keeps the
     // material the FILE gives it rather than being painted with a guess.
     const chosen = finish && materialFor ? materialFor(finish.family, finish.colour, i) : null
-    const blade = new THREE.Mesh(finset.unit.fin.geometry, chosen ?? finset.unit.fin.material)
+    const own = chosen ?? finset.unit.fin.material
+    // A Blade's fin: the same geometry with its top edge as a second group,
+    // and that group in white.
+    const blade = topEdge
+      ? new THREE.Mesh(topEdgeGeometry(finset.unit), [Array.isArray(own) ? own[0] : own, topEdge])
+      // a Box panel's ends and edges at the size this fin is drawn
+      : new THREE.Mesh(trueScaleEdges(finset.unit, finset.size, fsize), own)
     blade.userData.finIndex = i
+    // The blade, not the clamps and rods round it: what the DXF export
+    // outlines. See lib/dxf.js.
+    blade.userData.finBlade = true
     unit.add(blade)
 
     // The clamps and rods that belong to this fin travel with it, drawn exactly
@@ -897,6 +1174,70 @@ export function buildModelRun(finset, params, materialFor) {
     }
 
     g.add(fin)
+  }
+
+  // THE CROSS RAILS, across the whole run: each stretched from half a pitch
+  // (spanOverhang) past the first fin to as far past the last, at the place
+  // along the fins and the height above them the file gives it, at the set's
+  // drop. Then hung: a rod about every RAIL_ROD_SPACING_M, at least two, from
+  // the rail's top up to the slab.
+  if (railed) {
+    const zs = finPositions(count, pitch)
+    const z0 = zs[0]; const z1 = zs[zs.length - 1]
+    const over = (finset.unit.spanOverhang ?? 0) * pitch
+    const runLen = Math.max(z1 - z0 + 2 * over, size.w / 1000)
+    const sy = scale[1]
+    const drop = Math.max(params.drop, hardwareTopOf(size), railHangerMinDrop(finset, sy))
+    const hanger = finset.unit.railHanger
+    for (const sp of spans) {
+      const holder = new THREE.Group()
+      holder.position.set(0, -drop, (z0 + z1) / 2)
+      holder.scale.set(scale[0], scale[1], runLen / Math.max(1e-6, sp.hi - sp.lo))
+      const rail = new THREE.Mesh(sp.mesh.geometry, CLAMP_MAT)
+      rail.position.set(-ref.x, -finTopY, -(sp.lo + sp.hi) / 2)
+      rail.raycast = () => {} // hardware is never a pick target
+      rail.userData.runPart = true
+      holder.add(rail)
+      g.add(holder)
+
+      const railTop = (sp.topY - finTopY) * scale[1]
+      const rise = drop - railTop
+      if (rise <= 0.001) continue
+      const n = Math.max(2, Math.ceil(runLen / RAIL_ROD_SPACING_M - 1e-9))
+      const x = (sp.along - ref.x) * scale[0]
+      const tag = (m) => { m.raycast = () => {}; m.userData.runPart = true; g.add(m); return m }
+      for (let k = 0; k < n; k++) {
+        const z = (z0 + z1) / 2 - runLen / 2 + ((k + 0.5) * runLen) / n
+        if (!hanger) {
+          const rod = new THREE.Mesh(ROD_GEO, ROD_MAT)
+          rod.position.set(x, -drop + railTop + rise / 2, z)
+          rod.scale.set(ROD_RADIUS, rise, ROD_RADIUS)
+          tag(rod)
+          continue
+        }
+        // THE SUPPLIED ROD: its gripper round the rail where the file had it,
+        // its ceiling fixing up against the slab, and the rod drawn between —
+        // as thick as the supplied one — at whatever length this drop needs.
+        // The fittings keep their own size: real hardware does not scale with
+        // a fin's depth.
+        const atRailTop = -drop + railTop
+        const footMesh = new THREE.Mesh(hanger.foot.geometry, CLAMP_MAT)
+        // its top where the file had it: footAbove over the rail's top
+        footMesh.position.set(x - hanger.axis.x, atRailTop + hanger.footAbove - hanger.footTop, z - hanger.axis.z)
+        tag(footMesh)
+        const headMesh = new THREE.Mesh(hanger.head.geometry, CLAMP_MAT)
+        headMesh.position.set(x - hanger.axis.x, -hanger.headTop, z - hanger.axis.z)
+        tag(headMesh)
+        const bottom = atRailTop + hanger.footAbove
+        const top = -hanger.headHeight
+        if (top - bottom > 1e-4) {
+          const rod = new THREE.Mesh(ROD_GEO, CLAMP_MAT)
+          rod.position.set(x, (bottom + top) / 2, z)
+          rod.scale.set(hanger.radius, top - bottom, hanger.radius)
+          tag(rod)
+        }
+      }
+    }
   }
 
   g.userData.isModelRun = true

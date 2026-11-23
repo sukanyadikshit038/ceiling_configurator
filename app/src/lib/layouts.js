@@ -216,6 +216,20 @@ export function importLayouts(text) {
   return { added, skipped }
 }
 
+/**
+ * The products a saved layout actually holds.
+ *
+ * DERIVED, not stored: a layout saved before this existed still answers, and a
+ * document edited by hand cannot disagree with a label written beside it.
+ *
+ * A ceiling of baffles and clouds returns both, and the panel shows it under
+ * each — it IS a layout for both, and filing it under one would make it
+ * unreachable from the other. `?? 'baffles'` is the same default fromJSON
+ * uses for an item written before types were recorded.
+ */
+export const layoutProducts = (layout) =>
+  [...new Set((layout?.doc?.items ?? []).map((i) => i?.type ?? 'baffles'))]
+
 /** The zone a layout was laid out in, for the panel to compare against. */
 export function zoneOf(layout) {
   const c = layout?.doc?.ceiling

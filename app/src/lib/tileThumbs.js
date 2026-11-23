@@ -15,10 +15,24 @@
 // finishes sooner.
 
 import { TILE_TEX } from './tiles.js'
+import { assetUrl } from './assets.js'
+
+/**
+ * A thumb is keyed by its path under the TILES ROOT, not under one range.
+ *
+ * This module used to prefix every file with Wood Classic's folder, which is
+ * fine while that is the only range with pictures. The printed families live a
+ * level up — textures/ceiling-tiles/CT2/… against
+ * textures/ceiling-tiles/wood-classic/WoodClassic/… — so the caller now says
+ * which folder its files are in and the key is the two joined. Two ranges, one
+ * cache, no collisions.
+ */
+const joined = (dir, file) => `${dir}${file}`
 
 const THUMB_PX = 96
-const STORE_KEY = 'univ.tileThumbs.v1'
-const BASE = import.meta.env?.BASE_URL ?? '/'
+// v2: the keys changed shape when the printed families arrived, so the v1
+// entries would never be hit again and would sit in the quota forever.
+const STORE_KEY = 'univ.tileThumbs.v2'
 
 const thumbs = new Map() // file -> dataURL
 const failed = new Set()
@@ -61,8 +75,10 @@ readStore()
 // making one
 // ---------------------------------------------------------------------------
 
-async function makeThumb(file) {
-  const url = `${BASE}${TILE_TEX}${file.split('/').map(encodeURIComponent).join('/')}`
+async function makeThumb(key) {
+  // The key is the path INSIDE the asset folder, never a URL — which is why
+  // every thumbnail already stored survived the assets moving out of the app.
+  const url = assetUrl(key)
   const res = await fetch(url, { cache: 'force-cache' })
   if (!res.ok) throw new Error(String(res.status))
   // WIDTH only, so the height follows the panel. Asking for both made every
@@ -112,18 +128,38 @@ async function drain() {
 }
 
 /** Ask for pictures of these panels. Returns at once; they arrive as they land. */
-export function warmThumbs(files) {
+export function warmThumbs(files, dir = TILE_TEX) {
   let added = 0
   for (const f of files) {
-    if (!f || thumbs.has(f) || failed.has(f) || queue.includes(f)) continue
-    queue.push(f)
+    if (!f) continue
+    const k = joined(dir, f)
+    if (thumbs.has(k) || failed.has(k) || queue.includes(k)) continue
+    queue.push(k)
     added++
   }
   if (added) drain()
   return added
 }
 
-export const thumbFor = (file) => thumbs.get(file) ?? null
+export const thumbFor = (file, dir = TILE_TEX) =>
+  (file ? thumbs.get(joined(dir, file)) ?? null : null)
+
+/**
+ * A LARGER picture of a face, for the range viewer — written ahead of time by
+ * scripts/build-tile-previews.py at 320 px on its shorter side, at the face's
+ * own path under previews/ceiling-tiles. A file, not a thumbnail made here:
+ * the viewer shows every face of every range, and making those here would be
+ * downloading close to 400 MB of originals to draw them.
+ *
+ * Null for a file outside the tiles root. A face whose copy has not been built
+ * 404s, and the viewer falls back to thumbFor — slower, never blank.
+ */
+const TILES_ROOT = 'textures/ceiling-tiles/'
+export function previewUrl(file, dir = TILE_TEX) {
+  const key = file ? joined(dir, file) : null
+  if (!key?.startsWith(TILES_ROOT)) return null
+  return assetUrl(`previews/ceiling-tiles/${key.slice(TILES_ROOT.length).replace(/\.[^./]+$/, '')}.webp`)
+}
 
 export function subscribeThumbs(fn) {
   listeners.add(fn)

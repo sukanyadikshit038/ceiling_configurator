@@ -8,9 +8,10 @@ import { loadFabrics } from './lib/fabrics.js'
 import { initWoodLibrary, initFabricTextures } from './lib/textures.js'
 import { loadColourCore } from './lib/colourCore.js'
 import { loadColourCoreOmbre } from './lib/colourCoreOmbre.js'
-import { loadTileFinishes, loadTileManifest } from './lib/tiles.js'
+import { loadTileFinishes, loadTileManifest, loadPatterns } from './lib/tiles.js'
 import { loadCloudManifest } from './lib/clouds.js'
 import { loadFlyManifest, FLY_FABRICS, flyFabricUrl } from './lib/fly.js'
+import { loadPebbleManifest } from './lib/pebble.js'
 import {
   loadTextileManifest, textileSwatches, retainTextiles, registerLocalPanels,
 } from './lib/textiles.js'
@@ -19,12 +20,16 @@ import {
   retainCloudSeries,
 } from './lib/cloudSeries.js'
 import {
-  applyTextileSwatches, applyCloudSeriesSwatches, COLOUR_FAMILIES,
+  loadStatementManifest, statementSwatches, retainStatement,
+} from './lib/pebbleStatement.js'
+import {
+  applyTextileSwatches, applyCloudSeriesSwatches, applyStatementSwatches, COLOUR_FAMILIES,
 } from './lib/catalog.js'
 import { useStore } from './lib/store.js'
 import { readLink, decodeConfig } from './lib/share.js'
 import { readSession, clearSession, keepSession } from './lib/session.js'
 import { loadLayouts } from './lib/layouts.js'
+import { loadSession } from './lib/auth.js'
 
 // Everything the first render depends on is read before mounting:
 //   rooms     — the store needs one to have a grid at all
@@ -41,10 +46,10 @@ function fail(message) {
       <p style={{ fontSize: 13, opacity: 0.7, lineHeight: 1.6, maxWidth: 560 }}>
         {message}
         <br /><br />
-        Rooms come from the built-in furnished sets plus{' '}
-        <code>public/models/manifest.json</code>, which is generated from{' '}
-        <code>public/models/rooms</code>. Run <code>npm run manifest</code>, or restart the
-        dev server.
+        Rooms come from the built-in furnished sets plus the API's model catalogue,{' '}
+        <code>/api/catalog/models</code>, which it builds from{' '}
+        <code>assets/models</code>. Check that the API is running — <code>npm run dev</code>{' '}
+        starts it — and that the asset folder is there.
       </p>
     </div>
   )
@@ -59,6 +64,12 @@ async function boot() {
   // Saved layouts: localStorage, so a read rather than a fetch.
   loadLayouts()
 
+  // WHO IS SIGNED IN, asked before the first paint. Not awaited with the
+  // assets below: App renders a spacer while the answer is 'unknown', and
+  // blocking the whole boot on the API would mean a blank page whenever it
+  // is slow rather than a login form a moment later.
+  loadSession()
+
   await Promise.all([
     loadModelManifest(),
     loadFabrics().then(initFabricTextures),
@@ -69,17 +80,23 @@ async function boot() {
     loadColourCoreOmbre(),
     loadTileFinishes(),
     loadTileManifest(),
+    // the printed tile families — CT1, CT2, ... — read off their folders
+    loadPatterns(),
     loadCloudManifest(),
     loadFlyManifest(),
+    loadPebbleManifest(),
     // 275 fabric panels on a CDN. Only the MAP is fetched here; a sheet is
     // pulled the first time something wears it, because the set is 1 GB.
     loadTextileManifest().then(() => applyTextileSwatches(textileSwatches())),
-    // 64 printed cloud faces in public/textures. Only the MANIFEST is read
+    // 64 printed cloud faces in assets/textures. Only the MANIFEST is read
     // here — 20 MB of artwork is not fetched until a cloud wears some.
     loadCloudSeriesManifest().then(() => applyCloudSeriesSwatches(cloudSeriesSwatches())),
+    // The Pebble's Statement Solution: 63 textures, 41 MB. The manifest only;
+    // a texture is fetched when a Pebble wears it.
+    loadStatementManifest().then(() => applyStatementSwatches(statementSwatches())),
   ])
 
-  // Fly ships ten FB3 shades in public/textures. They are ten of the same 275
+  // Fly ships ten FB3 shades in assets/textures. They are ten of the same 275
   // panels, so registering them here means anything wearing one of those ten —
   // a Fly, a baffle, a cloud — reads it off disk instead of the CDN.
   registerLocalPanels(FLY_FABRICS.map((k) => [k, flyFabricUrl(k)]))
@@ -97,6 +114,14 @@ async function boot() {
       for (const ov of Object.values(p.finOverrides ?? {})) {
         const fam = ov?.family ?? p.family
         if (COLOUR_FAMILIES[fam]?.sheet && ov?.colour) keys.add(ov.colour)
+      }
+      // A Pebble's pebbles wear their own shades of its series — a sheet worn
+      // by one pebble only is worn all the same. A Fly's wings likewise.
+      for (const ov of Object.values(p.pebbleOverrides ?? {})) {
+        if (COLOUR_FAMILIES[p.family]?.sheet && ov?.colour) keys.add(ov.colour)
+      }
+      for (const ov of Object.values(p.wingOverrides ?? {})) {
+        if (COLOUR_FAMILIES[p.family]?.sheet && ov?.colour) keys.add(ov.colour)
       }
       // Ceiling tiles wear the SAME sheets — a Designer Textile tile is a crop
       // of the panel a fin is a strip of. Missing them here would not look like
@@ -125,8 +150,24 @@ async function boot() {
     return keys
   }
 
+  // And for Statement Solution: a Pebble's or a Fly's texture and its pebbles'
+  // or wings' own, on the ceiling and on the brush (the Product view wears the
+  // brush's).
+  const statementInUse = (s) => {
+    const keys = new Set()
+    for (const it of [...(s.items ?? []), s.brush]) {
+      const p = it?.params
+      if ((it?.type !== 'pebble' && it?.type !== 'fly') || p?.family !== 'statement-solution') continue
+      if (p.colour) keys.add(p.colour)
+      const own = it.type === 'fly' ? p.wingOverrides : p.pebbleOverrides
+      for (const ov of Object.values(own ?? {})) if (ov?.colour) keys.add(ov.colour)
+    }
+    return keys
+  }
+
   let lastKeys = ''
   let lastPrints = ''
+  let lastStatement = ''
   useStore.subscribe((s) => {
     const keys = [...textilesInUse(s.items)].sort()
     const sig = keys.join('|')
@@ -139,6 +180,12 @@ async function boot() {
     if (psig !== lastPrints) {
       lastPrints = psig
       retainCloudSeries(prints)
+    }
+    const worn = [...statementInUse(s)].sort()
+    const ssig = worn.join('|')
+    if (ssig !== lastStatement) {
+      lastStatement = ssig
+      retainStatement(worn)
     }
   })
 

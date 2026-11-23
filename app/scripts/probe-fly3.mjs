@@ -10,10 +10,11 @@
 
 import fs from 'node:fs'
 import path from 'node:path'
+import { ASSET_DIR } from '../../server/paths.mjs'
 import '../scripts/build-manifest.mjs'
 import * as THREE from 'three'
 
-const DIR = path.resolve('public/models/Fly/corrected')
+const DIR = path.join(ASSET_DIR, 'models', 'Fly', 'corrected')
 const pad = (s, n) => String(s).padEnd(n)
 const mm = (v) => (v * 1000).toFixed(0)
 

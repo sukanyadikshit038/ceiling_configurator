@@ -11,7 +11,9 @@
 // y = 0 so it hangs from the ceiling, and metres.
 
 import * as THREE from 'three'
-import { analyseFins, matchFaceUVs, planarFinUV, normaliseFinUV } from './modelFins.js'
+import { analyseFins, matchFaceUVs, planarFinUV, normaliseFinUV, faceUVBand } from './modelFins.js'
+import { catalogUrl, modelUrl } from './assets.js'
+import { toMm } from './units.js'
 
 /**
  * Reverse a geometry's triangle winding.
@@ -61,11 +63,9 @@ export function flipWinding(geometry) {
   return geometry
 }
 
-const BASE = import.meta.env?.BASE_URL ?? '/'
 // Real filenames contain spaces and brackets - "Baffle Curve (1).fbx" is a
-// perfectly ordinary export name - so the path has to be encoded before it
-// becomes a URL.
-const asset = (f) => `${BASE}models/${f.split('/').map(encodeURIComponent).join('/')}`
+// perfectly ordinary export name - which is why modelUrl encodes each segment.
+const asset = modelUrl
 
 /** Filled by loadModelManifest(). Live array: { id, name, url, ... }. */
 export const MODELS = []
@@ -84,7 +84,7 @@ export const isFinRun = (params) => !params?.model || !!getModelEntry(params.mod
 /**
  * Which catalogue types and shapes actually have a model behind them.
  *
- * The folder tree is the registration: public/models/baffles/<Type>/<Shape>.fbx.
+ * The folder tree is the registration: assets/models/baffles/<Type>/<Shape>.fbx.
  * Everything the workbook lists is still shown — a type or shape with no file
  * is offered as coming soon, which is more honest than quietly omitting a
  * product that exists on paper.
@@ -93,6 +93,8 @@ export const modelFor = (type, shape) =>
   MODELS.find((m) => m.type === type && m.shape === shape) ?? null
 
 export const hasType = (type) => MODELS.some((m) => m.type === type)
+/** A type's one model, for a type with no shapes to choose between (Box). */
+export const modelOfType = (type) => MODELS.find((m) => m.type === type) ?? null
 export const hasShape = (type, shape) => !!modelFor(type, shape)
 
 // ---------------------------------------------------------------------------
@@ -217,6 +219,9 @@ export async function loadWhole(buffer, kind, unitScaleOverride = null) {
     // samples the edge of a clamped panel and renders in one flat colour
     finset.unit.uvScaled = normaliseFinUV(finset.unit.fin.geometry)
     finset.unit.uvFix = matchFaceUVs(finset.unit.fin.geometry)
+    // and, with the UVs final, the part of the map the faces really use — a
+    // finish cut to scale stretches itself over that rather than over 0..1
+    finset.unit.faceBand = faceUVBand(finset.unit.fin.geometry)
   }
 
   return {
@@ -307,11 +312,11 @@ export function applyModelManifest(m) {
         tris: b.tris,
         unitScale: b.unitScale ?? null,
         note: b.fins
-          ? `${b.fins.count} fins · ${b.fins.size.length.toFixed(2)} × ` +
-            `${b.fins.size.depth.toFixed(2)} × ${b.fins.size.thickness.toFixed(3)} m ` +
+          ? `${b.fins.count} fins · ${toMm(b.fins.size.length)} × ` +
+            `${toMm(b.fins.size.depth)} × ${toMm(b.fins.size.thickness)} mm ` +
             `at ${b.fins.spacingMm} mm · ${b.tris.toLocaleString()} tris`
           : `${b.meshes} meshes · ${b.tris.toLocaleString()} tris · ` +
-            `${b.dims.length.toFixed(2)} × ${b.dims.height.toFixed(2)} × ${b.dims.width.toFixed(2)} m`,
+            `${toMm(b.dims.length)} × ${toMm(b.dims.height)} × ${toMm(b.dims.width)} mm`,
       })
     }
   }
@@ -320,7 +325,7 @@ export function applyModelManifest(m) {
 
 export async function loadModelManifest() {
   try {
-    const res = await fetch(`${BASE}models/manifest.json`, { cache: 'no-cache' })
+    const res = await fetch(catalogUrl('models'), { cache: 'no-cache' })
     if (!res.ok) throw new Error(`manifest.json: ${res.status}`)
     applyModelManifest(await res.json())
   } catch (e) {

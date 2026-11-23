@@ -4,19 +4,21 @@
 // 900 and 1200 only, so offering it 600 would be offering a file that is not
 // there. The sizes come from the models on disk rather than from a list here.
 
-import { useSyncExternalStore } from 'react'
-import { Field, Select, Note, SliderStepper, LockedBlock } from './bits.jsx'
+import { useContext, useRef, useState, useSyncExternalStore } from 'react'
+import { Field, Select, Note, SliderStepper, LockedBlock, SWATCHES, SWATCH, StepsContext } from './bits.jsx'
 import { COLOUR_FAMILIES } from '../lib/catalog.js'
 import {
   CLOUD_DROP, CLOUD_MODELS, cloudShapes, sizesFor, cloudFor, subscribeCloudModel,
   CLOUD_FAMILIES, cloudIsFabric, cloudIsSeries, CLOUD_THICKNESSES, cloudRequired,
 } from '../lib/clouds.js'
+import XYField from './XYField.jsx'
 import { gateOf } from '../lib/gate.js'
 import {
   designsFor, coloursForShape, designsForColour, seriesHex, seriesSwatchCode,
   splitSeriesSwatch, seriesThumbUrl, cloudSeriesReady,
 } from '../lib/cloudSeries.js'
 import TextileColourPicker from './TextileColourPicker.jsx'
+import CloudSeriesViewer from './CloudSeriesViewer.jsx'
 // TEMPORARY, with lib/uvTune.js. Delete both together.
 import {
   subscribeTune, tuneVersion, tuneOf, setTune, clearTune, tuneReport, SCALE_RANGE,
@@ -121,7 +123,7 @@ function SeriesPicker({ shape, colour, onChange }) {
   return (
     <>
       <Field label="Colour" hint={chosen ?? '—'}>
-        <div className="flex flex-wrap gap-1.5">
+        <div className={SWATCHES}>
           {colours.map((c) => (
             <button
               key={c}
@@ -134,7 +136,7 @@ function SeriesPicker({ shape, colour, onChange }) {
               title={c}
               onClick={() => pickColour(c)}
               style={{ background: seriesHex(from, shape, c) ?? '#888' }}
-              className={`h-7 w-7 rounded-md ring-offset-2 ring-offset-surface transition ${
+              className={`${SWATCH} ${
                 chosen === c ? 'ring-2 ring-accent' : 'ring-1 ring-line'
               }`}
             />
@@ -340,7 +342,12 @@ function UvTuner({ design, shape }) {
   )
 }
 
-export default function CloudFields({ params: p, onChange }) {
+/**
+ * `array` shows the X × Y count — on the BRUSH only. A placed cloud is one
+ * cloud (the X × Y lands as separate clouds, grouped), so its editor and a
+ * group's have no count to show.
+ */
+export default function CloudFields({ params: p, onChange, array = false }) {
   useClouds()
   const shapes = cloudShapes()
   const sizes = p.shape ? sizesFor(p.shape) : []
@@ -353,6 +360,21 @@ export default function CloudFields({ params: p, onChange }) {
   const series = cloudIsSeries(p)
   const swatches = COLOUR_FAMILIES[family]?.swatches ?? []
   const entry = p.shape && p.size ? cloudFor(p.shape, p.size) : null
+
+  // THE SERIES VIEWER — every Cloud Series design in every colourway, in a big
+  // modal opened from the Series field, as the tiles' Range field opens theirs.
+  // A pick there is made at once, through the same onChange as the pickers
+  // here; when it closes after one, the form moves on past the Design, which
+  // the pick has answered along with the colour. See CloudSeriesViewer.
+  const steps = useContext(StepsContext)
+  const [viewing, setViewing] = useState(false)
+  const pickedInViewer = useRef(false)
+  const viewerPick = (colour) => { pickedInViewer.current = true; onChange({ colour }) }
+  const closeViewer = () => {
+    setViewing(false)
+    if (pickedInViewer.current) steps?.chose('Design')
+    pickedInViewer.current = false
+  }
 
   // ONE QUESTION AT A TIME. Every field stays on screen; a field is locked
   // until the required answers ABOVE it exist. The order is the product's own
@@ -372,13 +394,21 @@ export default function CloudFields({ params: p, onChange }) {
     drop: gate('colour'),
   }
   // Only the topmost locked field says what it is waiting for; the rest just
-  // dim. See Field: a string explains, `true` is silent.
-  const first = ['size', 'thickness', 'family', 'finish', 'drop'].find((k) => waits[k])
+  // dim. See Field: a string explains, `true` is silent. Thickness is never
+  // the one that explains: it is a fixed 40 mm, not a question, so "Choose
+  // size first" above it would ask for nothing. It dims with the rest.
+  const first = ['size', 'family', 'finish', 'drop'].find((k) => waits[k])
   const lock = (k) => (waits[k] ? (k === first ? waits[k] : true) : null)
 
   return (
     <div className="space-y-3">
-      <Field label="Shape">
+      {/* "Put the x, y thing in clouds too": the tiles' X × Y, first as it is
+          there, typed as it is there. The clouds land EDGE TO EDGE — "no gap"
+          — as separate clouds in one group. The field is every product's now
+          (XYField). */}
+      {array && <XYField type="clouds" params={p} onChange={onChange} />}
+
+      <Field label="Shape" summary={p.shape ? LABEL[p.shape] ?? p.shape : null}>
         <Select
           value={p.shape ?? ''}
           options={choose('shape', shapes.map((s) => ({ value: s, label: LABEL[s] ?? s })))}
@@ -390,7 +420,7 @@ export default function CloudFields({ params: p, onChange }) {
       {/* Present from the start, locked rather than absent. It used to appear
           only once a shape existed, which made the form grow under the cursor
           and hid the fact that a size was going to be asked for at all. */}
-      <Field label="Size" hint="mm" locked={lock('size')}>
+      <Field label="Size" hint="mm" locked={lock('size')} summary={p.size ? `${p.size} mm` : null}>
           {/* From the files on disk, not a list here: triangle has no 600, and
               offering it would be offering a model that does not exist.
 
@@ -409,18 +439,20 @@ export default function CloudFields({ params: p, onChange }) {
           />
       </Field>
 
-      <Field label="Thickness" hint="mm" locked={lock('thickness')}>
-        {/* One option, and it comes answered. A field with a single answer is
-            not a question; clicking it only agrees with it.
+      <Field label="Thickness" locked={waits.thickness ? true : null}
+        summary={`${p.thickness ?? CLOUD_THICKNESSES[0]} mm`}>
+        {/* Fixed text, not a dropdown — asked for as "Thickness: show fixed
+            text '40 mm', no dropdown". One option, and it comes answered: a
+            field with a single answer is not a question, and a dropdown of one
+            only invites a click that agrees with it. It is still the stored
+            param, so the BOM and the schedule read the same 40.
 
             It is the PRODUCT's thickness, not the model's. The eleven files are
             drawn at 11.6 to 43.2 mm and no two sizes agree, so the panel stops
             reporting what its own model measures — see CLOUD_THICKNESSES. */}
-        <Select
-          value={p.thickness ?? ''}
-          options={CLOUD_THICKNESSES.map((t) => ({ value: t, label: String(t) }))}
-          onChange={(thickness) => onChange({ thickness: Number(thickness) })}
-        />
+        <p className="text-[12px] font-medium tabular-nums text-txt" data-cloud-thickness>
+          {p.thickness ?? CLOUD_THICKNESSES[0]} mm
+        </p>
       </Field>
 
       <Field label="Series" hint={COLOUR_FAMILIES[family]?.label ?? family}
@@ -437,7 +469,38 @@ export default function CloudFields({ params: p, onChange }) {
           }))}
           onChange={(f) => onChange({ family: f, colour: null })}
         />
+        {/* "For the Cloud Series as well, keep the 'view in detail' CTA": the
+            tiles' Range button, here for the printed series — the one with
+            pictures to look at. Placed and stopped as that one is: under the
+            list, because this Field is a <label> that hands a click on its
+            text to the first button inside it; and the click goes no further,
+            because in the sidebar's form a button in a step is a choice. */}
+        {series && cloudSeriesReady() && (
+          <div className="mt-1.5 flex items-center justify-between gap-2">
+            <span data-series-hint className="min-w-0 text-[11px] leading-snug text-txt-3">
+              {designsFor(p.shape).length} designs × {coloursForShape(p.shape).length} colourways
+            </span>
+            <button
+              type="button"
+              data-series-detail
+              onClick={(e) => { e.stopPropagation(); e.preventDefault(); setViewing(true) }}
+              className="inline-flex h-6 shrink-0 items-center gap-1.5 rounded-md border border-line px-2 text-[11px] font-medium text-txt-2 transition-colors hover:bg-fill hover:text-txt"
+            >
+              <svg viewBox="0 0 12 12" className="h-3 w-3" fill="none" stroke="currentColor" strokeWidth="1.3" aria-hidden="true">
+                <rect x="1.5" y="1.5" width="3.6" height="3.6" rx="0.6" />
+                <rect x="6.9" y="1.5" width="3.6" height="3.6" rx="0.6" />
+                <rect x="1.5" y="6.9" width="3.6" height="3.6" rx="0.6" />
+                <rect x="6.9" y="6.9" width="3.6" height="3.6" rx="0.6" />
+              </svg>
+              View in detail
+            </button>
+          </div>
+        )}
       </Field>
+      {viewing && (
+        <CloudSeriesViewer shape={p.shape} shapeLabel={LABEL[p.shape] ?? p.shape} size={p.size}
+          colour={series ? p.colour : null} onPick={viewerPick} onClose={closeViewer} />
+      )}
 
       {/* The finish pickers bring their own Fields, so the branch is wrapped
           rather than each one gated. Same treatment: dimmed and inert, and
@@ -480,7 +543,7 @@ export default function CloudFields({ params: p, onChange }) {
            Left as the third arm of the three-way for the same reason
            reconcileCloud keeps its solid branch — a flat range may come back. */
         <Field label="Colour" hint={p.colour ?? '—'}>
-          <div className="flex flex-wrap gap-1.5">
+          <div className={SWATCHES}>
             {swatches.map((sw) => (
               <button
                 key={sw.code}
@@ -488,7 +551,7 @@ export default function CloudFields({ params: p, onChange }) {
                 title={sw.code}
                 onClick={() => onChange({ colour: sw.code })}
                 style={{ background: sw.hex }}
-                className={`h-7 w-7 rounded-md ring-offset-2 ring-offset-surface transition ${
+                className={`${SWATCH} ${
                   p.colour === sw.code ? 'ring-2 ring-accent' : 'ring-1 ring-line'
                 }`}
               />
@@ -499,7 +562,7 @@ export default function CloudFields({ params: p, onChange }) {
       </LockedBlock>
 
       <Field label="Suspension height" help="Slab to the top of the panel."
-        locked={lock('drop')}>
+        locked={lock('drop')} summary={p.drop == null ? null : `${Math.round(p.drop * 1000)} mm`}>
         {/* Swept or typed. The range is 50 to 2000 mm, which is two millimetres
             a pixel on a sidebar-width slider — fine for finding roughly the
             right height, useless for landing on 745, which is what the box

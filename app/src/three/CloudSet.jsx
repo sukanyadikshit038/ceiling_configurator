@@ -10,11 +10,14 @@
 // on its own group and scaled in Y to the drop, exactly as the ceiling tile rods
 // are, so a cloud hangs where it is told and its panel stays the size it is.
 
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useEffect, useMemo, useRef } from 'react'
 import * as THREE from 'three'
 import { useThree } from '@react-three/fiber'
-import { useStore, useAccent } from '../lib/store.js'
-import { BoxOutline } from './Outline.jsx'
+import { useStore, useAccent, bomHighlightOf } from '../lib/store.js'
+import EditChip from './EditChip.jsx'
+import { paintDown, paintCursor } from './paintPointer.js'
+import { isLeft } from './pointer.js'
+import { BoxOutline, BOM_HIGHLIGHT } from './Outline.jsx'
 import { footprint, pointToCell } from '../lib/grid.js'
 import { cloudExtent } from '../lib/clouds.js'
 import { useCloud, useCloudParts, useCloudFinish } from './useCloudModel.js'
@@ -35,10 +38,18 @@ export default function CloudSet({ item, g }) {
   const preview = useStore((s) => s.preview)
 
   const controls = useThree((s) => s.controls)
-  const [hovered, setHovered] = useState(false)
+  // One hover across the whole ceiling, held in the store so the edit chip
+  // can keep it while the pointer crosses onto it — see EditChip.
+  const hovered = useStore((s) => s.hoverId === item.id)
+  const hover = useStore((s) => s.hover)
+  const unhover = useStore((s) => s.unhover)
   const drag = useRef(null)
 
   const selected = selectedIds.includes(item.id)
+  // What the lit BOM line counts of this set — 'all', or fin indexes. See
+  // bomHighlightOf: the same array back every time, so this re-renders only
+  // when the highlight or the ceiling actually changes.
+  const lit = useStore((s) => bomHighlightOf(s.items, s.bomHighlight).get(item.id) ?? null)
   const model = useCloud(item.params.shape, item.params.size)
   const parts = useCloudParts(model)
 
@@ -63,7 +74,11 @@ export default function CloudSet({ item, g }) {
   }
 
   const onDown = (e) => {
+    // The left button only — right and middle go on to the camera. See pointer.js.
+    if (!isLeft(e)) return
     if (spacePan) return
+    // The paint tool paints (or picks) instead — see paintPointer.
+    if (paintDown(e, item.id)) return
     e.stopPropagation()
     // Shift adds to the selection rather than replacing it. The modifier is
     // read off the native event: R3F's synthetic one carries it, but not on
@@ -86,6 +101,12 @@ export default function CloudSet({ item, g }) {
   }
 
   const onMove = (e) => {
+    // Re-asserted on every move, not only on the way in: coming back off the
+    // edit chip is no pointer-over as far as the canvas knows, and the hover
+    // the chip let go of would lapse with the pointer still on the set.
+    if (!spacePan) hover(item.id)
+    // A paint picked since the pointer came in changes the answer.
+    if (!spacePan) { const pc = paintCursor(item.id); if (pc) document.body.style.cursor = pc }
     if (!drag.current) return
     e.stopPropagation()
     const c = cellUnder(e)
@@ -105,8 +126,9 @@ export default function CloudSet({ item, g }) {
     document.body.style.cursor = 'grab'
   }
 
+  // `setId` is how the DXF export finds this set's meshes — see lib/dxf.js.
   return (
-    <group position={[x, g.y, z]} rotation={[0, ((item.rot ?? 0) * Math.PI) / 180, 0]}>
+    <group position={[x, g.y, z]} rotation={[0, ((item.rot ?? 0) * Math.PI) / 180, 0]} userData={{ setId: item.id }}>
       {parts && (
         <group position={[0, -drop, 0]}>
           <primitive object={parts.object} />
@@ -129,6 +151,17 @@ export default function CloudSet({ item, g }) {
         />
       )}
 
+      {/* Lit from the BOM tiles: a whole item is one unit of its line. A
+          shade larger than the selection's box, so both show when both apply. */}
+      {lit === 'all' && (
+        <BoxOutline
+          l={extent.x * 1.04} h={boxH * 1.04} w={extent.z * 1.04} position={[0, midY, 0]}
+          color={BOM_HIGHLIGHT} opacity={1}
+        />
+      )}
+
+      {hovered && <EditChip item={item} position={[0, midY, 0]} />}
+
       {!preview && (
         <mesh
           position={[0, midY, 0]}
@@ -138,10 +171,10 @@ export default function CloudSet({ item, g }) {
           onPointerOver={(e) => {
             if (spacePan) return
             e.stopPropagation()
-            setHovered(true)
-            document.body.style.cursor = 'grab'
+            hover(item.id)
+            document.body.style.cursor = paintCursor(item.id) ?? 'grab'
           }}
-          onPointerOut={() => { setHovered(false); document.body.style.cursor = '' }}
+          onPointerOut={() => { unhover(item.id); document.body.style.cursor = '' }}
         >
           <boxGeometry args={[extent.x, boxH, extent.z]} />
           <meshBasicMaterial transparent opacity={0} depthWrite={false} />

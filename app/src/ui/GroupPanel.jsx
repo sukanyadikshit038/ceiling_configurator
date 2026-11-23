@@ -1,4 +1,5 @@
-// What the right panel shows when more than one thing is selected.
+// What the editor modal shows when more than one thing is selected — opened
+// from the pencil on any member of the selection.
 //
 // Two states, and the difference matters:
 //
@@ -11,8 +12,8 @@
 //   a GROUP — a named set that moves, turns, copies and dies as one. Clicking
 //   any member selects all of it, so this is what you get for a group.
 //
-// The single-selection panel is untouched: one thing selected still goes
-// through Selection in RightPanel, which knows nothing about any of this.
+// One thing selected goes to the modal's single-set editor instead, which
+// knows nothing about any of this.
 
 import { useMemo, useState } from 'react'
 import { useStore } from '../lib/store.js'
@@ -21,13 +22,17 @@ import BaffleFields from './BaffleFields.jsx'
 import TileFields from './TileFields.jsx'
 import CloudFields from './CloudFields.jsx'
 import FlyFields from './FlyFields.jsx'
+import PebbleFields from './PebbleFields.jsx'
+import { shownType } from '../lib/pebblePresets.js'
+import { ALIGN_EDGES, ALIGN_ROWS, alignSaid } from '../lib/align.js'
 
-const LABEL = { baffles: 'baffle set', tiles: 'tile block', clouds: 'cloud' }
+const LABEL = { baffles: 'baffle set', tiles: 'tile block', clouds: 'cloud', fly: 'Fly', pebble: 'Pebble' }
 
 /** "4 tile blocks", or "2 baffle sets and 3 clouds" for a mixed bag. */
-function describe(items) {
+export function describe(items) {
   const n = new Map()
-  for (const it of items) n.set(it.type, (n.get(it.type) ?? 0) + 1)
+  // As shown: a Fly design is a Fly (shownType).
+  for (const it of items) n.set(shownType(it), (n.get(shownType(it)) ?? 0) + 1)
   const parts = [...n].map(([t, c]) => `${c} ${LABEL[t] ?? t}${c === 1 ? '' : 's'}`)
   return parts.length === 1 ? parts[0] : `${parts.slice(0, -1).join(', ')} and ${parts.at(-1)}`
 }
@@ -52,8 +57,67 @@ function GroupFields({ items }) {
   const type = items[0].type
   if (type === 'tiles') return <TileFields params={params} onChange={onChange} />
   if (type === 'clouds') return <CloudFields params={params} onChange={onChange} />
-  if (type === 'fly') return <FlyFields params={params} onChange={onChange} />
+  if (type === 'fly') return <FlyFields placed params={params} onChange={onChange} />
+  if (type === 'pebble') return <PebbleFields placed params={params} onChange={onChange} />
   return <BaffleFields params={params} onChange={onChange} />
+}
+
+/**
+ * An edge lined up, drawn as a plan: the line, and two sets of different sizes
+ * against it. Back is the top of the plan, as the view cube's Top shows it.
+ */
+function AlignIcon({ edge }) {
+  const across = ALIGN_EDGES[edge].axis === 'x'
+  // In the across-the-plan form; the front-to-back three are the same turned.
+  const at = { left: 2, centre: 8, right: 14, back: 2, middle: 8, front: 14 }[edge]
+  const bar = (len, y) => {
+    const x = edge === 'left' || edge === 'back' ? at + 1.5 : edge === 'right' || edge === 'front' ? at - 1.5 - len : at - len / 2
+    return <rect x={x} y={y} width={len} height={3} rx={0.6} />
+  }
+  return (
+    <svg viewBox="0 0 16 16" className="h-3.5 w-3.5 shrink-0" aria-hidden="true"
+      style={across ? undefined : { transform: 'rotate(90deg) scaleY(-1)' }}>
+      <path d={`M${at} 1v14`} stroke="currentColor" strokeWidth="1.3" strokeLinecap="round" />
+      <g fill="currentColor" opacity="0.75">{bar(9, 3.5)}{bar(5.5, 9.5)}</g>
+    </svg>
+  )
+}
+
+/**
+ * LINE UP — "when we have selected multiple models and click on auto align,
+ * they align in a line, like one of the edges would be on the same line".
+ * Auto align picks the way and the edge (as the top bar's button does); the
+ * six pick it by name, as a drawing program's Align does. See lib/align.js.
+ * What happened is said in the top bar.
+ */
+function LineUp() {
+  const alignSelected = useStore((s) => s.alignSelected)
+  const sayInBar = useStore((s) => s.sayInBar)
+  const go = (edge) => sayInBar(alignSaid(alignSelected(edge)))
+  return (
+    <Panel title="Line up">
+      <div className="space-y-2" data-line-up>
+        <Button variant="outline" className="h-8 w-full" data-align="auto" onClick={() => go('auto')}
+          title="One edge of every set on one line — whichever way they run, and whichever edge moves them least">
+          Auto align
+        </Button>
+        {ALIGN_ROWS.map((row) => (
+          <div key={row[0]} className="grid grid-cols-3 gap-1.5">
+            {row.map((edge) => (
+              <Button key={edge} variant="outline" className="h-8 gap-1.5 px-1.5 text-[11px]" data-align={edge}
+                onClick={() => go(edge)} title={`${ALIGN_EDGES[edge].label} on one line`}>
+                <AlignIcon edge={edge} />
+                {ALIGN_EDGES[edge].label.replace(' edges', '').replace(/s$/, '')}
+              </Button>
+            ))}
+          </div>
+        ))}
+        <Note>
+          Only the line moves: nothing is spread out or bunched up along it.
+        </Note>
+      </div>
+    </Panel>
+  )
 }
 
 export default function GroupPanel() {
@@ -104,11 +168,8 @@ export default function GroupPanel() {
           <span className="text-[11px] tabular-nums text-txt-3">{items.length} items</span>
         }
       >
+        {/* What they are is the modal's title, so it is not said twice. */}
         <div className="space-y-3">
-          <div className="font-display text-[13px] font-semibold text-txt">
-            {describe(items)}
-          </div>
-
           {group ? (
             <>
               <Field label="Name">
@@ -129,7 +190,17 @@ export default function GroupPanel() {
                 <Button variant="outline" className="h-8" onClick={() => rotateGroup(group.id)}>
                   Rotate
                 </Button>
-                <Button variant="outline" className="h-8" onClick={() => duplicateGroup(group.id)}>
+                {/* The copies are selected once they are made, so the editor
+                    goes with them — the same as Duplicate on one set. */}
+                <Button
+                  variant="outline"
+                  className="h-8"
+                  onClick={() => {
+                    if (!duplicateGroup(group.id)) return
+                    const s = useStore.getState()
+                    s.openEditor(s.selectedId, s.editAnchor)
+                  }}
+                >
                   Duplicate
                 </Button>
                 <Button variant="danger" className="h-8" onClick={() => removeGroup(group.id)}>
@@ -178,6 +249,8 @@ export default function GroupPanel() {
           )}
         </div>
       </Panel>
+
+      <LineUp />
 
       {sharedSpec ? (
         <Panel title={`All ${items.length} — same product`}>

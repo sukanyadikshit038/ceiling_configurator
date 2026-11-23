@@ -15,10 +15,32 @@
 
 import { baffleExtent } from './catalog.js'
 import { tileBlockExtent } from './tiles.js'
+import { cloudExtent } from './clouds.js'
+import { flyExtent } from './fly.js'
+import { pebbleExtent } from './pebble.js'
 import { footprint, footprintCentre } from './grid.js'
 
 /** How far a neighbour may be before it stops being worth dimensioning. */
 export const MEASURE_RANGE_M = 3
+
+/**
+ * The products Measure is offered for: EVERY ONE.
+ *
+ * It was baffles only — "remove measure button everywhere other than when on
+ * baffles" — and then: "we have to put distance thing between models for
+ * every product type not just baffles". So the button is in the top bar
+ * whatever the Product, and the dimensions are drawn for whichever set is
+ * selected.
+ *
+ * Baffles only was also the honest limit of planRect, which knew a baffle's
+ * and a tile block's true size and nothing else's. It knows every product's
+ * now (MEASURED_KINDS below). Still a list rather than "always": a product
+ * added later is measured when it is taught its size, not before.
+ */
+export const MEASURE_PRODUCTS = ['baffles', 'tiles', 'clouds', 'fly', 'pebble']
+
+/** Is Measure offered while this product is in the sidebar? */
+export const measuresOn = (type) => MEASURE_PRODUCTS.includes(type)
 
 /**
  * A set's footprint in the plan, in metres: centre, and the size it really is.
@@ -29,16 +51,53 @@ export const MEASURE_RANGE_M = 3
  */
 export function planRect(item, g) {
   const [cx, , cz] = footprintCentre(footprint(item, g), g)
-  const e = item.type === 'tiles' ? tileBlockExtent(item.params) : baffleExtent(item.params)
-  const turned = (item.rot ?? 0) === 90 || (item.rot ?? 0) === 270
+  const e = trueExtent(item)
+  // Turned, the box round the turned extent — the same arithmetic footprint()
+  // does, at every angle, so a cloud on the diagonal is measured from the box
+  // it occupies. At 0 and 90 it is the plain swap it always was.
+  const t = ((item.rot ?? 0) * Math.PI) / 180
+  const c = Math.abs(Math.cos(t)) < 1e-9 ? 0 : Math.abs(Math.cos(t))
+  const n = Math.abs(Math.sin(t)) < 1e-9 ? 0 : Math.abs(Math.sin(t))
   return {
     id: item.id,
     cx,
     cz,
-    w: turned ? e.width : e.length,
-    d: turned ? e.length : e.width,
+    w: e.length * c + e.width * n,
+    d: e.length * n + e.width * c,
   }
 }
+
+/**
+ * A set's real size SQUARE ON, as its product's own code measures it, in
+ * metres: { length (x), width (z) }. Turning is planRect's.
+ *
+ * The Fly's and the Pebble's extents turn themselves by params.rot; asked
+ * unturned here, because planRect turns by the item's rot and doing both
+ * turned them twice (see pebbleCells, the same mistake).
+ */
+function trueExtent(item) {
+  const p = item.params ?? {}
+  switch (item.type) {
+    case 'tiles': return tileBlockExtent(p)
+    case 'clouds': return cloudExtent(p)
+    case 'fly': return flyExtent({ ...p, rot: 0 })
+    case 'pebble': return pebbleExtent({ ...p, rot: 0 })
+    default: return baffleExtent(p)
+  }
+}
+
+/**
+ * What measures against what. Everything that HANGS — baffles, clouds, Flies,
+ * Pebbles — against every other thing that hangs, whatever its product: the
+ * gap between a cloud and the baffle run beside it is the gap that matters.
+ * A tile block against tile blocks only: it is part of the ceiling's own
+ * plane, and a run of figures from a hanging set to it answers a question
+ * nobody asked.
+ *
+ * A whitelist, as it has always been: a product not in it is not measured,
+ * rather than measured as a baffle it is not.
+ */
+export const MEASURED_KINDS = { baffles: 'hanging', clouds: 'hanging', fly: 'hanging', pebble: 'hanging', tiles: 'tiles' }
 
 const sign = (v) => (v < 0 ? -1 : 1)
 
@@ -101,21 +160,22 @@ export function gapBetween(a, b) {
 /**
  * Every set within range of the selected one, with the gap to each.
  *
- * Baffle to baffle: a tile block is not a baffle, and a run of dimensions to
- * one would be answering a question nobody asked. Nearest first, so a crowded
- * ceiling reads in the order the eye wants.
+ * Within its kind (MEASURED_KINDS): a hanging set to every hanging set,
+ * whatever the product; a tile block to tile blocks. Nearest first, so a
+ * crowded ceiling reads in the order the eye wants.
  *
- * Stated as "is a baffle" rather than "is not a tile". Written the other way it
- * was right until clouds existed, and then it silently sent them to
- * `baffleExtent`, which reads baffle fields a cloud's params do not have. A
- * whitelist is wrong about a new product loudly; a blacklist is wrong quietly.
+ * It was baffle to baffle, stated as "is a baffle" rather than "is not a tile":
+ * written the other way it was right until clouds existed, and then it
+ * silently sent them to `baffleExtent`, which reads baffle fields a cloud's
+ * params do not have. Still a whitelist, for the same reason.
  */
 export function neighbourGaps(item, items, g, range = MEASURE_RANGE_M) {
-  if (item?.type !== 'baffles') return []
+  const kind = MEASURED_KINDS[item?.type]
+  if (!kind) return []
   const me = planRect(item, g)
   const out = []
   for (const other of items) {
-    if (other.id === item.id || other.type !== 'baffles') continue
+    if (other.id === item.id || MEASURED_KINDS[other.type] !== kind) continue
     const gap = gapBetween(me, planRect(other, g))
     if (!gap || gap.m > range) continue
     out.push({ ...gap, id: other.id, mm: Math.round(gap.m * 1000) })

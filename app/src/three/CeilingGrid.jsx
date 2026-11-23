@@ -5,8 +5,9 @@ import {
   cellCentre, pointToCell, pointToMask, clampCorner, footprint, maskDims,
   snapCorner, snapStepOf, MASK_M, DRAW_M,
 } from '../lib/grid.js'
-import { productReady, productCells } from '../lib/store.js'
+import { productReady, brushBlock } from '../lib/store.js'
 import Marquee, { useMarquee } from './Marquee.jsx'
+import { isLeft } from './pointer.js'
 import { PLACE_COLOUR, gridLineColour } from '../lib/theme.js'
 
 /** Thin wireframe of the setting-out grid, drawn just under the slab. */
@@ -105,10 +106,10 @@ function Ghost({ g }) {
   // clicking it places nothing.
   if (tool !== 'place' || !hoverCell || !productReady(brush)) return null
 
-  const base = productCells(brush, g.pitch)
-  const along = (brush.params.rot ?? 0) === 90 || (brush.params.rot ?? 0) === 270
-  const ci = along ? base.cj : base.ci
-  const cj = along ? base.ci : base.cj
+  // The whole of what a click lays down — for X × Y clouds, the block of
+  // them — from the same helper placeAt uses. See brushBlock.
+  const blk = brushBlock(brush, g)
+  const { ci, cj } = blk
   // Snapped and clamped exactly as placeAt does it, because this is the promise
   // placeAt then has to keep. It used to clamp the raw hover cell and skip the
   // snap altogether, so the ghost sat under the cursor while the block landed
@@ -125,12 +126,37 @@ function Ghost({ g }) {
   const ok = canPlace({ i0, j0, ci, cj })
   const x = g.originX + (i0 + ci / 2) * g.pitch
   const z = g.originZ + (j0 + cj / 2) * g.pitch
+  const colour = ok ? PLACE_COLOUR.ok : PLACE_COLOUR.no
+
+  // One patch per set, so a 3 x 2 reads as six, not one slab — each the size
+  // of the set itself, a step apart, so the spacing kept between baffle runs
+  // shows as the gap it is.
+  if (blk.step) {
+    const [si, sj] = blk.step
+    const [ui, uj] = blk.unit
+    const patches = []
+    for (let r = 0; r < blk.ny; r++) {
+      for (let c = 0; c < blk.nx; c++) {
+        patches.push([g.originX + (i0 + c * si + ui / 2) * g.pitch, g.originZ + (j0 + r * sj + uj / 2) * g.pitch])
+      }
+    }
+    return (
+      <group userData={{ ghostCount: patches.length }}>
+        {patches.map(([px, pz], n) => (
+          <mesh key={n} position={[px, g.y - 0.008, pz]} rotation={[-Math.PI / 2, 0, 0]} raycast={() => {}}>
+            <planeGeometry args={[ui * g.pitch * 0.94, uj * g.pitch * 0.94]} />
+            <meshBasicMaterial color={colour} transparent opacity={0.42} depthWrite={false} side={THREE.DoubleSide} />
+          </mesh>
+        ))}
+      </group>
+    )
+  }
 
   return (
     <mesh position={[x, g.y - 0.008, z]} rotation={[-Math.PI / 2, 0, 0]} raycast={() => {}}>
       <planeGeometry args={[ci * g.pitch * 0.96, cj * g.pitch * 0.96]} />
       <meshBasicMaterial
-        color={ok ? PLACE_COLOUR.ok : PLACE_COLOUR.no} transparent opacity={0.42} depthWrite={false}
+        color={colour} transparent opacity={0.42} depthWrite={false}
         side={THREE.DoubleSide}
       />
     </mesh>
@@ -178,6 +204,8 @@ function SelectionHalo({ g }) {
             position={[x, g.y - 0.01, z]}
             rotation={[-Math.PI / 2, 0, 0]}
             raycast={() => {}}
+            // lit with its set while the editor is on it — see Spotlight
+            userData={{ spotOf: it.id }}
           >
             <planeGeometry args={[fp.ci * g.pitch, fp.cj * g.pitch]} />
             {/* Every selected item, not just the one under the cursor: a
@@ -228,6 +256,23 @@ export default function CeilingGrid({ g }) {
   const marqueeArmed = useStore((s) => s.marquee)
   const marquee = useMarquee(g)
 
+  // FROM ABOVE, A SET BEHIND THE CEILING GETS THE POINTER. Reported: "sometimes
+  // I can't select the models on the ceiling; when I hover it doesn't even show
+  // the outline". This plane sits just under the slab and is hit from either
+  // side, and it stops every move and press it receives — which from BELOW is
+  // right, because a set hangs nearer the camera than the ceiling and gets the
+  // pointer first. From ABOVE (the Top view, or orbited up over the ceiling)
+  // the plane is the nearer of the two, and it swallowed the hover and the
+  // click of every set seen through it.
+  //
+  // So a move or a press with a set FARTHER along the ray than the plane is
+  // left for that set: not stopped, not acted on. Bare ceiling is still the
+  // plane's from above — placing in the plan view works as it did — and from
+  // below nothing changes, because there the set is the nearer hit. A marquee
+  // already being dragged keeps the pointer, so it does not stall over sets.
+  const setBehind = (e) => !marquee.dragging()
+    && (e.intersections ?? []).some((h) => h.eventObject !== e.eventObject && h.distance > e.distance + 1e-4)
+
   const maskFromEvent = (e) => {
     const [i, j] = pointToMask(e.point.x, e.point.z, g)
     const m = maskDims(g)
@@ -248,15 +293,35 @@ export default function CeilingGrid({ g }) {
         rotation={[Math.PI / 2, 0, 0]} // faces down, into the room
         onPointerMove={(e) => {
           if (spacePan) return
+          if (setBehind(e)) { setHoverCell(null); return }
           e.stopPropagation()
           setHoverCell(cellFromEvent(e))
           marquee.move(e)
         }}
         onPointerOut={() => setHoverCell(null)}
         onPointerUp={(e) => marquee.end(e)}
+        // A click — not a drag (r3f's delta, in pixels) — on bare ceiling with
+        // the editor open closes it.
+        onClick={(e) => {
+          if (!isLeft(e) || e.delta > 4 || setBehind(e)) return
+          const s = useStore.getState()
+          if (s.editId == null) return
+          e.stopPropagation()
+          s.closeEditor()
+        }}
         onPointerDown={(e) => {
+          // The left button only: a right or middle press on bare ceiling is
+          // the camera's, and places, boxes and clears nothing. See pointer.js.
+          if (!isLeft(e)) return
           // Space is held: this drag belongs to the camera, not the ceiling
           if (spacePan) return
+          // a set seen through the ceiling from above is the one being pressed
+          if (setBehind(e)) return
+          // THE EDITOR IS OPEN, and the view behind it is live: a drag on bare
+          // ceiling turns the camera, as it does when nothing is selected, and
+          // leaves the editor and its set alone. A plain click closes it (onClick,
+          // below) — what a click beside the dialog has always done.
+          if (useStore.getState().editId != null) return
           e.stopPropagation()
           const c = cellFromEvent(e)
           if (!c) return

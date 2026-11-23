@@ -1,29 +1,33 @@
-// The five decisions a ceiling tile is made of: type, size, grid, base colour,
-// perforation.
+// What a block of ceiling tiles is made of, in the client's order: how many
+// tiles (X x Y), the grid type and its colour, the tile size, the board, and
+// then the range — with that range's own face (veneer and perforation, artwork,
+// fabric) directly under it. The ceiling's dimensions come before all of it, in
+// the panel above this one.
 //
-// In that order, because each one narrows the next. A type names a range, a
-// size names which folder of that range the panels are read from AND which
-// models exist, a grid width picks between those models, a base colour comes
-// out of the size's folder, and a perforation is laid over whatever the base
-// turned out to be. The same shape as the baffle panel, which is why it reads
-// the same way even though nothing is shared.
-//
-// Size and grid are both MODEL choices here, not finishes: the supplied set is
-// four files, 600x600 and 1200x600 each in a 15 mm and a 24 mm tee.
+// The grid and the size are MODEL choices, not finishes: Tegular 15 and 24 mm
+// and Silhouette, each at 600 x 600 and 600 x 1200. The range comes last, so a
+// range not made in the size or board already chosen is greyed out on the list
+// rather than the answer above it being taken back.
 
-import { useEffect, useSyncExternalStore } from 'react'
-import { Field, Choice, Note, Stepper, LockedBlock } from './bits.jsx'
+import { useContext, useEffect, useRef, useState, useSyncExternalStore } from 'react'
+import { Field, Choice, Note, Select, Stepper, LockedBlock, AxisIcon, SWATCHES, SWATCH, WIDE_SWATCHES, WIDE_SWATCH, StepsContext } from './bits.jsx'
 import {
-  TILE_TYPES, TILE_SIZES, tileSizeKeys, woodsFor, perforationsFor, drawnPanelMm,
-  tileTypeOf, tileGridsFor, tileModelFor, TILE_FIELD, sizesForType,
-  tileIsFabric, tileTypesOffered, TILE_THICKNESSES, tileRequired,
+  TILE_SIZES, woodsFor, perforationsFor, drawnPanelMm,
+  tileTypeOf, tileGridsFor, tileModelFor, TILE_FIELD, gridLabel,
+  tileIsFabric, tileIsPattern, tileIsPerforated, patternsFor, PATTERN_TEX, PHOTO_FAMILIES,
+  tileTypesOffered, tileRequired, tileSizesOffered, tileThicknessesOffered, tileRangeMisfit,
+  GRID_COLOURS, GRID_CAVEAT,
+  patternSets, patternSetOf, patternPanelName, SET_LETTERS,
+  patternStyles, patternsInStyle, patternOf,
 } from '../lib/tiles.js'
 import { gateOf } from '../lib/gate.js'
 import { warmThumbs, thumbFor, subscribeThumbs, thumbVersion } from '../lib/tileThumbs.js'
 import TextileColourPicker from './TextileColourPicker.jsx'
+import TileRangeViewer from './TileRangeViewer.jsx'
+import FillButtons from './FillButtons.jsx'
 
-function useThumbs(files) {
-  useEffect(() => { warmThumbs(files) }, [files.join('|')]) // eslint-disable-line react-hooks/exhaustive-deps
+function useThumbs(files, dir = undefined) {
+  useEffect(() => { warmThumbs(files, dir) }, [files.join('|'), dir]) // eslint-disable-line react-hooks/exhaustive-deps
   return useSyncExternalStore(subscribeThumbs, thumbVersion, thumbVersion)
 }
 
@@ -40,8 +44,19 @@ function useThumbs(files) {
  * chip. Two sizes of the same code drawn at the same shape would be two chips
  * claiming to be the same thing.
  */
-function PanelGrid({ label, hint, panels, value, onChange, empty, wide, locked = null }) {
-  const chip = wide ? 'w-[74px]' : 'w-9'
+export function PanelGrid({ label, hint, panels, value, onChange, empty, wide, art = false, locked = null,
+  dir = undefined }) {
+  // A SQUARE chip is a colour swatch like any other, five to a row; a 2:1
+  // chip is three to a row at 2:1 (see SWATCHES and WIDE_SWATCHES). It was
+  // 74 x 36 px, and kept that size once; then "make all of them larger".
+  //
+  // ARTWORK is square and three to a row: a printed tile's picture is a
+  // 595 x 595 square, and a 2:1 chip cut its top and bottom off — asked for as
+  // "in ceiling tiles, artwork, the thumb should be square, not rectangle".
+  // Three to a row rather than a swatch's five, so a design is as large as it
+  // was wide, and can still be told from the next.
+  const chip = wide && !art ? WIDE_SWATCH : SWATCH
+  const row = wide || art ? WIDE_SWATCHES : SWATCHES
 
   // LOCKED IS NOT EMPTY, and the difference matters because `empty` says to go
   // and run the manifest. The panels for a size nobody has chosen are not
@@ -53,9 +68,9 @@ function PanelGrid({ label, hint, panels, value, onChange, empty, wide, locked =
   if (locked) {
     return (
       <Field label={label} locked={locked}>
-        <div className="flex flex-wrap gap-1.5">
+        <div className={row}>
           {Array.from({ length: 8 }, (_, i) => (
-            <div key={i} className={`h-9 ${chip} rounded-md bg-fill ring-1 ring-line`} />
+            <div key={i} className={`${chip} rounded-md bg-fill ring-1 ring-line`} />
           ))}
         </div>
       </Field>
@@ -66,16 +81,16 @@ function PanelGrid({ label, hint, panels, value, onChange, empty, wide, locked =
 
   return (
     <Field label={label} hint={hint}>
-      <div className="flex flex-wrap gap-1.5">
+      <div className={row}>
         {panels.map((p) => {
-          const src = thumbFor(p.file)
+          const src = thumbFor(p.file, dir)
           return (
             <button
               key={p.code}
               type="button"
-              title={p.code}
+              title={p.title ?? p.code}
               onClick={() => onChange(p.code)}
-              className={`h-9 overflow-hidden rounded-md ring-offset-2 ring-offset-surface transition ${chip} ${
+              className={`overflow-hidden rounded-md ring-offset-2 ring-offset-surface transition ${chip} ${
                 value === p.code ? 'ring-2 ring-accent' : 'ring-1 ring-line'
               }`}
               style={src
@@ -84,7 +99,7 @@ function PanelGrid({ label, hint, panels, value, onChange, empty, wide, locked =
             >
               {!src && (
                 <span className="block text-[8px] leading-tight text-txt-2">
-                  {p.code.replace(/^[A-Z]+-[A-Z]+-/, '')}
+                  {(p.title ?? p.code).replace(/^[A-Z]+-[A-Z]+-/, '')}
                 </span>
               )}
             </button>
@@ -95,24 +110,216 @@ function PanelGrid({ label, hint, panels, value, onChange, empty, wide, locked =
   )
 }
 
-export default function TileFields({ params: p, onChange }) {
-  // The sizes the chosen TYPE is made in, not every size the folders hold:
-  // Temp is one square model and a 2:1 panel on it would be stretched.
-  const sizes = p.ttype ? sizesForType(p.ttype) : tileSizeKeys()
-  const woods = p.size ? woodsFor(p.size) : []
-  const perfs = p.size ? perforationsFor(p.size) : []
-  useThumbs([...woods, ...perfs].map((x) => x.file))
+/**
+ * A family whose faces come in STYLES — Univic Strip: Square, Single Groove,
+ * Double Groove, Double Square, each in sixteen colours — picked the way it was
+ * agreed: the Style, then the Colour.
+ *
+ * One code still carries both ("Single Groove · Alpine Frost"), so nothing
+ * downstream learns a second field. The style chosen before any colour is
+ * held here until a colour makes it a code. Changing the style keeps the
+ * colour where that style has it.
+ *
+ * The Style is a TEXT DROPDOWN, as asked ("style should be text dropdown"):
+ * four names read faster than four pictures of slats, and the pictures are
+ * where they help — the colours.
+ */
+export function StripPicker({ family, value, onChange, locked = null, hint = null }) {
+  const styles = patternStyles(family)
+  const chosen = patternOf(family, value)
+  const [picked, setPicked] = useState(chosen?.style ?? null)
+  useEffect(() => { if (chosen?.style) setPicked(chosen.style) }, [chosen?.style])
+  const style = chosen?.style ?? picked
+  const colours = style
+    ? patternsInStyle(family, style).map((t) => ({ code: t.code, title: t.colour, file: t.file }))
+    : []
+  const pickStyle = (st) => {
+    setPicked(st)
+    const same = chosen && patternsInStyle(family, st).find((t) => t.colour === chosen.colour)
+    if (same) onChange(same.code)
+  }
+  return (
+    <div className="space-y-3" data-strip-picker>
+      <Field label="Style" locked={locked} summary={style ?? null}>
+        {styles.length ? (
+          <div data-strip-style>
+            <Select
+              value={style ?? ''}
+              options={[
+                // shown while no style is chosen — never offered as a row
+                { value: '', label: 'Choose a style…', disabled: true },
+                ...styles.map((st) => ({ value: st, label: st })),
+              ]}
+              onChange={pickStyle}
+            />
+          </div>
+        ) : (
+          <Note tone="warn">No panels in {family} — run npm run manifest.</Note>
+        )}
+      </Field>
+      <PanelGrid
+        label="Colour"
+        hint={hint ?? chosen?.colour ?? '—'}
+        panels={colours}
+        value={value}
+        onChange={onChange}
+        empty="No colours in this style."
+        wide
+        dir={PATTERN_TEX}
+        // The LABEL of what it waits for — Field says 'Choose style first'.
+        locked={locked ?? (style ? null : 'Style')}
+      />
+    </div>
+  )
+}
 
-  // The shallowest the loaded model can hang, mirroring the baffle field's
-  // hardware minimum. Zero until the file has loaded, rather than a number
-  // invented here for a model nobody has measured yet.
-  // The widths the MODELS publish for the chosen size, rather than a list here:
-  // a 38 mm set would be four more files in the folder and nothing to change.
+/**
+ * A family supplied in SETS — Floral — shown the way it is laid.
+ *
+ * Each design is its four panels in a square, A B over C D, with a small gap
+ * so they read as four things that can be picked one at a time. Under each
+ * square, "Use all 4" takes the whole set; while the pointer is on that button
+ * the gaps close and the four slide together into the pattern they make, which
+ * is the answer to "what does all four mean" before anybody clicks it. A set
+ * that IS the choice stays joined.
+ *
+ * `whole` false leaves the buttons off — a single tile can only wear one panel.
+ * Anything in the family that is not part of a set is offered after the sets,
+ * as ordinary chips.
+ */
+export function PatternSetPicker({ family, value, setValue = null, onPick, onPickSet,
+  label = 'Pattern', hint, locked = null, whole = true }) {
+  const [joining, setJoining] = useState(null)
+  // Its own pictures, warmed and subscribed to here: in a single tile's editor
+  // nothing else on screen has asked for them.
+  useThumbs(patternsFor(family).map((x) => x.file), PATTERN_TEX)
+  const sets = patternSets(family)
+  const inSets = new Set(sets.flatMap((s) => s.panels.map((x) => x.code)))
+  const loose = patternsFor(family).filter((t) => !inSets.has(t.code))
+
+  if (locked) {
+    return <PanelGrid label={label} panels={[]} locked={locked} art />
+  }
+
+  return (
+    <Field label={label} hint={hint}>
+      {/* TWO SETS TO A ROW, so each of a set's four panels is about 60 px.
+          Three to a row made them about 40 — the smallest thumbnails left
+          once the swatches grew ("make all of them larger"). */}
+      <div className="grid grid-cols-2 gap-x-3 gap-y-3">
+        {sets.map((set) => {
+          const chosen = setValue === set.id
+          const joined = chosen || joining === set.id
+          return (
+            <div key={set.id} data-pattern-set={set.id} className="flex min-w-0 flex-col gap-1">
+              <span className="truncate text-[10px] font-medium text-txt-2" title={set.id}>{set.name}</span>
+              <div
+                data-joined={joined ? 'true' : 'false'}
+                className={`grid grid-cols-2 rounded-[3px] transition-[gap,box-shadow] duration-300 ease-out ${
+                  joined ? 'gap-0' : 'gap-1'
+                } ${chosen ? 'ring-2 ring-accent ring-offset-2 ring-offset-surface' : ''}`}
+              >
+                {set.panels.map((panel, q) => {
+                  const src = thumbFor(panel.file, PATTERN_TEX)
+                  const picked = !setValue && value === panel.code
+                  return (
+                    <button
+                      key={panel.code}
+                      type="button"
+                      title={`${set.name} · ${SET_LETTERS[q]} — ${panel.code}`}
+                      aria-label={`${set.name} · ${SET_LETTERS[q]}`}
+                      aria-pressed={picked}
+                      onClick={() => onPick(panel.code)}
+                      className={`relative aspect-square overflow-hidden transition-all duration-300 ease-out ${
+                        joined ? 'rounded-none' : 'rounded-[3px]'
+                      } ${picked ? 'z-10 ring-2 ring-accent' : joined ? '' : 'ring-1 ring-line'}`}
+                      style={src
+                        ? { backgroundImage: `url(${src})`, backgroundSize: 'cover' }
+                        : { background: '#4a5058' }}
+                    >
+                      {/* The letter goes when they join: on the pattern it
+                          would be a mark on the artwork. */}
+                      <span className={`absolute left-0.5 top-0.5 rounded-sm bg-surface/70 px-0.5 text-[8px] font-semibold leading-tight text-txt transition-opacity duration-200 ${
+                        joined ? 'opacity-0' : 'opacity-100'
+                      }`}>
+                        {SET_LETTERS[q]}
+                      </span>
+                    </button>
+                  )
+                })}
+              </div>
+              {whole && (
+                <button
+                  type="button"
+                  data-use-all={set.id}
+                  aria-pressed={chosen}
+                  onPointerEnter={() => setJoining(set.id)}
+                  onPointerLeave={() => setJoining(null)}
+                  onFocus={() => setJoining(set.id)}
+                  onBlur={() => setJoining(null)}
+                  onClick={() => onPickSet(set.id)}
+                  className={`h-6 rounded text-[10px] font-medium transition-colors ${
+                    chosen ? 'bg-accent text-on-accent' : 'bg-fill text-txt-2 hover:bg-fill-2 hover:text-txt'
+                  }`}
+                >
+                  {chosen ? 'All 4 — chosen' : 'Use all 4'}
+                </button>
+              )}
+            </div>
+          )
+        })}
+      </div>
+      {loose.length > 0 && (
+        <div className={`mt-3 ${WIDE_SWATCHES}`}>
+          {loose.map((t) => {
+            const src = thumbFor(t.file, PATTERN_TEX)
+            return (
+              <button
+                key={t.code}
+                type="button"
+                title={t.code}
+                onClick={() => onPick(t.code)}
+                // Square, as the artwork is — see PanelGrid.
+                className={`${SWATCH} overflow-hidden ${
+                  !setValue && value === t.code ? 'ring-2 ring-accent' : 'ring-1 ring-line'
+                }`}
+                style={src ? { backgroundImage: `url(${src})`, backgroundSize: 'cover' } : { background: '#4a5058' }}
+              />
+            )
+          })}
+        </div>
+      )}
+    </Field>
+  )
+}
+
+/** `brush` is the sidebar's copy, where the fills are offered — see FillButtons. */
+export default function TileFields({ params: p, onChange, brush = false }) {
+  // Asked BEFORE the range, so not the range's sizes: every size some range is
+  // made in. A range that is not made in the one chosen says so on the range.
+  const sizes = tileSizesOffered()
+  const woods = p.size ? woodsFor(p.size) : []
+  // Only the Perforation range lays one over the veneer; Wood Classic is the
+  // veneer alone and is not asked.
+  const perforated = tileIsPerforated(p)
+  const perfs = perforated && p.size ? perforationsFor(p.size) : []
+  const printed = tileIsPattern(p)
+  const family = tileTypeOf(p.ttype)?.family ?? null
+  const patterns = family ? patternsFor(family) : []
+
+  useThumbs([...woods, ...perfs].map((x) => x.file))
+  // The printed families live a folder up from Wood Classic's, so they are
+  // warmed under their own root. Both end up in the one cache, keyed by the
+  // full path — see lib/tileThumbs.
+  useThumbs(patterns.map((x) => x.file), PATTERN_TEX)
+
   // Only a range that resolves its model BY (size, grid) has a grid to choose.
   // Temp and Univic Strip each name one file, so the control would be inert —
   // which is worse than absent, because an inert control looks broken.
+  // Every grid the MODELS are made in, not the chosen size's: the grid is asked
+  // before the size now, and every size comes in every grid.
   const asksGrid = !tileTypeOf(p.ttype).model
-  const grids = asksGrid ? tileGridsFor(p.size) : []
+  const grids = asksGrid ? tileGridsFor(null) : []
   const model = tileModelFor(p)
   // A file holding ONE tile is repeated into a field, and how many is the
   // user's to say. A file that is already a block is not offered the control,
@@ -130,22 +337,27 @@ export default function TileFields({ params: p, onChange }) {
   const drawn = p.size ? drawnPanelMm(p.size, tile) : null
   const spec = p.size ? TILE_SIZES[p.size] : null
   const over = drawn && spec ? (drawn.x / spec.panel.x - 1) * 100 : 0
+  // Nothing below the range until there is one: its options are its own.
+  const ranged = p.ttype != null
 
-  // One question at a time. Every field is on screen from the start and locks
-  // until the answers above it exist — see lib/gate.js. The order is the
-  // range's own (tileRequired), so it drops Grid for a range with its frame
-  // built in and swaps the facing for a fabric one, and the panel follows.
+  // One question at a time, in the client's order: X x Y, grid type, grid
+  // colour, tile size, thickness, range — and the range's own face under it.
+  // Every field is on screen from the start and locks until the answers above
+  // it exist — see lib/gate.js, and tileRequired for the order itself.
   //
   // `gate.before` rather than naming the key above by hand: Univic Strip has no
-  // Grid, and gating Thickness on a question that range never asks would leave
-  // it open with no Size chosen.
+  // Grid, and gating Size on a question that range never asks would leave it
+  // open with nothing above it chosen.
   const gate = gateOf(p, tileRequired(p))
   const waits = {
-    size: gate.before('size'),
     grid: gate.before('grid'),
+    gridColour: gate.before('gridColour'),
+    size: gate.before('size'),
     thickness: gate.before('thickness'),
-    tiles: gate('thickness'),
-    face: fabric ? gate.before('textile') : gate.before('wood'),
+    range: gate.before('ttype'),
+    face: printed
+      ? gate.before('pattern')
+      : fabric ? gate.before('textile') : gate.before('wood'),
     perforation: gate.before('perforation'),
   }
   // Whether a block is repeated into a field depends on the FILE, so it is not
@@ -159,31 +371,168 @@ export default function TileFields({ params: p, onChange }) {
   // Grid and a fabric one has no Perforation, and handing the explanation to a
   // field that is not rendered leaves the panel locked and silent.
   const order = [
+    ...(asksGrid ? ['grid', 'gridColour'] : []),
     'size',
-    ...(asksGrid ? ['grid'] : []),
     'thickness',
-    ...(asksTiles ? ['tiles'] : []),
-    'face',
-    ...(fabric ? [] : ['perforation']),
+    'range',
+    ...(ranged ? ['face'] : []),
+    ...(ranged && !(fabric || printed) && perforated ? ['perforation'] : []),
   ]
   const first = order.find((k) => waits[k])
   const lock = (k) => (waits[k] ? (k === first ? waits[k] : true) : null)
 
+  const offered = tileTypesOffered()
+  // printed ARTWORK only — a photographed family (Univic Strip) is one of the
+  // ranges, whatever machinery draws its face
+  const printedTypes = offered.filter((t) => t.range === 'pattern' && t.printed !== false)
+  // A range not made in the size or board already chosen is greyed out with
+  // the reason beside it — "600 × 600 only" — rather than hidden: the list
+  // stays the same list, and says why a row cannot be had.
+  const rangeOption = (t) => {
+    const note = tileRangeMisfit(t.id, { size: p.size, thickness: p.thickness })
+    return { value: t.id, label: t.label, disabled: !!note, ...(note ? { note } : {}) }
+  }
+
+  // A family that comes in SETS (Floral) is picked a set at a time or a panel
+  // at a time. Picking a single panel clears the set by NAME — reconcile holds
+  // `pattern` on the set's first panel while a set is chosen, so leaving
+  // patternSet behind would snap the pick straight back to panel A.
+  const hasSets = printed && patternSets(family).length > 0
+  // Univic Strip's panels: a Style, then a Colour. See StripPicker.
+  const styled = printed && patternStyles(family).length > 0
+  const chosenSet = patternSetOf(family, p.patternSet)
+  const pickPanel = (pattern) => onChange({ pattern, patternSet: null })
+  // The whole set starts the block at 2 x 2 — the smallest that shows it — and
+  // keeps a block that is already bigger, where it repeats. On a placed block
+  // that cannot grow into its neighbours, the set is still applied at the size
+  // it is rather than the whole change refused.
+  //
+  // `ttype` for the range viewer, which picks a set and its range in one
+  // click: whether the block repeats is then the NEW range's model's to say.
+  const pickSet = (id, ttype = p.ttype) => {
+    const set = { ...(ttype !== p.ttype ? { ttype } : {}), patternSet: id, pattern: `${id}_1` }
+    const m = ttype === p.ttype ? model : tileModelFor({ ...p, ttype })
+    if (m && (m.tilesInFile ?? 1) !== 1) return onChange(set)
+    if (onChange({ ...set, cols: Math.max(2, nx), rows: Math.max(2, nz) }) === false) onChange(set)
+  }
+
+  // THE RANGE VIEWER — every range and its prints in a big modal, opened from
+  // the Range field. A pick there is made at once, through the same onChange
+  // as everything here; when it closes after one, the form moves on from Range
+  // the way a pick in the field would, so the face just chosen is the step on
+  // screen. See TileRangeViewer.
+  const steps = useContext(StepsContext)
+  const [viewing, setViewing] = useState(false)
+  const pickedInViewer = useRef(false)
+  const viewerPick = (patch) => { pickedInViewer.current = true; return onChange(patch) }
+  const viewerPickSet = (id, ttype) => { pickedInViewer.current = true; pickSet(id, ttype) }
+  const closeViewer = () => {
+    setViewing(false)
+    if (pickedInViewer.current) steps?.chose('Range')
+    pickedInViewer.current = false
+  }
+
   return (
     <div className="space-y-3">
-      <Field label="Type">
-        <Choice
-          cols={2}
-          value={p.ttype}
-          options={tileTypesOffered().map((t) => ({ value: t.id, label: t.label }))}
-          onChange={(ttype) => onChange({ ttype })}
-        />
-      </Field>
+      {asksTiles && (
+        // Pinned open, as every product's X × Y is — see XYField.
+        <Field
+          pinned
+          label="Tiles X × Y"
+          hint={`${nx * nz} ${nx * nz === 1 ? 'tile' : 'tiles'}`}
+          help="How many tiles this block lays — X across, Y down. Inside a block they sit at the true module, so there is no joint between them."
+        >
+          {/* TYPED, not stepped: a count of 6 is quicker typed than pressed
+              for. The arrow keys still nudge it. */}
+          <div className="flex items-center gap-1.5" data-tiles-xy>
+            <div className="min-w-0 flex-1">
+              <Stepper
+                arrows={false}
+                value={nx}
+                min={TILE_FIELD.min}
+                max={TILE_FIELD.max}
+                step={1}
+                prefix={<AxisIcon axis="x" />}
+                ariaLabel="Tiles across (X)"
+                onChange={(cols) => onChange({ cols })}
+              />
+            </div>
+            <span aria-hidden="true" className="text-[12px] text-txt-3">×</span>
+            <div className="min-w-0 flex-1">
+              <Stepper
+                arrows={false}
+                value={nz}
+                min={TILE_FIELD.min}
+                max={TILE_FIELD.max}
+                step={1}
+                prefix={<AxisIcon axis="y" />}
+                ariaLabel="Tiles down (Y)"
+                onChange={(rows) => onChange({ rows })}
+              />
+            </div>
+          </div>
+          {/* Only once the grid and the size are chosen: the count is asked
+              first, and quoting a module before either answer exists would be
+              quoting the fallback model's. */}
+          {mod && p.size && (!asksGrid || p.grid != null) && (
+            <Note>
+              {Math.round(nx * mod.x)} × {Math.round(nz * mod.z)} mm on a{' '}
+              {Math.round(mod.x)} × {Math.round(mod.z)} mm module. Blocks snap to
+              that module, so two placed side by side share one tee.
+            </Note>
+          )}
+          {brush && <FillButtons type="tiles" />}
+        </Field>
+      )}
 
-      <Field label="Size" hint="mm" locked={lock('size')}>
+      {asksGrid && (
+        <Field label="Grid type" hint={p.grid != null ? gridLabel(p.grid) : '—'} locked={lock('grid')}>
+          {/* A different FILE, not a different finish. The types come from the
+              models on disk, so a grid with no model is not offered. */}
+          <Select
+            value={p.grid ?? ''}
+            options={[
+              { value: '', label: 'Choose a grid…', disabled: true },
+              ...grids.map((g) => ({ value: g, label: gridLabel(g) })),
+            ]}
+            onChange={(grid) => onChange({ grid })}
+          />
+          {/* Only once the manifests are in. Before that there is nothing for a
+              model to be missing from, and the warning would be inviting
+              somebody to rebuild a manifest that is fine. */}
+          {sizes.length > 0 && !grids.length && (
+            <Note tone="warn">No grid models found — run npm run manifest.</Note>
+          )}
+        </Field>
+      )}
+
+      {asksGrid && (
+        <Field label="Grid colour" hint={GRID_COLOURS[p.gridColour]?.label ?? '—'}
+          locked={lock('gridColour')}>
+          <Choice
+            cols={2}
+            value={p.gridColour}
+            options={Object.values(GRID_COLOURS).map((c) => ({
+              value: c.id,
+              label: (
+                <span className="inline-flex items-center gap-1.5">
+                  <span aria-hidden="true" className="h-2.5 w-2.5 rounded-full ring-1 ring-line"
+                    style={{ background: `#${c.hex.toString(16).padStart(6, '0')}` }} />
+                  {c.label}
+                </span>
+              ),
+            }))}
+            onChange={(gridColour) => onChange({ gridColour })}
+          />
+          <Note>{GRID_CAVEAT}</Note>
+        </Field>
+      )}
+
+      <Field label="Tile size" hint="mm" locked={lock('size')} summary={TILE_SIZES[p.size]?.label ?? null}>
         {/* Before the finishes, because it decides which folder they come from.
             Changing it does not clear a colour already chosen — both sizes
-            publish the same eight codes and the same twelve perforations. */}
+            publish the same eight codes and the same twelve perforations. It
+            DOES clear a range that is not made in it: see tileRangeMisfit. */}
         <Choice
           cols={2}
           value={p.size}
@@ -193,26 +542,6 @@ export default function TileFields({ params: p, onChange }) {
         {!sizes.length && <Note tone="warn">No panel sizes found — run npm run manifest.</Note>}
       </Field>
 
-      {asksGrid && (
-        <Field label="Grid" hint="exposed tee" locked={lock('grid')}>
-          {/* A different FILE, not a different finish. The widths come from the
-              models on disk, so a size with only one is not offered a choice it
-              does not have. */}
-          <Choice
-            cols={2}
-            value={p.grid}
-            options={grids.map((g) => ({ value: g, label: `${g} mm` }))}
-            onChange={(grid) => onChange({ grid })}
-          />
-          {/* Only once a size is chosen. Before that there is no size for a
-              model to be missing from, and the warning would be inviting
-              somebody to rebuild a manifest that is fine. */}
-          {p.size && !grids.length && (
-            <Note tone="warn">No grid model for this size — run npm run manifest.</Note>
-          )}
-        </Field>
-      )}
-
       <Field label="Thickness" hint={p.thickness ? `${p.thickness} mm` : '—'}
         locked={lock('thickness')}>
           {/* The BOARD, not the tee. It does not change the model — the supplied
@@ -221,7 +550,7 @@ export default function TileFields({ params: p, onChange }) {
           <Choice
             cols={3}
             value={p.thickness}
-            options={TILE_THICKNESSES.map((t) => ({ value: t, label: `${t} mm` }))}
+            options={tileThicknessesOffered().map((t) => ({ value: t, label: `${t} mm` }))}
             onChange={(thickness) => onChange({ thickness })}
           />
           <Note>
@@ -229,46 +558,100 @@ export default function TileFields({ params: p, onChange }) {
           </Note>
       </Field>
 
-      {asksTiles && (
-        <Field
-          label="Tiles"
-          hint={`${nx} × ${nz}`}
-          locked={lock('tiles')}
-          help="How many tiles this block lays. Inside a block they sit at the true module, so there is no joint between them."
-        >
-          <div className="grid grid-cols-2 gap-2">
-            <Stepper
-              value={nx}
-              min={TILE_FIELD.min}
-              max={TILE_FIELD.max}
-              step={1}
-              unit="across"
-              onChange={(cols) => onChange({ cols })}
-            />
-            <Stepper
-              value={nz}
-              min={TILE_FIELD.min}
-              max={TILE_FIELD.max}
-              step={1}
-              unit="down"
-              onChange={(rows) => onChange({ rows })}
-            />
-          </div>
-          {mod && (
-            <Note>
-              {nx * nz} {nx * nz === 1 ? 'tile' : 'tiles'} ·{' '}
-              {((nx * mod.x) / 1000).toFixed(2)} × {((nz * mod.z) / 1000).toFixed(2)} m on a{' '}
-              {Math.round(mod.x)} × {Math.round(mod.z)} mm module. Blocks snap to
-              that module, so two placed side by side share one tee.
-            </Note>
-          )}
-        </Field>
+      {/* A DROPDOWN, not a grid of buttons: ten ranges do not fit two columns,
+          and seven of the ten are printed families that arrived by dropping
+          folders in, so the list grows whenever artwork does.
+
+          The printed families sit under a caption inside the list, so the two
+          kinds are told apart without the field being split in two. Only when
+          both are present: a heading over the only rows there are says
+          nothing. */}
+      <Field label="Range" locked={lock('range')}
+        summary={ranged ? tileTypeOf(p.ttype).label : null}>
+        <Select
+          value={p.ttype ?? ''}
+          options={[
+            { value: '', label: 'Choose a range…', disabled: true },
+            ...offered.filter((t) => !printedTypes.includes(t)).map(rangeOption),
+            ...(printedTypes.length && offered.length > printedTypes.length
+              ? [{ value: '__printed', label: '— printed —', disabled: true }]
+              : []),
+            ...printedTypes.map(rangeOption),
+          ]}
+          onChange={(ttype) => onChange({ ttype })}
+        />
+        {/* The range's hint — "veneer lay-in tile" — with "View in detail"
+            beside it, as asked. UNDER the list rather than in the label's
+            corner: this Field is a <label>, which hands a click on its text to
+            the first button inside it, and that has to stay the list's. The
+            click stops here, too: in the sidebar's form a button in a step is
+            a choice, and opening the viewer would close the step. */}
+        <div className="mt-1.5 flex items-center justify-between gap-2">
+          <span data-range-hint className="min-w-0 text-[11px] leading-snug text-txt-3">
+            {ranged ? tileTypeOf(p.ttype).hint : null}
+          </span>
+          <button
+            type="button"
+            data-range-detail
+            onClick={(e) => { e.stopPropagation(); e.preventDefault(); setViewing(true) }}
+            className="inline-flex h-6 shrink-0 items-center gap-1.5 rounded-md border border-line px-2 text-[11px] font-medium text-txt-2 transition-colors hover:bg-fill hover:text-txt"
+          >
+            <svg viewBox="0 0 12 12" className="h-3 w-3" fill="none" stroke="currentColor" strokeWidth="1.3" aria-hidden="true">
+              <rect x="1.5" y="1.5" width="3.6" height="3.6" rx="0.6" />
+              <rect x="6.9" y="1.5" width="3.6" height="3.6" rx="0.6" />
+              <rect x="1.5" y="6.9" width="3.6" height="3.6" rx="0.6" />
+              <rect x="6.9" y="6.9" width="3.6" height="3.6" rx="0.6" />
+            </svg>
+            View in detail
+          </button>
+        </div>
+      </Field>
+      {viewing && (
+        <TileRangeViewer params={p} onChange={viewerPick} onPickSet={viewerPickSet} onClose={closeViewer} />
       )}
 
-      {/* The face. Present from the start rather than replaced by "Choose a
-          size to see the panels it comes in" — that sentence is now said by the
-          lock, in the place the answer is going to appear. */}
-      {fabric ? (
+      {/* The face — the range's own options, directly under it, and only once
+          there is a range: what a tile looks like depends entirely on which
+          range it is. */}
+      {!ranged ? null : hasSets ? (
+        <PatternSetPicker
+          family={family}
+          value={p.pattern}
+          setValue={p.patternSet ?? null}
+          onPick={pickPanel}
+          onPickSet={pickSet}
+          hint={chosenSet
+            ? `${chosenSet.name} · all 4`
+            : patternPanelName(family, p.pattern) ?? p.pattern ?? '—'}
+          locked={lock('face')}
+        />
+      ) : styled ? (
+        <StripPicker
+          family={family}
+          value={p.pattern}
+          onChange={(pattern) => onChange({ pattern })}
+          locked={lock('face')}
+        />
+      ) : printed ? (
+        /* ONE PICTURE, and that is the whole face. A printed tile has no base
+           colour under it and no perforation over it — which is why this range
+           asks one question where Wood Classic asks two. The chips are wide
+           because these are pictures rather than colours: a medallion at 36 px
+           square is a smudge, and telling four Heritage designs apart is the
+           entire job of this control. */
+        <PanelGrid
+          // Alpine Frost is a COLOUR; a CT design is a pattern
+          label={PHOTO_FAMILIES[family]?.field ?? 'Pattern'}
+          hint={p.pattern ?? '—'}
+          panels={patterns}
+          value={p.pattern}
+          onChange={(pattern) => onChange({ pattern })}
+          empty={`No artwork in ${family} — run npm run manifest.`}
+          art
+          dir={PATTERN_TEX}
+          locked={lock('face')}
+        />
+      ) : fabric ? (
         <LockedBlock locked={lock('face')}>
           {/* A fabric-faced tile wears ONE thing, and it is not a colour out
               of a grid: the range is 275 panels — five weaves crossed with 55
@@ -299,16 +682,18 @@ export default function TileFields({ params: p, onChange }) {
             locked={lock('face')}
           />
 
-          <PanelGrid
-            label="Perforation"
-            hint={p.perforation ?? '—'}
-            panels={perfs}
-            value={p.perforation}
-            onChange={(perforation) => onChange({ perforation })}
-            empty="No perforations in this size — run npm run manifest."
-            wide={wide}
-            locked={lock('perforation')}
-          />
+          {perforated && (
+            <PanelGrid
+              label="Perforation"
+              hint={p.perforation ?? '—'}
+              panels={perfs}
+              value={p.perforation}
+              onChange={(perforation) => onChange({ perforation })}
+              empty="No perforations in this size — run npm run manifest."
+              wide={wide}
+              locked={lock('perforation')}
+            />
+          )}
         </>
       )}
 
@@ -323,10 +708,15 @@ export default function TileFields({ params: p, onChange }) {
           the property. Baffles and clouds keep theirs, because those DO hang at
           a height somebody chooses. */}
 
-      <Note>
-        The perforation is painted over the base, not cut through it — the supplied
-        images are opaque JPEGs.
-      </Note>
+      {/* Only where there IS a perforation. It was said under every range —
+          the printed families, Designer Textile and Univic Strip included, none
+          of which has one — and noticed when Univic Strip arrived. */}
+      {ranged && perforated && !printed && !fabric && (
+        <Note>
+          The perforation is painted over the base, not cut through it — the supplied
+          images are opaque JPEGs.
+        </Note>
+      )}
 
       {/* Said plainly rather than left for someone to measure off a screenshot:
           the delivered model's tiles are 1265 x 1289 mm, which is neither

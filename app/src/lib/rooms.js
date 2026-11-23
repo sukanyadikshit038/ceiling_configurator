@@ -3,7 +3,7 @@
 // Rooms come from two sources and are normalised into one shape here, so
 // nothing downstream has to care which kind it is looking at:
 //
-//   'glb'         — a file in public/models/rooms/. Measured by
+//   'glb'         — a file in assets/models/rooms/. Measured by
 //                   scripts/build-manifest.mjs and read from manifest.json at
 //                   runtime. Drop a file in the folder and it appears in the
 //                   app; nothing about it is hardcoded (BRIEF §7).
@@ -17,9 +17,10 @@
 
 import { SCENARIOS } from './scenarios.js'
 import { DEFAULT_PITCH } from './grid.js'
+import { catalogUrl, modelUrl } from './assets.js'
+import { toMm } from './units.js'
 
-const BASE = import.meta.env?.BASE_URL ?? '/'
-const asset = (f) => `${BASE}models/${f}`
+const asset = modelUrl
 
 /** Filled by loadRooms(). Exported live so importers keep a stable reference. */
 export const ROOMS = []
@@ -27,7 +28,7 @@ export const ROOMS = []
 export const getRoom = (id) => ROOMS.find((r) => r.id === id) ?? ROOMS[0] ?? null
 
 const blurbOf = (c) =>
-  `${(c.maxX - c.minX).toFixed(1)} × ${(c.maxZ - c.minZ).toFixed(1)} m · ${c.y.toFixed(1)} m clear`
+  `${toMm(c.maxX - c.minX)} × ${toMm(c.maxZ - c.minZ)} mm · ${toMm(c.y)} mm clear`
 
 /** Title-case an id like 'office-open' into 'Office Open'. */
 const titleOf = (id) =>
@@ -112,7 +113,7 @@ export async function loadRooms() {
   ROOMS.length = 0
   ROOMS.push(...PROCEDURAL_ROOMS)
   try {
-    const res = await fetch(`${BASE}models/manifest.json`, { cache: 'no-cache' })
+    const res = await fetch(catalogUrl('models'), { cache: 'no-cache' })
     if (!res.ok) throw new Error(`manifest.json: ${res.status}`)
     const m = await res.json()
     for (const r of m.rooms ?? []) ROOMS.push(manifestRoom(r))

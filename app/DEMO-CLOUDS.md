@@ -40,9 +40,9 @@ remembered. Where a number depends on the room it says so.
 **Say** "Or a different one. Circle drift staggers the rows and hangs them at three heights."
 
 ### 4 · Change all of them at once — 0:28–0:44  ← the strongest beat
-**Do** **Select** tool → **Box select on** → drag a box over the whole ceiling.
-**On screen** Right panel: "23 clouds", then **ALL 23 — SAME PRODUCT · Every field below applies to all 23 at once."
-**Do** In that panel, Design → **CL-05**.
+**Do** **Select** tool → **Drag to select on** → drag a box over the whole ceiling → press **E** (or hover any cloud and click its pencil).
+**On screen** The editor: "23 clouds", then **ALL 23 — SAME PRODUCT · Every field below applies to all 23 at once."
+**Do** In that editor, Design → **CL-05**.
 **On screen** All 23 repaint together.
 **Say** "Select the lot, and every field applies to all of them. Change the artwork once — the whole ceiling follows."
 
@@ -61,7 +61,7 @@ remembered. Where a number depends on the room it says so.
 **Say** "Drop height is a slider or a typed number, fifty to two thousand millimetres."
 
 ### 8 · One panel on its own — 1:14–1:22  *(optional, drop if running long)*
-**Do** Click a single cloud → **Focus this cloud**.
+**Do** Click a single cloud → **Isolate**.
 **On screen** That panel alone against the ceiling.
 **Say** "And any one of them can be looked at on its own."
 
@@ -86,7 +86,7 @@ that needs building.
 choosing a layout the list closes on its own — but if you open it to browse,
 click the viewport before the camera move or it sits over the ceiling.
 
-**Beat 4 needs Box select ON.** Without it, dragging orbits the camera instead
+**Beat 4 needs Drag to select ON.** Without it, dragging orbits the camera instead
 of selecting. The panel says so, but on camera it looks like nothing happened.
 
 **Counts move with the room.** 20 / 23 above are for the 7.5 × 7.0 m office. A

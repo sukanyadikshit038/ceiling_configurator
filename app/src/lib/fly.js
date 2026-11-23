@@ -33,18 +33,30 @@
 // on Fly 4 and 0.438 on Fly 8, and the build refuses over half a millimetre.
 //
 // scripts/build-fly.mjs writes it; the supplied files are never touched, and
-// deleting public/models/Fly/simplified puts them back.
+// deleting assets/models/Fly/simplified puts them back.
 //
 // The finish is Designer Textiles, restricted to the ten FB3 shades in
-// public/textures/fly — see FLY_FABRICS. They are ten of the same 275 panels
+// assets/textures/fly — see FLY_FABRICS. They are ten of the same 275 panels
 // the baffles and clouds already offer, so a Fly in FB3 Rust 4 is the same
 // cloth at the same scale as a baffle in it.
+//
+// Then Statement Solution, as the Pebble has it — "ok same like pebble": the
+// supplied "Statement Solution (Fly & Pebble Series)" collections as a second
+// series, one texture for the whole Fly, and any wing its own (see "one wing's
+// own colour"). Its fabrics go on as the FB3 cloth does, by the wings' own
+// unwrap at true scale; its prints are pictures of one piece of felt, laid on
+// each wing alone by plan (see "the prints").
 
 import * as THREE from 'three'
+import { cleanPieceTurns } from './pieceTurns.js'
 import { COLOUR_FAMILIES, CLOUD_HARDWARE_FINISH } from './catalog.js'
 import { TEXTILE_SHEET, loadTextileSheet, panelFor, textileReady } from './textiles.js'
+import { assetUrl, catalogUrl, modelUrl } from './assets.js'
+import { convexHull } from './hull.js'
+import { markFittings } from './fittings.js'
+import { loadStatementTexture, statementTexture } from './pebbleStatement.js'
+import { flyPresetFor, flyPresetFinish } from './flyPresets.js'
 
-const BASE = import.meta.env?.BASE_URL ?? '/'
 
 /**
  * How far a Fly hangs below the slab, in metres — to the top of the assembly.
@@ -85,7 +97,7 @@ export function applyFlyManifest(list) {
 
 export async function loadFlyManifest() {
   try {
-    const res = await fetch(`${BASE}models/manifest.json`, { cache: 'no-cache' })
+    const res = await fetch(catalogUrl('models'), { cache: 'no-cache' })
     if (!res.ok) throw new Error(String(res.status))
     return applyFlyManifest((await res.json()).fly)
   } catch (e) {
@@ -102,7 +114,7 @@ export async function loadFlyManifest() {
  * The ten shades Fly is offered in — all FB3, all already in the 275.
  *
  * A shortlist, not a new range: these are the files in
- * public/textures/fly/designer-textile/FB3, named there as <Group>_FB3_<n> and
+ * assets/textures/fly/designer-textile/FB3, named there as <Group>_FB3_<n> and
  * keyed here the way the textile map keys them, FB3_<Group>_<n>. Restricting
  * the picker to them is the whole difference between Fly's finish and a cloud's.
  */
@@ -130,7 +142,7 @@ export function flyFabricUrl(key) {
   if (!FLY_FABRICS.includes(key)) return null
   const m = /^(FB\d)_(.+)_(\d+)$/.exec(key)
   if (!m) return null
-  return `${BASE}textures/fly/designer-textile/${m[1]}/${m[2]}_${m[1]}_${m[3]}.jpg`
+  return assetUrl(`textures/fly/designer-textile/${m[1]}/${m[2]}_${m[1]}_${m[3]}.jpg`)
 }
 
 // ---------------------------------------------------------------------------
@@ -160,25 +172,33 @@ export function flyFabricUrl(key) {
  *
  * Deduplicated on plan position: a fixing is modelled as two nested pieces (13
  * mm over 10 mm) at the same spot, and two rods in one hole would z-fight.
+ *
+ * Exported for lib/pebble, which hangs the same way from its own four fixings.
+ * `slack` is how far under the top a fixing may stop and still count: 2 mm
+ * for a Fly; the Pebble's two pairs of fixings are modelled 2.8 mm apart.
  */
-function hangersOf(object, box) {
+export const HANGER_SAME_M = 0.005
+export function hangersOf(object, box, slack = 0.002) {
   const top = box.max.y
-  const found = new Map()
+  const found = []
   object.traverse((o) => {
     if (!o.isMesh || !o.geometry?.attributes?.position) return
     const bb = new THREE.Box3().setFromObject(o)
     // Has to reach the slab. 2 mm of slack, because the nested inner piece
     // stops a hair short of the outer one.
-    if (top - bb.max.y > 0.002) return
+    if (top - bb.max.y > slack) return
     const s = bb.getSize(new THREE.Vector3())
     const c = bb.getCenter(new THREE.Vector3())
-    // One rod per PLACE, at the widest section found there.
-    const key = `${Math.round(c.x * 200)}|${Math.round(c.z * 200)}`
-    const prev = found.get(key)
+    // One rod per PLACE, at the widest section found there. A place is
+    // within HANGER_SAME_M of one already found — by distance, not a 5 mm
+    // grid: 2 Ring Rounded's block and rod at one fixing, 0.3 mm apart, fell
+    // either side of a grid line and got a wire each.
+    const prev = found.find((h) => Math.abs(h.x - c.x) < HANGER_SAME_M && Math.abs(h.z - c.z) < HANGER_SAME_M)
     if (prev && prev.w >= s.x) return
-    found.set(key, { x: c.x, z: c.z, w: s.x, d: s.z })
+    if (prev) Object.assign(prev, { x: c.x, z: c.z, w: s.x, d: s.z })
+    else found.push({ x: c.x, z: c.z, w: s.x, d: s.z })
   })
-  return [...found.values()]
+  return found
 }
 
 const loaded = new Map()   // model id -> built fly
@@ -192,7 +212,7 @@ export function subscribeFlyModel(fn) {
 
 export const flyModel = (id) => loaded.get(id) ?? null
 
-const asset = (f) => `${BASE}models/${f.split('/').map(encodeURIComponent).join('/')}`
+const asset = modelUrl
 
 /**
  * One material for every part of a Fly that is not felt, whatever its own file
@@ -288,12 +308,30 @@ export function loadFlyModel(id) {
       mesh.geometry.computeBoundingBox()
     }
 
+    // WHICH WING each mesh is, for a wing's own colour: the meshes of one wing
+    // share its place in plan — Fly 8's edge strips are meshes of their own,
+    // on their wing's centre — so they are grouped by it, and numbered the
+    // same way every load. Then each wing's outline, to pick it on the ceiling
+    // and to draw it in the editor; and its PLAN as a second set of UVs, which
+    // a Statement Solution print is laid by (see "the prints").
+    const groups = groupWings(wings)
+    wings.forEach((m, i) => { m.userData.wingIndex = groups.index[i]; planUv1(m.geometry) })
+    const outlines = wingOutlines(wings, groups.count)
+    // Each wing's fitting — its round plate and the stack up to the rail —
+    // so it turns with its wing, about where it meets the rail (lib/fittings).
+    markFittings(object.children.filter((m) => !m.userData.flyWing), wings, outlines, 'wingIndex')
+
     const box = new THREE.Box3().setFromObject(object)
     const size = box.getSize(new THREE.Vector3())
     const built = {
       id, size: entry.size, object, wings,
       hangers: hangersOf(object, box),
       extent: { x: size.x, y: size.y, z: size.z },
+      // How the cloth goes on, measured once here, in metres, off the wings'
+      // own unwrap — see wingCrop.
+      wingCrop: wingCrop(wings),
+      wingCount: groups.count,
+      outlines,
     }
     loaded.set(id, built)
     listeners.forEach((l) => l())
@@ -303,6 +341,76 @@ export function loadFlyModel(id) {
   coming.set(id, promise)
   promise.catch((e) => { console.warn('[fly]', e.message); coming.delete(id) })
   return promise
+}
+
+// ---------------------------------------------------------------------------
+// the product
+// ---------------------------------------------------------------------------
+
+// ---------------------------------------------------------------------------
+// which wing is which
+// ---------------------------------------------------------------------------
+
+/**
+ * The wing meshes grouped by their place in plan — within 5 cm is one wing —
+ * and numbered along x, then z: { index: [wing of each mesh], count }. The
+ * same numbers every load, since the file is the same file.
+ */
+export function groupWings(meshes, near = 0.05) {
+  const centres = meshes.map((m) => {
+    const b = m.geometry.boundingBox ?? (m.geometry.computeBoundingBox(), m.geometry.boundingBox)
+    return [(b.min.x + b.max.x) / 2, (b.min.z + b.max.z) / 2]
+  })
+  const groups = []
+  const of = centres.map((c) => {
+    let k = groups.findIndex((g) => Math.hypot(g[0] - c[0], g[1] - c[1]) < near)
+    if (k < 0) { groups.push(c); k = groups.length - 1 }
+    return k
+  })
+  const order = groups.map((c, i) => ({ c, i })).sort((a, b) => a.c[0] - b.c[0] || a.c[1] - b.c[1])
+  const renumber = new Map(order.map(({ i }, n) => [i, n]))
+  return { index: of.map((g) => renumber.get(g)), count: groups.length }
+}
+
+/**
+ * Each wing's outline in plan: { index, ring, y, centre }, the shape
+ * pebbleOutlines gives a pebble, so the same ray test picks either (pebbleOnRay).
+ */
+export function wingOutlines(meshes, count) {
+  const out = []
+  for (let i = 0; i < count; i++) {
+    const pts = []
+    let lo = Infinity
+    let hi = -Infinity
+    for (const m of meshes) {
+      if (m.userData.wingIndex !== i) continue
+      const pos = m.geometry.attributes.position
+      const step = Math.max(1, Math.ceil(pos.count / 4000))
+      for (let k = 0; k < pos.count; k += step) pts.push([pos.getX(k), pos.getZ(k)])
+      lo = Math.min(lo, m.geometry.boundingBox.min.y)
+      hi = Math.max(hi, m.geometry.boundingBox.max.y)
+    }
+    const ring = convexHull(pts)
+    const xs = ring.map((q) => q[0])
+    const zs = ring.map((q) => q[1])
+    out.push({
+      index: i, ring, y: (lo + hi) / 2,
+      centre: [(Math.min(...xs) + Math.max(...xs)) / 2, (Math.min(...zs) + Math.max(...zs)) / 2],
+    })
+  }
+  return out
+}
+
+/** A wing's plan, in metres in the Fly's frame, as its second UVs (uv1). */
+export function planUv1(geometry) {
+  const pos = geometry.attributes.position
+  const uv = new Float32Array(pos.count * 2)
+  for (let i = 0; i < pos.count; i++) {
+    uv[i * 2] = pos.getX(i)
+    uv[i * 2 + 1] = pos.getZ(i)
+  }
+  geometry.setAttribute('uv1', new THREE.BufferAttribute(uv, 2))
+  return geometry
 }
 
 // ---------------------------------------------------------------------------
@@ -325,9 +433,15 @@ const FLY_REQUIRED = [
   ['size', 'Size'],
   ['colour', 'Fabric'],
 ]
+// With the Presets series chosen the fabric question is which preset — the
+// same answer (a preset sets the colour), asked in its own word.
+const FLY_REQUIRED_PRESET = [
+  ['size', 'Size'],
+  ['colour', 'Preset'],
+]
 
 /** What a Fly must answer, in panel order. See lib/gate.js. */
-export const flyRequired = () => FLY_REQUIRED
+export const flyRequired = (p) => (p?.preset != null ? FLY_REQUIRED_PRESET : FLY_REQUIRED)
 
 export function flyMissingFields(p) {
   return flyRequired(p).filter(([k]) => p?.[k] == null).map(([, label]) => label)
@@ -335,23 +449,154 @@ export function flyMissingFields(p) {
 
 export const flyReadyToPlace = (p) => flyMissingFields(p).length === 0
 
-/** The one family a Fly is faced in. A list of one, so the panel reads the same. */
-export const FLY_FAMILIES = ['designer-textiles']
+/**
+ * The series a Fly is faced in: Designer Textiles, its ten FB3 shades; and
+ * Statement Solution, the collections supplied for the Fly and the Pebble.
+ */
+export const FLY_FAMILIES = ['designer-textiles', 'statement-solution']
 
-/** Normalise a Fly spec — the Fly counterpart of reconcile(). */
-export function reconcileFly(p = {}) {
-  const size = flySizes().includes(p.size) ? p.size : null
+/**
+ * The series an ORDINARY Fly can wear — chosen in the panel, painted on, set
+ * by a group's edit. Statement Solution is the PRESETS only, for now (see
+ * PEBBLE_OWN_FAMILIES in lib/pebble.js): a Fly wears one of its textures only
+ * as a preset (lib/flyPresets.js); one mixed by hand is reset (reconcileFly).
+ */
+export const FLY_OWN_FAMILIES = ['designer-textiles']
+
+/**
+ * What a Fly mixed by hand in Statement Solution is given instead — "reset
+ * them to default fabric": Designer Textiles FB3_Neutral_11, as the Fly's
+ * layouts are placed in.
+ */
+export const FLY_RESET_FINISH = Object.freeze({ family: 'designer-textiles', colour: 'FB3_Neutral_11' })
+
+/**
+ * What it comes in, in a series: the ten shades — each a swatch of its own
+ * colour once the fabric map has loaded — or Statement Solution's textures.
+ */
+export const flyColours = (family = 'designer-textiles') => (family === 'statement-solution'
+  ? COLOUR_FAMILIES['statement-solution']?.swatches ?? []
+  : FLY_FABRICS.map((code) => ({ code, label: code, hex: panelFor(code)?.hex ?? '#c9c9c9' })))
+
+/**
+ * A finish by its code, with its series — in `family` only, or the first that
+ * has it. Ask with the family where there is one: FB3_Blue_2 is one of the ten
+ * AND in Circular Rhythm.
+ */
+export function flyColourOf(code, family = null) {
+  if (code == null) return null
+  for (const f of family ? [family] : FLY_FAMILIES) {
+    const sw = flyColours(f).find((s) => s.code === code)
+    if (sw) return { ...sw, family: f }
+  }
+  return null
+}
+
+/** Is a code one of a series', as far as is known yet? The list may not have loaded. */
+function offered(code, family) {
+  if (code == null) return false
+  if (family === 'statement-solution') {
+    return !flyColours(family).length || !!flyColourOf(code, family)
+  }
   // Not ready and not a real key are different states, and only the second is a
   // reason to drop one: the textile map is fetched, so a spec loaded before it
   // lands must not have its fabric taken away.
-  const colour = textileReady()
-    ? (FLY_FABRICS.includes(p.colour) && panelFor(p.colour) ? p.colour : null)
-    : p.colour ?? null
+  return textileReady() ? FLY_FABRICS.includes(code) && !!panelFor(code) : true
+}
+
+// ---------------------------------------------------------------------------
+// one wing's own colour
+// ---------------------------------------------------------------------------
+//
+// "Same like pebble": a wing can wear a colour of its own, as a pebble can —
+// in the editor, off a plan of the wings, or with the paint tool, a left
+// click for the wing under it and a right click for the whole Fly. Colour
+// only. `wingOverrides` is keyed by the wing's number (wingIndex, the same
+// wing every load) and holds only a colour that DIFFERS from the Fly's, in
+// the Fly's own series; a new colour for the whole Fly clears them (store
+// update), and so does a new series.
+
+/** How many wings a Fly has: the number in its name. */
+export const flyWingCountOf = (p) => (p?.size === 8 ? 8 : 4)
+
+/** The colour one wing wears: its own, or the Fly's. */
+export const flyColourAt = (p, index) => p?.wingOverrides?.[index]?.colour ?? p?.colour ?? null
+
+/** A Fly's wings counted by colour, most first, the Fly's own first on a tie: [{ colour, n }]. */
+export function flyMix(p) {
+  const counts = new Map()
+  for (let i = 0; i < flyWingCountOf(p); i++) {
+    const c = flyColourAt(p, i)
+    counts.set(c, (counts.get(c) ?? 0) + 1)
+  }
+  return [...counts].map(([colour, n]) => ({ colour, n }))
+    .sort((a, b) => b.n - a.n || (b.colour === p?.colour) - (a.colour === p?.colour) || String(a.colour).localeCompare(String(b.colour)))
+}
+
+/** Only real entries: a wing that exists, a colour of the Fly's series, not the Fly's own. */
+function cleanWingOverrides(p, colour, family) {
+  const out = {}
+  const n = flyWingCountOf(p)
+  for (const [k, ov] of Object.entries(p?.wingOverrides ?? {})) {
+    const i = Number(k)
+    if (!Number.isInteger(i) || i < 0 || i >= n) continue
+    const c = ov?.colour
+    if (c == null || c === colour || !offered(c, family)) continue
+    out[i] = { colour: c }
+  }
+  return out
+}
+
+// ---------------------------------------------------------------------------
+// presets
+// ---------------------------------------------------------------------------
+//
+// A finished design, every wing's texture set — see lib/flyPresets.js. As the
+// Pebble's (lib/pebble.js), `preset` is one of three things:
+//   null      an ordinary Fly;
+//   ''        the Presets series chosen, no preset yet (the brush only): no
+//             colour, so the panel asks which preset, as it asks a fabric;
+//   an id     THAT design, and LOCKED: whatever a change says about the
+//             size, the series, the colour or any wing, it is given the
+//             preset's again here. Every change to a Fly — the editor, a
+//             group's edit, the paint tool, a document read back — comes
+//             through this function, so the lock is one rule in one place.
+// An ORDINARY Fly in Statement Solution — mixed by hand before the
+// hand-picked textures were withdrawn, or wearing a preset since withdrawn —
+// is reset to FLY_RESET_FINISH, its wings' own colours with it: the series is
+// presets only, for now (FLY_OWN_FAMILIES).
+
+/** Normalise a Fly spec — the Fly counterpart of reconcile(). */
+export function reconcileFly(p = {}) {
+  const preset = flyPresetFor(p.preset)
+  if (preset) return { ...reconcileFlyOwn({ ...p, ...flyPresetFinish(preset) }), preset: preset.id }
+  if (p.preset === '') {
+    return { ...reconcileFlyOwn({ ...p, family: 'statement-solution', colour: null, wingOverrides: {} }), preset: '' }
+  }
+  // An ordinary Fly carries no `preset` at all, so a Fly saved before there
+  // were presets reads back exactly as it was written — unless it was in
+  // Statement Solution, which is presets only now: reset, as asked.
+  const { preset: _none, ...own } = p
+  if (own.family === 'statement-solution') {
+    return reconcileFlyOwn({ ...own, ...FLY_RESET_FINISH, wingOverrides: {} })
+  }
+  return reconcileFlyOwn(own)
+}
+
+function reconcileFlyOwn(p = {}) {
+  const size = flySizes().includes(p.size) ? p.size : null
+  // The series asked for, or Designer Textiles, which every Fly was before
+  // there was a choice; and a colour only of that series.
+  const family = FLY_FAMILIES.includes(p.family) ? p.family : 'designer-textiles'
+  const colour = offered(p.colour, family) ? p.colour : null
   return {
     ...p,
     size,
-    family: 'designer-textiles',
+    family,
     colour,
+    wingOverrides: cleanWingOverrides({ ...p, size }, colour, family),
+    // Each wing turned of its own (lib/pieceTurns), tidied to the size's wings.
+    pieceTurns: cleanPieceTurns(p.pieceTurns, size == null ? null : flyWingCountOf({ size })),
     drop: Math.min(FLY_DROP.max, Math.max(FLY_DROP.min,
       Number.isFinite(p.drop) ? p.drop : FLY_DROP.default)),
     rot: FLY_ROTATIONS.includes(p.rot) ? p.rot : 0,
@@ -377,42 +622,195 @@ export function flyExtent(p) {
 }
 
 /** The cells it takes up, at a given grid pitch. */
+//
+// UNTURNED, whatever p.rot says: footprint() turns a set's cells by its own
+// rot, so cells turned here as well were turned twice. See pebbleCells.
 export function flyCells(p, pitch) {
-  const e = flyExtent(p)
+  const e = flyExtent({ ...p, rot: 0 })
   return {
     ci: Math.max(1, Math.round(e.length / pitch)),
     cj: Math.max(1, Math.round(e.width / pitch)),
   }
 }
 
+// How finely wingCrop looks for the place to put a seam: 1/512 of a repeat.
+const SEAM_STEPS = 512
+const SEAM_BINS = 2048
+
 /**
- * A fabric face for one Fly wing, cropped at TRUE SCALE.
+ * The offset, along one axis of the map, whose seams cut the least wing.
  *
- * The same 1200 x 2800 mm sheet a baffle fin is a strip of and a cloud is a
- * patch of. A wing is 456 x 585 mm, so it shows 456 x 585 mm of real cloth and
- * a Fly in FB3 Rust 4 matches a baffle in it.
- *
- * Every wing takes the SAME crop, centred. They are separate objects on separate
- * arms rather than a continuous surface, so there is no seam for a varied crop
- * to hide and a varied one would only make four wings of one product look like
- * four different pieces of cloth.
+ * `spans` is each triangle's [min, max] along this axis with its area, `r` the
+ * repeat. With the sheet repeating, its seams fall where `uv * r + offset` is a
+ * whole number. A triangle is cut by a seam that falls strictly inside its
+ * span, so each candidate offset costs the area of every triangle its seams
+ * cut. Measured once along the axis (a sweep over SEAM_BINS bins), then summed
+ * for each offset. Ties go to the offset that centres the wing on the sheet.
  */
-export async function flyWingTexture(key, { wing } = {}) {
+function seamOffset(spans, r) {
+  let lo = Infinity
+  let hi = -Infinity
+  for (const [a, b] of spans) { if (a < lo) lo = a; if (b > hi) hi = b }
+  if (!(hi > lo)) return 0.5 - r * lo
+  const bin = (x) => Math.min(SEAM_BINS - 1, Math.max(0, Math.floor(((x - lo) / (hi - lo)) * SEAM_BINS)))
+  const cut = new Float64Array(SEAM_BINS + 1)
+  for (const [a, b, area] of spans) {
+    const b0 = bin(a)
+    const b1 = bin(b)
+    if (b1 > b0) { cut[b0 + 1] += area; cut[b1 + 1] -= area }
+  }
+  for (let j = 1; j <= SEAM_BINS; j++) cut[j] += cut[j - 1]
+  const cost = (o) => {
+    let sum = 0
+    for (let k = Math.ceil(lo * r + o); k <= Math.floor(hi * r + o); k++) {
+      const s = (k - o) / r
+      if (s > lo && s < hi) sum += cut[bin(s)]
+    }
+    return sum
+  }
+  const centred = 0.5 - (r * (lo + hi)) / 2
+  const away = (o) => Math.abs((((o - centred) % 1) + 1.5) % 1 - 0.5)
+  let best = centred
+  let bestCost = cost(centred)
+  for (let i = 0; i < SEAM_STEPS; i++) {
+    const o = i / SEAM_STEPS
+    const c = cost(o)
+    if (c < bestCost - 1e-12 || (Math.abs(c - bestCost) <= 1e-12 && away(o) < away(best))) { best = o; bestCost = c }
+  }
+  return best
+}
+
+/**
+ * How a Fly's cloth goes on its wings, at TRUE SCALE: the repeat and offset,
+ * measured off the wings themselves.
+ *
+ * Reported: "in fly, designer textile, the textures are appearing bigger than
+ * what we want them to be". The crop assumed one unit of the wing's UVs was one
+ * wing, 456 x 585 mm, and laid that much cloth over it. But the unwrap the
+ * model came with draws a wing at about 1.77 m to one unit — its two faces,
+ * 595 x 545 mm each, in corners of the square and its edges in strips round the
+ * rest — so the cloth was stretched 3.4 times. The unwrap itself is good: even
+ * across the whole wing, and it follows the wing's bend.
+ *
+ * SCALE: metres of wing per unit of UV, sqrt(surface / UV area) over every wing
+ * triangle; the unwrap is even, so one number serves the whole wing. One unit
+ * of u then takes that much of the sheet's 2.8 m side (the sheet arrives turned
+ * a quarter, so its canvas X is the 2800 mm side) and one of v that much of the
+ * 1.2 m side.
+ *
+ * THE SEAM: 1.77 m is more than the sheet's 1.2 m, so across it the sheet
+ * repeats once. Where is chosen, by seamOffset. For these files that puts it in
+ * the gap between the two faces, so neither face is cut, and only the 5-10 mm
+ * edge strips cross it. Along the 2.8 m side the wing fits whole, centred.
+ *
+ * Every wing takes the SAME crop. They are separate objects on separate arms,
+ * so there is no seam between them for a varied crop to hide, and a varied one
+ * would only make four wings of one product look like four pieces of cloth.
+ *
+ * Null for wings with no UVs, and the wings then keep their flat colour.
+ */
+export function wingCrop(wings, sheet = TEXTILE_SHEET) {
+  const spans = [[], []]
+  let area = 0
+  let uvArea = 0
+  const a = new THREE.Vector3()
+  const b = new THREE.Vector3()
+  const c = new THREE.Vector3()
+  for (const m of wings ?? []) {
+    const g = m.geometry
+    const pos = g?.attributes?.position
+    const uv = g?.attributes?.uv
+    if (!pos || !uv) continue
+    const at = (k) => (g.index ? g.index.getX(k) : k)
+    const n = g.index ? g.index.count : pos.count
+    for (let t = 0; t + 2 < n; t += 3) {
+      const i0 = at(t)
+      const i1 = at(t + 1)
+      const i2 = at(t + 2)
+      a.fromBufferAttribute(pos, i0)
+      b.fromBufferAttribute(pos, i1).sub(a)
+      c.fromBufferAttribute(pos, i2).sub(a)
+      const A = b.cross(c).length() / 2
+      const u0 = uv.getX(i0); const u1 = uv.getX(i1); const u2 = uv.getX(i2)
+      const v0 = uv.getY(i0); const v1 = uv.getY(i1); const v2 = uv.getY(i2)
+      area += A
+      uvArea += Math.abs((u1 - u0) * (v2 - v0) - (u2 - u0) * (v1 - v0)) / 2
+      spans[0].push([Math.min(u0, u1, u2), Math.max(u0, u1, u2), A])
+      spans[1].push([Math.min(v0, v1, v2), Math.max(v0, v1, v2), A])
+    }
+  }
+  if (!(uvArea > 0) || !(area > 0)) return null
+  const scale = Math.sqrt(area / uvArea)
+  const repeat = [scale / sheet.h, scale / sheet.w]
+  return { scale, repeat, offset: [seamOffset(spans[0], repeat[0]), seamOffset(spans[1], repeat[1])] }
+}
+
+/**
+ * A fabric face for a Fly's wings, at TRUE SCALE, from the crop wingCrop
+ * measured: the same 1200 x 2800 mm sheet a baffle fin is a strip of and a
+ * cloud is a patch of, so a Fly in FB3 Rust 4 matches a baffle in it.
+ *
+ * The sheet's own texture repeats (RepeatWrapping, see loadTextileSheet), which
+ * is what lets the crop run past its 1.2 m side.
+ */
+export async function flyWingTexture(key, crop) {
+  if (!crop) return null
   const sheet = await loadTextileSheet(key)
   if (!sheet) return null
-  const w = wing ?? { length: 0.585, width: 0.456 }
-  // The sheet arrives turned a quarter: its canvas X is the 2800 mm side and
-  // its Y the 1200 mm side.
-  const rx = Math.min(1, w.length / TEXTILE_SHEET.h)
-  const ry = Math.min(1, w.width / TEXTILE_SHEET.w)
   // Cloned so this Fly holds its own crop; a clone shares its Source, so every
   // Fly wearing one fabric is still a single upload.
   const tex = sheet.tex.clone()
-  tex.repeat.set(rx, ry)
-  tex.offset.set((1 - rx) / 2, (1 - ry) / 2)
+  tex.repeat.set(crop.repeat[0], crop.repeat[1])
+  tex.offset.set(crop.offset[0], crop.offset[1])
   tex.needsUpdate = true
   return tex
 }
 
 /** Is this spec faced in photographed cloth? Always, for now — but asked. */
 export const flyIsFabric = (p) => COLOUR_FAMILIES[p?.family]?.sheet === true
+
+// ---------------------------------------------------------------------------
+// the prints
+// ---------------------------------------------------------------------------
+//
+// A Statement Solution PRINT is a picture of one piece of felt, so on a Fly it
+// goes on each wing alone, as on a Pebble each pebble: by the wing's plan (its
+// second UVs, planUv1), centred on the wing, all wings at one scale — the
+// square as wide as the widest wing is across, so a wing shows the picture
+// whole. A Statement FABRIC goes on as the FB3 cloth does, by wingCrop: it is
+// the same kind of 1200 x 2800 mm sheet, built turned a quarter as the textile
+// sheets are turned.
+
+/** The side of a print's square, in metres: the widest wing's widest span. */
+export function wingPrintSide(outlines) {
+  let side = 0
+  for (const o of outlines ?? []) {
+    const xs = o.ring.map((q) => q[0])
+    const zs = o.ring.map((q) => q[1])
+    side = Math.max(side, Math.max(...xs) - Math.min(...xs), Math.max(...zs) - Math.min(...zs))
+  }
+  return side || 0.6
+}
+
+/**
+ * A Statement Solution face for ONE wing: a fabric cut by the wings' crop, or
+ * a print laid on this wing's plan. A clone of the shared texture. Null when
+ * there is nothing to lay.
+ */
+export async function flyStatementTexture(key, crop, outline, side) {
+  const t = statementTexture(key)
+  const base = await loadStatementTexture(key)
+  if (!t || !base) return null
+  const tex = base.clone()
+  if (t.kind === 'print' && outline) {
+    tex.channel = 1
+    tex.repeat.set(1 / side, 1 / side)
+    tex.offset.set(0.5 - outline.centre[0] / side, 0.5 - outline.centre[1] / side)
+  } else {
+    if (!crop) return null
+    tex.repeat.set(crop.repeat[0], crop.repeat[1])
+    tex.offset.set(crop.offset[0], crop.offset[1])
+  }
+  tex.needsUpdate = true
+  return tex
+}

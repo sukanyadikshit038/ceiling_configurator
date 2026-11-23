@@ -16,9 +16,13 @@
 // can produce an overlapping or off-grid layout.
 
 import {
-  MM, BAFFLE_TYPES, defaultBaffleParams, baffleCells, finPitch,
+  MM, BAFFLE_TYPES, defaultBaffleParams, baffleCells, finPitch, borrowsModel,
 } from './catalog.js'
 import { defaultCloudParams, cloudCells } from './clouds.js'
+import { TILE_SIZES, TILE_FIELD, emptyTileParams, reconcileTile, tileCells } from './tiles.js'
+import { defaultFlyParams, flyCells } from './fly.js'
+import { defaultPebbleParams, defaultPebbleModel, pebbleCells } from './pebble.js'
+import { PEBBLE_PRESETS, pebblePresetFor, presetLabel, designProductOf } from './pebblePresets.js'
 
 const clamp = (v, lo, hi) => Math.min(hi, Math.max(lo, v))
 
@@ -118,7 +122,11 @@ function row(params, g, { gapMm = 300, marginMm = 300, atJ = null,
   return Array.from({ length: n }, (_, k) => [i0 + k * step, j])
 }
 
-/** One centred item — used when a catalogue set is already room-sized. */
+/**
+ * One centred item — used when a catalogue set is already room-sized, and for
+ * the Fly designs, each a finished piece on its own rather than a pattern to
+ * repeat.
+ */
 function centred(params, g, { cells = baffleCells } = {}) {
   const { ci, cj } = cells(params, g.pitch)
   if (ci > g.cols || cj > g.rows) return []
@@ -175,6 +183,32 @@ function ring(params, g, { gapMm = 300, marginMm = 300, cells = baffleCells } = 
 }
 
 /**
+ * A finished design's card, in the bar of the product it is (`bar`, see
+ * designProductOf): ONE of it, in the middle of the ceiling. Drawn by the
+ * Pebble's code whichever bar it is in, so it places `pebble` items.
+ *
+ * It never takes over the brush (`adopts: false`). In another product's bar
+ * that is the rule already; in the Pebble's own, a design is not something
+ * the sidebar can specify — its model is the design's alone — so a brush
+ * carrying it would be a Pebble the fields cannot show.
+ */
+function designCard(id, bar) {
+  const design = pebblePresetFor(id)
+  return {
+    key: `${bar}-${id}`,
+    type: bar,
+    places: 'pebble',
+    adopts: false,
+    label: presetLabel(design),
+    hint: `One ${presetLabel(design)}, a finished design, in the middle of the ceiling`,
+    // The model named up front: it is placed by its size before the
+    // reconcile that would set it.
+    product: () => ({ ...defaultPebbleParams(), model: design.model, preset: id, drop: 0.35 }),
+    arrange: (params, g) => centred(params, g, { cells: pebbleCells }),
+  }
+}
+
+/**
  * A quincunx over the middle: one in the centre and four on the diagonals.
  *
  * Five, and not a number that depends on the room. A cluster is a feature, and
@@ -191,6 +225,59 @@ function cluster(params, g, { gapMm = 300, cells = baffleCells } = {}) {
     .map(([di, dj]) => [cI + di * stepI, cJ + dj * stepJ])
     .filter(([i, j]) => i >= 0 && j >= 0 && i + ci <= g.cols && j + cj <= g.rows)
 }
+
+// ---------------------------------------------------------------------------
+// ceiling tiles, Fly and Pebble — "can you make some presets for the products
+// that don't have them yet"
+// ---------------------------------------------------------------------------
+
+/**
+ * How big a tile block to lay so that blocks of it cover the ceiling: as many
+ * whole modules as fit each way, inside `marginMm`, in blocks of at most
+ * TILE_FIELD.max a side and all the same size, so a field of them with no gap
+ * is one unbroken tiled ceiling. The default room's 7.5 x 7 m takes one block
+ * of 12 x 11.
+ */
+function tileFill(size, g, marginMm = 0) {
+  const mod = TILE_SIZES[size].module
+  const fit = (cells, modMm) => Math.max(1, Math.floor(((cells - 2 * cellsOfMm(marginMm, g)) * g.pitch * 1000) / modMm))
+  const split = (n) => Math.floor(n / Math.ceil(n / TILE_FIELD.max))
+  return { cols: split(fit(g.cols, mod.x)), rows: split(fit(g.rows, mod.z)) }
+}
+
+/** A tile block's spec, reconciled here so its size is the one it is laid at. */
+const tileBlock = (spec) => reconcileTile({ ...emptyTileParams(), size: '600x600', thickness: 25, ...spec })
+
+/**
+ * Which tile of the WHOLE ceiling this one is: its block's place on the grid,
+ * in modules, plus its own column and row inside the block (reading order
+ * along x, rows along z — see setQuarter). So a pattern that runs across
+ * several blocks meets itself at their joins.
+ */
+function tileAt(params, cell, g, index) {
+  const mx = (params.moduleMm?.x ?? 600) / 1000
+  const mz = (params.moduleMm?.z ?? 600) / 1000
+  return {
+    col: Math.round((cell[0] * g.pitch) / mx) + (index % params.cols),
+    row: Math.round((cell[1] * g.pitch) / mz) + Math.floor(index / params.cols),
+  }
+}
+
+/** Per-tile edits for every tile of a block that `pick` gives a face to. */
+function tileEdits(params, cell, g, pick) {
+  const out = {}
+  for (let k = 0; k < params.cols * params.rows; k++) {
+    const face = pick(tileAt(params, cell, g, k))
+    if (face) out[k] = face
+  }
+  return out
+}
+
+// No Statement Solution layouts: "Sunwashed" and "Woodland row" placed Pebbles
+// mixed by hand in Statement Solution, which is presets only now — asked for:
+// "put them all under statement solutions … the finishes we already have in
+// statement solutions — we dont want that for now" — and the user chose to
+// remove both cards rather than have them place the presets.
 
 // ---------------------------------------------------------------------------
 
@@ -289,7 +376,7 @@ export const PRESETS = [
         ...defaultBaffleParams(),
         btype: 'vmt', thickness: 50, width: 200,
         length: longestLength('vmt', g, 300),
-        family: 'signature-ombre', colour: 'OM-02',
+        family: 'signature-ombre', colour: 'BL-02',
         spacing: 150, mirror: 'alternate', drop: 0.45,
       }
       return { ...base, count: fitCount(base, g, 600) }
@@ -417,9 +504,196 @@ export const PRESETS = [
     arrange: (params, g) =>
       ring(params, g, { gapMm: CLOUD_GAP_MM, marginMm: 300, cells: cloudCells }),
   },
+
+  // -------------------------------------------------------------------------
+  // ceiling tiles
+  //
+  // A tiled ceiling is the whole ceiling, so four of the five COVER it: blocks
+  // of up to TILE_FIELD.max a side, laid edge to edge (tileFill). The fifth is
+  // the one feature a printed range makes. 600 x 600 throughout — every range
+  // is made in it — and every code is one the 600 folders publish.
+  // -------------------------------------------------------------------------
+  {
+    key: 'tile-wood',
+    type: 'tiles',
+    label: 'Wood ceiling',
+    hint: 'Wood Classic oak, wall to wall, on a black Tegular 15 grid',
+    product: (g) => tileBlock({
+      grid: 15, gridColour: 'black', ttype: 'wood-classic', wood: 'WD-NC-37', ...tileFill('600x600', g),
+    }),
+    arrange: (params, g) => field(params, g, { gapMm: 0, marginMm: 0, cells: tileCells }),
+  },
+  {
+    key: 'tile-chequer',
+    type: 'tiles',
+    label: 'Wood chequer',
+    hint: 'Pale ash and walnut veneers in a chequer, wall to wall',
+    product: (g) => tileBlock({
+      grid: 24, gridColour: 'white', ttype: 'wood-classic', wood: 'WD-NC-24', ...tileFill('600x600', g),
+    }),
+    arrange: (params, g) => field(params, g, { gapMm: 0, marginMm: 0, cells: tileCells }),
+    // Counted over the WHOLE ceiling, so blocks side by side carry the chequer
+    // across their joins rather than each starting it again.
+    vary: (params, cell, i, g) => ({
+      ...params,
+      tileOverrides: tileEdits(params, cell, g, ({ col, row }) => ((col + row) % 2 ? { wood: 'WD-NC-35' } : null)),
+    }),
+  },
+  {
+    key: 'tile-perforated',
+    type: 'tiles',
+    label: 'Perforated ceiling',
+    hint: 'Perforated veneer for absorption, wall to wall, Silhouette grid',
+    product: (g) => tileBlock({
+      grid: 'silhouette', gridColour: 'black', ttype: 'perforated', wood: 'WD-NC-21', perforation: 'PF-NC-07',
+      ...tileFill('600x600', g),
+    }),
+    arrange: (params, g) => field(params, g, { gapMm: 0, marginMm: 0, cells: tileCells }),
+  },
+  {
+    key: 'tile-floral',
+    type: 'tiles',
+    label: 'Floral feature',
+    hint: 'Floral Pattern 2 in whole sets of four, a 4 x 4 island over the middle',
+    product: () => tileBlock({
+      grid: 15, gridColour: 'black', ttype: 'CT5', patternSet: 'CT5-NC-02', pattern: 'CT5-NC-02_1', cols: 4, rows: 4,
+    }),
+    arrange: (params, g) => centred(params, g, { cells: tileCells }),
+  },
+  {
+    key: 'tile-heraboard',
+    type: 'tiles',
+    label: 'HeraBoard bands',
+    hint: 'HeraBoard Oat and Latte in alternating rows, wall to wall',
+    product: (g) => tileBlock({
+      grid: 24, gridColour: 'white', ttype: 'CT7', pattern: 'CT7-Oat', ...tileFill('600x600', g),
+    }),
+    arrange: (params, g) => field(params, g, { gapMm: 0, marginMm: 0, cells: tileCells }),
+    vary: (params, cell, i, g) => ({
+      ...params,
+      tileOverrides: tileEdits(params, cell, g, ({ row }) => (row % 2 ? { pattern: 'CT7-Latte' } : null)),
+    }),
+  },
+
+  // -------------------------------------------------------------------------
+  // Fly — the ten FB3 shades it comes in, Fly 4 (1.1 x 1.17 m) and Fly 8
+  // (1.1 x 2.37 m). No `rot`, as with clouds: the arrangements are measured on
+  // the unturned footprint.
+  // -------------------------------------------------------------------------
+  {
+    key: 'fly-field',
+    type: 'fly',
+    label: 'Fly field',
+    hint: 'Fly 4s on a regular grid, one shade',
+    product: () => ({ ...defaultFlyParams(), size: 4, colour: 'FB3_Blue_4', drop: 0.4 }),
+    arrange: (params, g) => field(params, g, { gapMm: 600, marginMm: 400, cells: flyCells }),
+  },
+  {
+    key: 'fly-flock',
+    type: 'fly',
+    label: 'Fly flock',
+    hint: 'Fly 8s in staggered rows, rust and yellow by row',
+    product: () => ({ ...defaultFlyParams(), size: 8, colour: 'FB3_Rust_4', drop: 0.45 }),
+    arrange: (params, g) => field(params, g, { gapMm: 500, marginMm: 350, cells: flyCells, stagger: true }),
+    vary(params, cell, i, g) {
+      const { cj } = flyCells(params, g.pitch)
+      const row = Math.round(cell[1] / (cj + cellsOfMm(500, g)))
+      return { ...params, colour: ['FB3_Rust_4', 'FB3_Yellow_3'][row % 2] }
+    },
+  },
+  {
+    key: 'fly-row',
+    type: 'fly',
+    label: 'Fly row',
+    hint: 'One line of Fly 4s down the middle',
+    product: () => ({ ...defaultFlyParams(), size: 4, colour: 'FB3_Green_7', drop: 0.4 }),
+    arrange: (params, g) => row(params, g, { gapMm: 300, marginMm: 400, cells: flyCells }),
+  },
+  {
+    key: 'fly-cluster',
+    type: 'fly',
+    label: 'Centre cluster',
+    hint: 'Five Fly 4s over the middle at stepped heights',
+    product: () => ({ ...defaultFlyParams(), size: 4, colour: 'FB3_Grey_6', drop: 0.4 }),
+    arrange: (params, g) => cluster(params, g, { gapMm: 300, cells: flyCells }),
+    // The centre lowest and the four round it higher, as the cloud cluster is.
+    vary: (params, cell, i) => ({ ...params, drop: i === 0 ? 0.4 : 0.6 }),
+  },
+  {
+    key: 'fly-ring',
+    type: 'fly',
+    label: 'Perimeter ring',
+    hint: 'Fly 4s round all four edges, centre left clear',
+    product: () => ({ ...defaultFlyParams(), size: 4, colour: 'FB3_Neutral_11', drop: 0.4 }),
+    arrange: (params, g) => ring(params, g, { gapMm: 400, marginMm: 300, cells: flyCells }),
+  },
+  // THE FLY DESIGNS — "no no, these need to be in the fly's layout presets
+  // section at the bottom, all these four are of fly". The Flower and the 2
+  // and 3 Formations are the helper FLY folder's, so their designs are cards
+  // here, in the Fly's bar, not swatches in the Pebble's panel.
+  //
+  // ONE OF THE DESIGN, in the middle of the ceiling: "for layout presets that
+  // we added recently, they should only have 1 of their models, not more than
+  // that". They filled the ceiling with a field of it, as the Pebble field and
+  // the Fly flock do — but a finished design is a piece on its own, not a
+  // pattern to repeat. More can still be placed by hand, or by Duplicate.
+  //
+  // What they place is drawn by the Pebble's code — the models, their
+  // textures, the turned prints and the cuts from a spot on a panel were all
+  // built and checked there (lib/pebblePresets.js) — so `places` is the item's
+  // type while `type` is the bar the card is in; everywhere the product is
+  // named it says Fly (shownType, lib/pebblePresets.js).
+  // Every design on a model of its own, in the order they were asked for —
+  // the Fly's; Way Flow Full's is the Pebble's, and in its bar (designCard).
+  ...PEBBLE_PRESETS.filter((d) => designProductOf(d.model) === 'fly').map(({ id }) => designCard(id, 'fly')),
+
+  // -------------------------------------------------------------------------
+  // Pebble — one 2.2 x 1.1 m assembly of eight pebbles. In each of its three
+  // series: Solid Coloured PET, the Fly's cloth, and two Statement Solution
+  // collections mixed as the product shot is. No `rot`.
+  // -------------------------------------------------------------------------
+  {
+    key: 'pebble-field',
+    type: 'pebble',
+    label: 'Pebble field',
+    hint: 'Pebbles on a regular grid in one PET colour',
+    product: () => ({ ...defaultPebbleParams(), model: defaultPebbleModel(), family: 'pet-solid', colour: 'Dune', drop: 0.4 }),
+    arrange: (params, g) => field(params, g, { gapMm: 600, marginMm: 400, cells: pebbleCells }),
+  },
+  {
+    key: 'pebble-drift',
+    type: 'pebble',
+    label: 'Pebble drift',
+    hint: 'Staggered rows at three heights, teal and sand by row',
+    product: () => ({ ...defaultPebbleParams(), model: defaultPebbleModel(), family: 'pet-solid', colour: 'Teal', drop: 0.4 }),
+    arrange: (params, g) => field(params, g, { gapMm: 500, marginMm: 350, cells: pebbleCells, stagger: true }),
+    vary(params, cell, i, g) {
+      const { cj } = pebbleCells(params, g.pitch)
+      const r = Math.round(cell[1] / (cj + cellsOfMm(500, g)))
+      return { ...params, colour: ['Teal', 'Sand'][r % 2], drop: [0.4, 0.55, 0.7][(r + i) % 3] }
+    },
+  },
+  {
+    key: 'pebble-cluster',
+    type: 'pebble',
+    label: 'Centre cluster',
+    hint: 'Five Pebbles in the Fly\'s blue cloth over the middle, stepped',
+    product: () => ({ ...defaultPebbleParams(), model: defaultPebbleModel(), family: 'designer-textiles', colour: 'FB3_Blue_4', drop: 0.4 }),
+    arrange: (params, g) => cluster(params, g, { gapMm: 300, cells: pebbleCells }),
+    vary: (params, cell, i) => ({ ...params, drop: i === 0 ? 0.4 : 0.6 }),
+  },
+  // THE PEBBLE'S DESIGNS: Way Flow Full · Sea Glass — "this model should be in
+  // pebble". One, in the middle, as the Fly's are.
+  ...PEBBLE_PRESETS.filter((d) => designProductOf(d.model) === 'pebble').map(({ id }) => designCard(id, 'pebble')),
 ]
 
 export const getPreset = (key) => PRESETS.find((p) => p.key === key) ?? null
+
+/** The type of item a preset places: its own, or `places` where its bar is another's (the Fly designs). */
+export const placesOf = (p) => p?.places ?? p?.type ?? 'baffles'
+
+/** The shipped presets that place this product — none for a product without. */
+export const presetsFor = (type) => PRESETS.filter((p) => (p.type ?? 'baffles') === type)
 
 /**
  * Build a preset's placements.
@@ -439,7 +713,13 @@ export function buildPreset(key, room, g, brushParams = null) {
   // `model` is a baffle field that a cloud spec does not carry. Stated rather
   // than left to the truthiness of an absent key, so that a cloud spec growing
   // a `model` field one day does not silently change what these presets do.
-  const isModel = p.type !== 'clouds' && !!brushParams?.model
+  // A VMT carries a model only to be DRAWN — it is a catalogue product, and a
+  // preset gives it the preset's own recipe like any other (borrowsModel).
+  //
+  // Only a BAFFLE preset arranges an imported model: a Fly, a Pebble and a tile
+  // block carry a `model` too, but it is the product's own file, not a model
+  // somebody chose to lay out instead.
+  const isModel = p.type === 'baffles' && !!brushParams?.model && !borrowsModel(brushParams)
   const params = isModel ? { ...brushParams } : p.product(g)
   const cells = p.arrange(params, g, { isModel })
 

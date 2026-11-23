@@ -10,9 +10,10 @@
 // while quantities still count fins, not sets.
 
 import * as THREE from 'three'
-import { MM, COLOUR_FAMILIES, parseWidth, finPitch, baffleExtent } from './catalog.js'
+import { MM, COLOUR_FAMILIES, parseWidth, finPitch, baffleExtent, BAFFLE_TYPES, ombreStops, OMBRE_DEFAULT_BLEND } from './catalog.js'
+import { splitTopEdge, topEdgeMaterial } from './modelFins.js'
 import {
-  catalogTexture, realWood, fabricTexture, fabricMeta, WOOD_SHEET,
+  catalogTexture, realWood, fabricTexture, fabricMeta, WOOD_SHEET, ensurePanelSheet,
 } from './textures.js'
 import { textileSheet, loadTextileSheet, TEXTILE_SHEET, TEXTILE_FIT } from './textiles.js'
 import { surfaceTexture as colourCoreSurface } from './colourCore.js'
@@ -65,6 +66,9 @@ export const FINISH_KINDS = new Set([
   // into procedural speckle. Asked for on a baffle it gives a plain board in
   // the design's colour, which is honest: there is no fin-shaped artwork.
   'print',
+  // Statement Solution, the same bargain: a PEBBLE family, drawn by the
+  // Pebble's own finish (usePebbleFinish), answered here with its colour.
+  'statement',
 ])
 
 /**
@@ -94,7 +98,7 @@ function feltFinMaterial(hex) {
 
 export function finishMaterial(
   family, colour,
-  { repeatX = 1, repeatY = 1, flip = false, lengthMm, depthMm, finIndex = 0 } = {}
+  { repeatX = 1, repeatY = 1, flip = false, lengthMm, depthMm, finIndex = 0, faceBand = null, blend = OMBRE_DEFAULT_BLEND } = {}
 ) {
   let tex = null
   let rough = 0.92
@@ -134,6 +138,30 @@ export function finishMaterial(
     // nothing decoded yet, not even a thumbnail: the flat colour still reads
     const sw = swatchOf(family, colour)
     return new THREE.MeshStandardMaterial({ color: sw.hex ?? '#b0aca3', roughness: 0.9, metalness: 0 })
+  }
+
+  // A photographed sheet whose pattern has a PITCH, cut to the fin at true
+  // scale on EVERY caller, a model run included.
+  //
+  // WOOD CLASSIC AND CONCRETE SET `cutToScale` — VMT's photographed panels,
+  // now that a VMT is drawn on Blade's models. Univic Strip did too, as a
+  // baffle series, until it was moved to the ceiling tiles. It is the fix for
+  // an open finding: every photographed finish on Blade Standard lands on 7%
+  // of the face's depth (see faceUVBand), which faceBand cures here. The
+  // generic branch below would hand an imported fin a square crop of the photo
+  // repeated per 500 mm, which on a 150 mm blade squeezes 600 mm of panel into
+  // the fin's depth: seams along the fin, and a grain or a groove several
+  // times too fine. Colour Core still takes that branch.
+  //
+  // Not here yet, it falls through to the swatch's colours like a veneer does.
+  if (COLOUR_FAMILIES[family]?.cutToScale) {
+    const rw = realWood(colour)
+    if (rw) {
+      return sheetFinMaterial(
+        rw.tex, rw.sheet ?? WOOD_SHEET, lengthMm ?? 2400, depthMm ?? 150, finIndex, flip, 0.6,
+        'strip', faceBand,
+      )
+    }
   }
 
   // A SHEET family — Designer Textile — is a photographed panel a fin is cut
@@ -188,22 +216,28 @@ export function finishMaterial(
     // picture of a CLOUD PANEL, drawn to that panel's outline. There is no
     // fin-shaped version of it, so a fin wears the design's colour flat rather
     // than a crop of a hexagon.
-    if (fam.kind === 'print') {
+    if (fam.kind === 'print' || fam.kind === 'statement') {
       return new THREE.MeshStandardMaterial({
         color: sw?.hex ?? '#b0aca3', roughness: 0.88, metalness: 0,
       })
     }
+    // A photographed VMT panel (Wood Classic, Concrete) is asked for here,
+    // the first time anything wears it — see ensurePanelSheet. `real` is in
+    // the texture's key so the stand-in cached for the wait is not what is
+    // handed out once the photo has landed.
+    const real = (fam.kind === 'wood' || fam.kind === 'concrete') && !!realWood(sw.code)
+    if ((fam.kind === 'wood' || fam.kind === 'concrete') && !real) ensurePanelSheet(sw)
     switch (fam.kind) {
       case 'wood':
-        tex = catalogTexture({ kind: 'wood', base: sw.base, grain: sw.grain, code: sw.code })
+        tex = catalogTexture({ kind: 'wood', base: sw.base, grain: sw.grain, code: sw.code, real })
         rough = 0.55
         break
       case 'concrete':
-        tex = catalogTexture({ kind: 'concrete', hex: sw.hex })
+        tex = catalogTexture({ kind: 'concrete', hex: sw.hex, code: sw.code, real })
         rough = 0.85
         break
       case 'ombre':
-        tex = catalogTexture({ kind: 'ombre', from: sw.from, to: sw.to })
+        tex = catalogTexture({ kind: 'ombre', stops: ombreStops(sw.hex, blend) })
         break
       case 'textile':
         tex = catalogTexture({ kind: 'textile', hex: sw.hex })
@@ -212,6 +246,21 @@ export function finishMaterial(
         tex = catalogTexture({ kind: 'felt', hex: sw.hex })
     }
     tex = tex.clone()
+    // A fade runs ONCE along the fin, whatever the caller's repeat: repeated,
+    // a 2400 mm fin would fade five times. And over the part of the map the
+    // fin's faces really use — Blade Standard's are half of it (see faceBand
+    // and matchFaceUVs) — or a face shows only half the fade.
+    if (fam.kind === 'ombre') {
+      const x = bandRepeat(flip ? -1 : 1, flip ? 1 : 0, faceBand?.u)
+      tex.repeat.set(x.repeat, repeatY)
+      tex.offset.set(x.offset, 0)
+      // Clamped, not repeated: the fade is one run, and wrapping would blend
+      // its pale start into the last pixels of the dark end — a light line
+      // along the end of every fin.
+      tex.wrapS = THREE.ClampToEdgeWrapping
+      tex.needsUpdate = true
+      return new THREE.MeshStandardMaterial({ map: tex, roughness: rough, metalness: 0 })
+    }
     tex.repeat.set(repeatX, repeatY)
   }
 
@@ -224,14 +273,44 @@ export function finishMaterial(
 }
 
 /**
- * Real veneer, applied the way production cuts it: a fin is a vertical strip
- * taken along the sheet's grain, and each successive fin takes the next strip
- * across the sheet — so neighbouring fins vary the way a real run does.
+ * How the fins of a run take a photographed sheet — Wood Classic, Univic
+ * Strip, and a Designer Textile set to 'strip'.
+ *
+ *   'same'       — EVERY FIN THE SAME CUT: the middle strip of the sheet, on
+ *                  every fin of the run. Asked for: "apply the same pattern in
+ *                  every fin instead of dividing that texture among fins". The
+ *                  choice the ceiling tiles already make — one centred crop,
+ *                  repeated — so a fin and a tile in one finish agree.
+ *   'successive' — each fin takes the NEXT strip across the sheet, the way
+ *                  production cuts a run from one panel, so neighbouring fins
+ *                  vary like a real run. What this did until it was asked not to.
+ *
+ * Either way a fin is cut to scale: 150 mm of fin shows 150 mm of panel. Only
+ * WHICH 150 mm changes. One line, because which of these is wanted is a
+ * question about the product, not about the code.
  */
+export const FIN_CUT = 'same'
+
+/**
+ * Where across the sheet fin `finIndex` is cut from, as a texture offset, for
+ * a strip `repY` of the sheet wide. 'same' is the centred strip for every fin;
+ * 'successive' steps one strip per fin and wraps after the last one that fits.
+ */
+export function finCutOffset(finIndex, repY, mode = FIN_CUT) {
+  if (mode === 'successive') {
+    const strips = Math.max(1, Math.floor(1 / repY))
+    return (finIndex % strips) * repY
+  }
+  return Math.max(0, (1 - repY) / 2)
+}
+
+/** Real veneer, cut to scale — every fin from the same place; see FIN_CUT. */
 function realWoodFinMaterial(code, lengthMM, depthMM, finIndex, flip) {
   const rw = realWood(code)
   if (!rw) return null
-  return sheetFinMaterial(rw.tex, WOOD_SHEET, lengthMM, depthMM, finIndex, flip, 0.6)
+  // The sheet the PHOTO is of — Wood Classic's 1220 x 2800, Univic Strip's
+  // panel — so a fin is cut at the scale of the thing it was photographed from.
+  return sheetFinMaterial(rw.tex, rw.sheet ?? WOOD_SHEET, lengthMM, depthMM, finIndex, flip, 0.6)
 }
 
 /**
@@ -239,9 +318,26 @@ function realWoodFinMaterial(code, lengthMM, depthMM, finIndex, flip) {
  *
  * The sheet is stored rotated so its length runs along U, so a fin is
  * repeat.x = its length over the sheet's, and repeat.y one strip of the width.
- * Successive fins step one strip across, the way successive cuts do.
+ * Which strip is FIN_CUT's choice: the same centred one on every fin.
  */
-function sheetFinMaterial(sheetTex, sheet, lengthMM, depthMM, finIndex, flip, roughness, fit = 'strip') {
+/**
+ * Stretch a 0..1 mapping so it lands on the part of the map a face really uses.
+ *
+ * The cut is worked out as if the face ran u and v from 0 to 1 — texture
+ * coordinate = uv * repeat + offset. A face that only spans [lo, hi] would show
+ * (hi - lo) of it; this returns the repeat and offset that put `offset` at lo
+ * and `offset + repeat` at hi instead. Works for a negative (mirrored) repeat
+ * too. With no band, or the whole of 0..1, it changes nothing.
+ */
+export function bandRepeat(repeat, offset, band) {
+  if (!band) return { repeat, offset }
+  const [lo, hi] = band
+  if (!(hi > lo)) return { repeat, offset }
+  const r = repeat / (hi - lo)
+  return { repeat: r, offset: offset - lo * r }
+}
+
+function sheetFinMaterial(sheetTex, sheet, lengthMM, depthMM, finIndex, flip, roughness, fit = 'strip', faceBand = null) {
   const tex = sheetTex.clone()
   if (fit === 'panel') {
     // The WHOLE panel on this one fin. Not to scale — a 1200 mm sheet across a
@@ -254,9 +350,12 @@ function sheetFinMaterial(sheetTex, sheet, lengthMM, depthMM, finIndex, flip, ro
   }
   const repX = (lengthMM * MM) / sheet.h // along the length of the sheet
   const repY = Math.min(1, (depthMM * MM) / sheet.w) // strip width
-  tex.repeat.set(flip ? -repX : repX, repY)
-  const strips = Math.max(1, Math.floor(1 / repY))
-  tex.offset.set(flip ? repX : 0, (finIndex % strips) * repY)
+  // Worked out for a face running 0..1, then fitted to the band the face really
+  // uses — identity for a catalogue fin, whose faces do run 0..1.
+  const x = bandRepeat(flip ? -repX : repX, flip ? repX : 0, faceBand?.u)
+  const y = bandRepeat(repY, finCutOffset(finIndex, repY), faceBand?.v)
+  tex.repeat.set(x.repeat, y.repeat)
+  tex.offset.set(x.offset, y.offset)
   tex.needsUpdate = true
   return new THREE.MeshStandardMaterial({ map: tex, roughness, metalness: 0 })
 }
@@ -298,6 +397,7 @@ function finMaterial(p, flip) {
     // fin's real dimensions rather than a repeat count
     lengthMm: p.length,
     depthMm: Math.max(a, b),
+    blend: p.blend,
   })
 }
 
@@ -391,6 +491,11 @@ export function buildBaffleSet(p) {
   // profile shapes mirror at the MESH so the renderer flips winding for us;
   // baking scale(-1) into the geometry would render fins inside-out
   const geoMirrors = p.btype === 'blade' && (p.shape === 'tapered' || p.shape === 'flow')
+  // Blade's white top edge, on a fin built from the catalogue as on one drawn
+  // from its model file: the profile's top as a second group, in white.
+  const topHex = BAFFLE_TYPES[p.btype]?.topEdge
+  const topEdge = topHex ? topEdgeMaterial(topHex) : null
+  const edged = (geo) => (topEdge ? splitTopEdge(geo) : geo)
   const overrides = p.finOverrides ?? {}
   const ovMats = new Map()
   let sharedGeo = null
@@ -432,9 +537,9 @@ export function buildBaffleSet(p) {
       || ov.thickness !== undefined || ov.length !== undefined)
     let geo
     if (ownGeo) {
-      geo = finGeometry(finP).geo
+      geo = edged(finGeometry(finP).geo)
     } else {
-      if (!sharedGeo) sharedGeo = finGeometry(p).geo
+      if (!sharedGeo) sharedGeo = edged(finGeometry(p).geo)
       geo = sharedGeo
     }
 
@@ -444,7 +549,10 @@ export function buildBaffleSet(p) {
     const flip = mirrored && !geoMirrors
 
     let mat
-    if (p.btype !== 'embossed' && COLOUR_FAMILIES[family]?.kind === 'wood' && realWood(colour)) {
+    // A photographed panel — a veneer, or Concrete's — once it is here, cut to
+    // scale; until then finMaterial's stand-in, which asks for it.
+    const panelKind = COLOUR_FAMILIES[family]?.kind === 'wood' || COLOUR_FAMILIES[family]?.kind === 'concrete'
+    if (p.btype !== 'embossed' && panelKind && realWood(colour)) {
       mat = realWoodFinMaterial(colour, finP.length, Math.max(wa, wb), i, flip)
     } else if (p.btype !== 'embossed' && COLOUR_FAMILIES[family]?.sheet) {
       // A textile is a sheet too. Null until the panel arrives, and the branches
@@ -465,10 +573,14 @@ export function buildBaffleSet(p) {
       }
     }
 
-    const fin = new THREE.Mesh(geo, mat ?? matA ?? UNFINISHED_MAT)
+    const face = mat ?? matA ?? UNFINISHED_MAT
+    const fin = new THREE.Mesh(geo, topEdge ? [face, topEdge] : face)
     if (mirrored && geoMirrors) fin.scale.x = -1
     fin.position.set(0, -drop, z)
     fin.userData.finIndex = i
+    // The fin itself, not its wires (which carry its index too): what the
+    // DXF export outlines. See lib/dxf.js.
+    fin.userData.finBlade = true
     fin.castShadow = true
     fin.receiveShadow = true
     g.add(fin)

@@ -8,6 +8,13 @@ import { useEffect, useMemo } from 'react'
 import * as THREE from 'three'
 
 /**
+ * What a lit BOM line outlines in. Amber, because the selection is the theme's
+ * accent and a hover is white: a highlight that borrowed either would read as
+ * one of them, and lighting a line is neither.
+ */
+export const BOM_HIGHLIGHT = '#f59e0b'
+
+/**
  * Selection outline. EdgesGeometry rather than a wireframe box, which would
  * draw the triangle diagonals too.
  */
@@ -27,7 +34,7 @@ export function BoxOutline({ l, h, w, position = [0, 0, 0], color, opacity }) {
  * Its Z has to be derived exactly the way buildBaffleSet lays fins out, or the
  * marker drifts off the fin it is meant to be pointing at.
  */
-export function FinHighlight({ item, extent, depth, index }) {
+export function FinHighlight({ item, extent, depth, index, color = '#ffffff', opacity = 0.9 }) {
   const p = item.params
   // across-the-run width is the fin's thickness either way: the catalogue
   // thickness for a parametric set, the model fin's for a rebuilt run
@@ -43,8 +50,8 @@ export function FinHighlight({ item, extent, depth, index }) {
       h={depth * 1.08}
       w={Math.max(unitW / 1000, 0.02) * 1.6}
       position={[0, -drop - depth / 2, z]}
-      color="#ffffff"
-      opacity={0.9}
+      color={color}
+      opacity={opacity}
     />
   )
 }

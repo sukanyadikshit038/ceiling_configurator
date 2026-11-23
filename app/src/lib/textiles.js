@@ -22,9 +22,9 @@
 // 275. Small enough that the picker can have the lot.
 
 import * as THREE from 'three'
+import { catalogUrl } from './assets.js'
 
-const BASE = import.meta.env?.BASE_URL ?? '/'
-const MAP = `${BASE}textures/baffles/designer-textile/textures.json`
+const MAP = catalogUrl('textiles')
 
 /** The sheet a fin is cut from, in metres. */
 export const TEXTILE_SHEET = { w: 1.2, h: 2.8 }
@@ -207,7 +207,7 @@ let version = 0
  * Panels that are on disk, and should be read from there rather than the CDN.
  *
  * Keyed the way everything else here is, by panel key. Fly ships ten FB3 shades
- * in public/textures/fly and registers them at boot; a local file is faster, has
+ * in assets/textures/fly and registers them at boot; a local file is faster, has
  * no CORS to satisfy and works with the network off, and it is the SAME panel —
  * same shade, same 3401 x 7937 sheet — so anything else wearing one of those ten
  * gets the local copy too, which is the right answer rather than a side effect.

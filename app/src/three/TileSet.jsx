@@ -10,13 +10,17 @@
 // twelve tiles and any of them can be given its own finish, so there is a part
 // to reach in there just as a run has fins.
 
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useEffect, useMemo, useRef } from 'react'
 import * as THREE from 'three'
 import { useThree } from '@react-three/fiber'
-import { useStore, useAccent } from '../lib/store.js'
-import { BoxOutline } from './Outline.jsx'
+import { useStore, useAccent, bomHighlightOf } from '../lib/store.js'
+import EditChip from './EditChip.jsx'
+import { paintDown, paintCursor } from './paintPointer.js'
+import { isLeft } from './pointer.js'
+import { BoxOutline, BOM_HIGHLIGHT } from './Outline.jsx'
 import { footprint, pointToCell } from '../lib/grid.js'
 import { useTileModel, useTileBlock, useTileFinishes } from './useTileBlock.js'
+import { tileFieldSize } from '../lib/tiles.js'
 
 export default function TileSet({ item, g }) {
   // The selection colour follows the theme; see lib/theme.js.
@@ -35,10 +39,16 @@ export default function TileSet({ item, g }) {
   const preview = useStore((s) => s.preview)
 
   const controls = useThree((s) => s.controls)
-  const [hovered, setHovered] = useState(false)
+  // One hover across the whole ceiling, held in the store so the edit chip
+  // can keep it while the pointer crosses onto it — see EditChip.
+  const hovered = useStore((s) => s.hoverId === item.id)
+  const hover = useStore((s) => s.hover)
+  const unhover = useStore((s) => s.unhover)
   const drag = useRef(null)
 
   const selected = selectedIds.includes(item.id)
+  // The tiles of this block that the lit BOM line counts — see bomHighlightOf.
+  const lit = useStore((s) => bomHighlightOf(s.items, s.bomHighlight).get(item.id) ?? null)
   const model = useTileModel(item.params)
   // Not pickable here: on the ceiling a click belongs to the BLOCK, and the
   // invisible box below owns it. Tiles are picked in the focus editor.
@@ -54,7 +64,11 @@ export default function TileSet({ item, g }) {
   // The outline follows what was actually loaded rather than the nominal size,
   // so a re-exported file with one more tile in it is outlined correctly
   // instead of being outlined at the size this code was written against.
-  const size = model?.size ?? { x: fp.ci * g.pitch, y: 0.05, z: fp.cj * g.pitch }
+  // THE FIELD, not the file: a 3 x 2 block is three files across and two down,
+  // and sizing this off one file outlined the middle tile and left the other
+  // five unclickable. tileFieldLayout is what draws it, so the two agree.
+  const size = tileFieldSize(model, item.params.cols, item.params.rows)
+    ?? { x: fp.ci * g.pitch, y: 0.05, z: fp.cj * g.pitch }
   const boxH = Math.max(0.02, size.y)
   // How far below the slab the block hangs, measured to the TILE FACE — which
   // is how a suspended ceiling is quoted, and is not the same as the top of the
@@ -77,7 +91,11 @@ export default function TileSet({ item, g }) {
   }
 
   const onDown = (e) => {
+    // The left button only — right and middle go on to the camera. See pointer.js.
+    if (!isLeft(e)) return
     if (spacePan) return
+    // The paint tool paints (or picks) instead — see paintPointer.
+    if (paintDown(e, item.id)) return
     e.stopPropagation()
     // Shift adds to the selection rather than replacing it. The modifier is
     // read off the native event: R3F's synthetic one carries it, but not on
@@ -100,6 +118,12 @@ export default function TileSet({ item, g }) {
   }
 
   const onMove = (e) => {
+    // Re-asserted on every move, not only on the way in: coming back off the
+    // edit chip is no pointer-over as far as the canvas knows, and the hover
+    // the chip let go of would lapse with the pointer still on the set.
+    if (!spacePan) hover(item.id)
+    // A paint picked since the pointer came in changes the answer.
+    if (!spacePan) { const pc = paintCursor(item.id); if (pc) document.body.style.cursor = pc }
     if (!drag.current) return
     e.stopPropagation()
     const c = cellUnder(e)
@@ -120,7 +144,7 @@ export default function TileSet({ item, g }) {
   }
 
   const onDoubleClick = (e) => {
-    if (spacePan || tool === 'obstruct') return
+    if (spacePan || tool === 'obstruct' || tool === 'paint') return
     e.stopPropagation()
     // A double-click ends as a drag of zero cells; clear it so the modal does
     // not open on top of a drag that never got its pointerup.
@@ -131,11 +155,24 @@ export default function TileSet({ item, g }) {
     askFocus(item.id)
   }
 
+  // `setId` is how the DXF export finds this set's meshes — see lib/dxf.js.
   return (
-    <group position={[x, g.y, z]} rotation={[0, ((item.rot ?? 0) * Math.PI) / 180, 0]}>
+    <group position={[x, g.y, z]} rotation={[0, ((item.rot ?? 0) * Math.PI) / 180, 0]} userData={{ setId: item.id }}>
       {block && (
         <group position={[0, -drop, 0]}>
           <primitive object={block.object} />
+          {/* A lit BOM line outlines exactly the tiles it counts: one accent
+              tile of a 4 x 4 block, not the block. */}
+          {Array.isArray(lit) && block.tileBoxes && lit.map((idx) => {
+            const b = block.tileBoxes[idx]
+            if (!b) return null
+            const c = b.getCenter(new THREE.Vector3())
+            const sz = b.getSize(new THREE.Vector3())
+            return (
+              <BoxOutline key={idx} l={sz.x} h={Math.max(sz.y, 0.01)} w={sz.z}
+                position={[c.x, c.y, c.z]} color={BOM_HIGHLIGHT} opacity={1} />
+            )
+          })}
           {/* The rods rise from the top of the block to the slab. The file hangs
               them 2,928 mm — the height that ceiling happened to be modelled at
               — so they are scaled to the drop actually asked for. At a drop of
@@ -157,6 +194,8 @@ export default function TileSet({ item, g }) {
         />
       )}
 
+      {hovered && <EditChip item={item} position={[0, midY, 0]} />}
+
       {/* One pick target over the whole block, so a click lands on it wherever
           it falls — including on a rail, which is part of the block and not a
           thing to be selected on its own. Preview omits it entirely: with no
@@ -171,10 +210,10 @@ export default function TileSet({ item, g }) {
           onPointerOver={(e) => {
             if (spacePan) return
             e.stopPropagation()
-            setHovered(true)
-            document.body.style.cursor = 'grab'
+            hover(item.id)
+            document.body.style.cursor = paintCursor(item.id) ?? 'grab'
           }}
-          onPointerOut={() => { setHovered(false); document.body.style.cursor = '' }}
+          onPointerOut={() => { unhover(item.id); document.body.style.cursor = '' }}
         >
           <boxGeometry args={[size.x, boxH, size.z]} />
           <meshBasicMaterial transparent opacity={0} depthWrite={false} />

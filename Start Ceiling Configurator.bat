@@ -13,8 +13,13 @@ rem  moment the repo moved.
 rem ---------------------------------------------------------------------------
 
 set "APPDIR=%~dp0app"
-set "PORT=5190"
-set "URL=http://localhost:%PORT%/ceiling/"
+rem  WEB_PORT, not PORT. This variable is inherited by everything started below,
+rem  and PORT is the generic name: it once put the API on 5190 - this very port -
+rem  so the app's address answered with API JSON. WEB_PORT is the name
+rem  server/ports.mjs reads for the dev server, so the URL opened here and the
+rem  port Vite binds are one number rather than two that happen to agree.
+set "WEB_PORT=5190"
+set "URL=http://localhost:%WEB_PORT%/ceiling/"
 
 title Ceiling Configurator launcher
 
@@ -66,7 +71,7 @@ if not exist "node_modules" (
 )
 
 rem --- Start the server ------------------------------------------------------
-echo   Starting the dev server on port %PORT%...
+echo   Starting the dev server on port %WEB_PORT%...
 start "Ceiling Configurator server" /min cmd /c "npm run dev"
 
 rem --- Wait for it to answer, then open the browser --------------------------
@@ -80,7 +85,7 @@ if %TRIES% gtr 60 (
   echo.
   echo   The server did not answer within 60 seconds.
   echo   Check the minimised "Ceiling Configurator server" window for errors -
-  echo   the usual cause is port %PORT% already being used by something else.
+  echo   the usual cause is port %WEB_PORT% already being used by something else.
   echo.
   pause
   exit /b 1

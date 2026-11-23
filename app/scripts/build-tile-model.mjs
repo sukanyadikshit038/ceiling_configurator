@@ -1,6 +1,6 @@
 // Generates a single lay-in ceiling tile and the T-bar frame around it.
 //
-// Written out as a .glb into public/models/ceiling_tiles, so it loads through
+// Written out as a .glb into assets/models/ceiling_tiles, so it loads through
 // exactly the same path as the supplied models and can be opened in any viewer.
 // Run it again to change a dimension — the numbers below are the only place they
 // live, and nothing is measured back out of the file.
@@ -25,6 +25,7 @@
 
 import fs from 'fs'
 import path from 'path'
+import { ASSET_DIR } from '../../server/paths.mjs'
 import { pathToFileURL } from 'url'
 
 // GLTFExporter reaches for FileReader to turn its buffers into a blob. Node has
@@ -56,7 +57,7 @@ export const SPEC = {
   bulbR: 3,
 }
 
-const OUT_DIR = path.join('public', 'models', 'ceiling_tiles')
+const OUT_DIR = path.join(ASSET_DIR, 'models', 'ceiling_tiles')
 const OUT_FILE = 'Tile 600x600.glb'
 
 // ---------------------------------------------------------------------------

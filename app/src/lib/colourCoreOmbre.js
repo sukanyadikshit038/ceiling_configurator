@@ -31,8 +31,8 @@
 import * as THREE from 'three'
 import { PANEL_MM, getEntry, requestPanel, registerPanels, hasPanel } from './colourCore.js'
 import { applyOmbreSwatches } from './catalog.js'
+import { catalogUrl } from './assets.js'
 
-const BASE = import.meta.env?.BASE_URL ?? '/'
 
 /** Filled by loadColourCoreOmbre(). A live object, like COLOUR_CORE. */
 export const COLOUR_CORE_OMBRE = {
@@ -94,7 +94,7 @@ export function applyOmbreManifest(data) {
 
 export async function loadColourCoreOmbre() {
   try {
-    const res = await fetch(`${BASE}flat-colour-core-ombre-textures.json`, { cache: 'no-cache' })
+    const res = await fetch(catalogUrl('colour-core-ombre'), { cache: 'no-cache' })
     if (!res.ok) throw new Error(String(res.status))
     return applyOmbreManifest(await res.json())
   } catch (e) {

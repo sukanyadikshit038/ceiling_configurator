@@ -1,21 +1,257 @@
 // Shared UI primitives, so the panels stay readable and consistent.
 // No product knowledge lives here — these are presentation only.
 
-import { useState, useRef, useEffect, useLayoutEffect, useId } from 'react'
+import { useState, useRef, useEffect, useLayoutEffect, useId, createContext, useContext } from 'react'
 import { createPortal } from 'react-dom'
+import { beginGesture, endGesture, pointerGesture } from '../lib/gesture.js'
 
-export function Panel({ title, right, children, className = '' }) {
+// ---------------------------------------------------------------------------
+// STEPS: one question at a time, each a collapsible section
+// ---------------------------------------------------------------------------
+//
+// Asked for: "make further sections invisible until u select one option from
+// current selection, make sections collapsible, collapse a section after
+// something is selected on it". Decided with the user:
+//   - a SECTION is one question of a product's form (Type, Shape, Thickness,
+//     Series, Colour …), for a NEW set — the sidebar's form only. The editors
+//     of a placed set, every answer already given, keep their forms as they
+//     were: they are not inside <Steps>;
+//   - a NUMBER section collapses when you move on — open or answer another —
+//     rather than on a click, because typing has no moment of "chosen".
+//
+// So, inside <Steps>, a Field:
+//   - is NOT SHOWN while it is locked: waiting on an answer above it;
+//   - is a header — its label and its value, "Shape · Standard" — that opens
+//     and closes it;
+//   - is OPEN when it is the current question. One at a time: opening one
+//     closes the one that was open;
+//   - CLOSES after a choice inside it (a button, a swatch, a list option, a
+//     picture, a preset), and the next question opens as it appears. Typing a
+//     number, or stepping it with − and +, is not a choice: that section
+//     closes when another opens.
+// Where it starts: the first question still to answer — `frontier`, the label
+// the Place note already names ("Shape next") — or, with nothing left to
+// answer, every section closed. Started again whenever `resetKey` changes: a
+// different product is a different form.
+//
+// The DOM is the order: the next question after a choice is whichever
+// [data-step] follows it once the choice has rendered, so a question that only
+// exists after the choice (Structure after a Colour Core colour, a range's face
+// after the range) is the one that opens.
+export const StepsContext = createContext(null)
+
+/** A form whose Fields are steps — see the note above. */
+export function Steps({ frontier = null, resetKey = null, children }) {
+  const box = useRef(null)
+  const [active, setActive] = useState(null)
+  // NOTHING BELOW AN UNANSWERED QUESTION. Asked for as "there has to be
+  // nothing below that section if that section's option is not chosen": the
+  // first section without an answer is the cut-off, and everything after it in
+  // the form — later questions, the notes printed between them — is hidden by
+  // the [data-step-cutoff] rule in index.css. What lies below the form (the
+  // panels under it) the sidebar hides itself; see LeftPanel.
+  const [cutoff, setCutoff] = useState(null)
+  const [, setTick] = useState(0)
+  // A choice was made in this section: once the form has re-rendered with it,
+  // open the section after it.
+  const advance = useRef(null)
+  // The section just opened by a choice or its header, to scroll into view
+  // once it has rendered open. Asked for as "a new input field opens up below
+  // it right, scroll to that field so we dont have to scroll down". Not the
+  // section a form starts at: that follows a product switch, up by Product.
+  const reveal = useRef(null)
+  const steps = () => [...(box.current?.querySelectorAll('[data-step]') ?? [])].map((e) => e.dataset.step)
+  // The sections with something in them to answer. A section that only states
+  // a fact — a cloud's Thickness, "40 mm" — is passed over when the form moves
+  // on: opened, it would be a step with nothing to do. So is one PINNED open
+  // (the X × Y): it is open already, and moving on to it would leave every
+  // question after it shut.
+  const answerable = (label) => !box.current?.querySelector(`[data-step="${CSS.escape(label)}"][data-step-pinned]`)
+    && !!box.current?.querySelector(
+      `[data-step="${CSS.escape(label)}"] [data-step-body] :is(button, input, [role="combobox"])`)
+
+  // Where a form starts: its first unanswered question, else all closed.
+  useLayoutEffect(() => {
+    const list = steps()
+    if (!frontier) setActive(null)
+    else if (list.includes(frontier)) setActive(frontier)
+    // a question still to answer under a label of its own: the last one shown
+    // is the furthest the form has got
+    else setActive(list.at(-1) ?? null)
+  }, [resetKey]) // eslint-disable-line react-hooks/exhaustive-deps
+
+  // After every render: where the cut-off is now.
+  useLayoutEffect(() => {
+    const first = box.current?.querySelector('[data-step][data-step-answered="false"]')?.dataset.step ?? null
+    if (first !== cutoff) setCutoff(first)
+  })
+
+  // After every render: carry out a pending advance.
+  useLayoutEffect(() => {
+    if (advance.current == null) return
+    const from = advance.current
+    advance.current = null
+    const list = steps()
+    const i = list.indexOf(from)
+    const next = i >= 0 ? list.slice(i + 1).find(answerable) ?? null : null
+    reveal.current = next
+    setActive(next)
+  })
+
+  // After every render: once the section opened is open, bring all of it into
+  // the sidebar's view. 'nearest' scrolls only as far as it must, and not at
+  // all when it is already in view.
+  useLayoutEffect(() => {
+    if (reveal.current == null || reveal.current !== active) return
+    reveal.current = null
+    const still = matchMedia('(prefers-reduced-motion: reduce)').matches
+    box.current?.querySelector(`[data-step="${CSS.escape(active)}"]`)
+      ?.scrollIntoView({ block: 'nearest', behavior: still ? 'auto' : 'smooth' })
+  })
+
+  const api = {
+    cutoff,
+    isOpen: (label) => active === label,
+    toggle: (label) => {
+      reveal.current = active === label ? null : label
+      setActive((a) => (a === label ? null : label))
+    },
+    open: (label) => setActive(label),
+    chose: (label) => { advance.current = label; setTick((t) => t + 1) },
+  }
+  return (
+    <StepsContext.Provider value={api}>
+      <div ref={box} data-steps className="space-y-1.5">{children}</div>
+    </StepsContext.Provider>
+  )
+}
+
+/** Was this click a CHOICE — a button, a swatch, an option — and not an opener? */
+function isChoice(e) {
+  const t = e.target?.closest?.('button, [role="option"]')
+  if (!t) return false
+  if (t.getAttribute('role') === 'combobox') return false
+  if (t.disabled || t.getAttribute('aria-disabled') === 'true') return false
+  return true
+}
+
+/** A Field inside <Steps>: a header, and its control when open. */
+function StepField({ label, hint, summary, help, locked, pinned, children, steps }) {
+  // Not shown until the answers above it exist.
+  if (locked) return null
+  // PINNED: always open, and no header to fold it by — the X × Y, asked for as
+  // "the x y thing is collapsed by default in all the products, we don't want
+  // that". It says what it holds in its header, as an open section does above
+  // its control. The other sections open and shut round it as before.
+  if (pinned) {
+    return (
+      <div
+        data-step={label}
+        data-step-open="true"
+        data-step-pinned=""
+        data-step-answered={summary === null ? 'false' : 'true'}
+        className="scroll-my-3 rounded-lg border border-line-soft"
+      >
+        <div data-step-header className="flex items-baseline justify-between gap-2 px-2.5 pb-1 pt-2" title={help || undefined}>
+          <span className="text-[11px] font-medium text-txt-2">{label}</span>
+          {hint && <span data-step-value className="truncate text-[11px] tabular-nums text-txt-3">{hint}</span>}
+        </div>
+        <div data-step-body className="px-2.5 pb-2.5">{children}</div>
+      </div>
+    )
+  }
+  const open = steps.isOpen(label)
+  // What the closed header says: the field's own `summary` where it gives one
+  // (null meaning nothing chosen yet), else its hint — which for most fields
+  // already IS the value. Nothing chosen reads "Choose…".
+  const value = summary !== undefined ? summary : hint
+  const unanswered = value == null || value === '—'
+  const onBody = (e) => {
+    if (!isChoice(e)) return
+    // A NUMBER is not chosen by a click: the steppers' − and + set it a step at
+    // a time, like typing does, and its section closes when another opens. A
+    // preset beside the number box — Baffle spacing's 50 / 100 / 150 / 200 —
+    // IS a choice, and closes it.
+    const b = e.target.closest('button')
+    if (b && /^(Increase|Decrease)$/.test(b.getAttribute('aria-label') ?? '')) return
+    steps.chose(label)
+  }
+  return (
+    <div
+      data-step={label}
+      data-step-open={open ? 'true' : 'false'}
+      data-step-answered={unanswered ? 'false' : 'true'}
+      data-step-cutoff={steps.cutoff === label ? '' : undefined}
+      className="scroll-my-3 rounded-lg border border-line-soft"
+    >
+      <button
+        type="button"
+        data-step-header
+        aria-expanded={open}
+        title={help || undefined}
+        onClick={() => steps.toggle(label)}
+        className={`flex w-full items-baseline justify-between gap-2 rounded-lg px-2.5 py-2 text-left transition-colors hover:bg-fill ${
+          open ? 'bg-fill/60' : ''}`}
+      >
+        <span className="text-[11px] font-medium text-txt-2">{label}</span>
+        <span className="flex min-w-0 items-baseline gap-1.5">
+          {!open && (unanswered
+            ? <span data-step-choose className="text-[11px] font-medium text-accent">Choose…</span>
+            : <span data-step-value className="truncate text-[11px] tabular-nums text-txt">{value}</span>)}
+          <span aria-hidden="true" className={`shrink-0 text-[9px] text-txt-3 transition-transform ${open ? 'rotate-180' : ''}`}>&#9660;</span>
+        </span>
+      </button>
+      {/* Kept mounted when closed, so what a control holds of its own — a style
+          picked before its colour — survives closing it. */}
+      <div data-step-body hidden={!open} onClick={onBody} className="px-2.5 pb-2.5 pt-1">
+        {open && hint && <div className="mb-1.5 text-right text-[11px] tabular-nums text-txt-3">{hint}</div>}
+        {children}
+      </div>
+    </div>
+  )
+}
+
+/** The edit pencil: on the hover chip over a set, and on the panel's Edit button. */
+export function PencilIcon({ className = '' }) {
+  return (
+    <svg
+      viewBox="0 0 16 16" className={className} aria-hidden="true"
+      fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round"
+    >
+      <path d="M11.3 2.2a1.7 1.7 0 0 1 2.5 2.5L5.4 13.1l-3.3.8.8-3.3z" />
+      <path d="M10 3.6l2.4 2.4" />
+    </svg>
+  )
+}
+
+/** Undo's arrow, curling back; `redo` turns it to curl forward. */
+export function UndoIcon({ redo = false, className = '' }) {
+  return (
+    <svg
+      viewBox="0 0 16 16" className={className} aria-hidden="true"
+      fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round"
+      style={redo ? { transform: 'scaleX(-1)' } : undefined}
+    >
+      <path d="M5.5 3.5 2.5 6.5l3 3" />
+      <path d="M2.5 6.5h7a3.5 3.5 0 0 1 0 7H7" />
+    </svg>
+  )
+}
+
+// `dense` trims the panel's own padding, for the sticky Tool panel, which is on
+// screen all the time and was asked to take less of it.
+export function Panel({ title, right, children, className = '', dense = false }) {
   return (
     <section className={`border-b border-line-soft ${className}`}>
       {title && (
-        <header className="flex items-center justify-between px-4 pt-4 pb-2">
+        <header className={`flex items-center justify-between px-4 ${dense ? 'pt-3 pb-1.5' : 'pt-4 pb-2'}`}>
           <h2 className="font-display text-[11px] font-bold uppercase tracking-[0.14em] text-txt-3">
             {title}
           </h2>
           {right}
         </header>
       )}
-      <div className="px-4 pb-4">{children}</div>
+      <div className={dense ? 'px-4 pb-3' : 'px-4 pb-4'}>{children}</div>
     </section>
   )
 }
@@ -67,6 +303,9 @@ export function Button({ active, variant = 'ghost', className = '', ...p }) {
  * topmost locked thing.
  */
 export function LockedBlock({ locked = null, className = 'space-y-3', children }) {
+  // Inside <Steps> a locked block is not shown at all, like a locked Field.
+  const steps = useContext(StepsContext)
+  if (steps && locked) return null
   return (
     <>
       {typeof locked === 'string' && (
@@ -81,6 +320,23 @@ export function LockedBlock({ locked = null, className = 'space-y-3', children }
     </>
   )
 }
+
+// COLOUR SWATCHES, FIVE TO A ROW. Asked for as "making color thumbs larger in
+// size, only 5 could come up in one row". They were fixed 24 or 28 px squares
+// wrapping as many to a line as fitted — nine or ten in the sidebar. Now a
+// five-column grid, each swatch a square filling its column: about 47 px in
+// the 320 px sidebar, and five to a row in a narrower panel too. The 8 px gap
+// leaves room for the chosen swatch's ring and its 2 px offset.
+export const SWATCHES = 'grid grid-cols-5 gap-2'
+export const SWATCH = 'aspect-square w-full rounded-md ring-offset-2 ring-offset-surface transition'
+
+// AND THE WIDE ONES, three to a row at 2:1 — a 1200 x 600 tile's face, a
+// printed 2:1 panel, an ombre's fade. Then: "there are remaining thumbs where
+// they are still small, we have make all of them larger". They were 74 x 36 or
+// 40 x 24 px; a third of the row at 2:1 is about 83 x 42 in the sidebar, the
+// height of a square swatch, so the two kinds sit at one scale.
+export const WIDE_SWATCHES = 'grid grid-cols-3 gap-2'
+export const WIDE_SWATCH = 'aspect-[2/1] w-full rounded-md ring-offset-2 ring-offset-surface transition'
 
 /**
  * A labelled control, optionally LOCKED until an earlier answer exists.
@@ -98,7 +354,12 @@ export function LockedBlock({ locked = null, className = 'space-y-3', children }
  * The hint is replaced rather than joined. A locked field has nothing useful to
  * say about its own value yet, and "mm" beside "Choose a shape first" is noise.
  */
-export function Field({ label, hint, help, locked = null, children }) {
+export function Field({ label, hint, help, locked = null, summary, pinned = false, children }) {
+  // Inside <Steps> — the sidebar's form for a new set — it is a step instead.
+  // `summary` is what its closed header says, and is only read there; so is
+  // `pinned`, a step that stays open (see StepField).
+  const steps = useContext(StepsContext)
+  if (steps) return <StepField label={label} hint={hint} summary={summary} help={help} locked={locked} pinned={pinned} steps={steps}>{children}</StepField>
   return (
     <label
       className="block"
@@ -152,8 +413,60 @@ export function SubLabel({ children, className = '' }) {
   )
 }
 
+/**
+ * An axis, drawn: a double-headed arrow across for X, down for Y — and the
+ * letter beside it, so the icon is never the only thing saying which is which.
+ */
+export function AxisIcon({ axis }) {
+  const down = axis === 'y'
+  return (
+    <span className="inline-flex items-center gap-0.5" data-axis={axis}>
+      <svg viewBox="0 0 12 12" className="h-3 w-3" fill="none" stroke="currentColor"
+        strokeWidth="1.4" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"
+        style={down ? { transform: 'rotate(90deg)' } : undefined}>
+        <path d="M1.5 6h9M3.5 4 1.5 6l2 2M8.5 4l2 2-2 2" />
+      </svg>
+      <span>{down ? 'Y' : 'X'}</span>
+    </span>
+  )
+}
+
 /** A row of mutually exclusive options. `cols` keeps long lists from wrapping oddly. */
-export function Choice({ options, value, onChange, cols = 3 }) {
+/**
+ * Choices as DROPDOWNS, where this says so: the editor's — "like in the left
+ * side panel, make the edit modal's input sections dropdowns too … if there
+ * are multiple options to choose, just use dropdown". The same fields draw
+ * their option buttons as one Select inside the editor, and as buttons
+ * everywhere else, the sidebar as it was. Colour and fabric swatches stay
+ * swatches: they are judged by eye. See EditModal.
+ */
+export const DropdownChoices = createContext(false)
+
+/**
+ * `custom`: what the dropdown says when the value is none of the options — a
+ * number typed in the box beside a field's presets. Buttons just light none.
+ */
+export function Choice({ options, value, onChange, cols = 3, custom = null }) {
+  const dropdown = useContext(DropdownChoices)
+  if (dropdown) {
+    return (
+      <Select
+        value={value ?? ''}
+        options={[
+          // Named on the button when nothing — or nothing listed — is chosen.
+          { value: '', label: value == null ? 'Choose…' : custom ?? String(value), disabled: true },
+          ...options.map((o) => ({
+            value: o.value,
+            label: o.label,
+            disabled: !!o.disabled,
+            // a greyed option says why, as its button's tooltip did
+            note: o.disabled ? o.note ?? o.help ?? undefined : o.note,
+          })),
+        ]}
+        onChange={onChange}
+      />
+    )
+  }
   return (
     <div className="grid gap-1.5" style={{ gridTemplateColumns: `repeat(${cols}, minmax(0, 1fr))` }}>
       {options.map((o) => (
@@ -188,14 +501,28 @@ export function Choice({ options, value, onChange, cols = 3 }) {
  * `unit` is a suffix only — the caller does any conversion, so a drop stored in
  * metres is passed and returned here in millimetres and never renders as
  * "0.45" beside a label that says mm.
+ *
+ * `prefix` names the field IN FRONT of the number, for an axis: "X 2". A
+ * suffix would put it after — "2 x" — which reads as two times. `ariaLabel`
+ * is the input's own name, because one Field label over two steppers names
+ * neither of them.
+ *
+ * `arrows={false}` leaves the − and + off: a box you type into and nothing
+ * else, for a count that is quicker typed than stepped. The arrow keys still
+ * nudge it.
  */
 export function Stepper({
   value, onChange, min = -Infinity, max = Infinity, step = 1,
   unit, decimals = 0, disabled = false,
   // where an unset field lands on its first nudge; the minimum unless told
   startAt,
+  prefix, ariaLabel, arrows = true,
 }) {
   const [draft, setDraft] = useState(null)
+  // Set by Escape, read by the blur it causes. The blur fires BEFORE React has
+  // re-rendered the cleared draft, so the input still holds what was typed —
+  // and without this, Escape committed it, the opposite of what it is for.
+  const cancelled = useRef(false)
 
   const clamp = (v) => Math.min(max, Math.max(min, v))
   // Round to the shown precision rather than snapping to multiples of the step.
@@ -232,7 +559,7 @@ export function Stepper({
 
   return (
     <div className="flex items-center gap-1.5">
-      <button
+      {arrows && <button
         type="button" className={arrow} aria-label="Decrease"
         /* the arrows are not tab stops: tabbing through a form should land on
            the value you type into, not on two buttons either side of it */
@@ -241,35 +568,47 @@ export function Stepper({
         onClick={() => bump(-1)}
       >
         −
-      </button>
+      </button>}
 
       <div className="flex h-7 min-w-0 flex-1 items-center rounded-md border border-line bg-surface-2 px-2 focus-within:border-accent/60">
+        {prefix && (
+          <span aria-hidden="true" className="mr-1 shrink-0 text-[11px] font-semibold text-txt-3">{prefix}</span>
+        )}
         <input
           type="text"
           inputMode="decimal"
+          aria-label={ariaLabel}
           disabled={disabled}
           value={draft ?? shown(value)}
           onChange={(e) => setDraft(e.target.value)}
           onFocus={(e) => e.target.select()}
-          onBlur={(e) => commit(e.target.value)}
+          onBlur={(e) => {
+            // focus gone mid-hold: the key-up will land somewhere else
+            endGesture()
+            if (cancelled.current) { cancelled.current = false; return }
+            commit(e.target.value)
+          }}
           onKeyDown={(e) => {
             if (e.key === 'Enter') { e.preventDefault(); commit(e.currentTarget.value); e.currentTarget.blur() }
-            else if (e.key === 'Escape') { e.preventDefault(); setDraft(null); e.currentTarget.blur() }
-            else if (e.key === 'ArrowUp') { e.preventDefault(); bump(1) }
-            else if (e.key === 'ArrowDown') { e.preventDefault(); bump(-1) }
+            else if (e.key === 'Escape') { e.preventDefault(); cancelled.current = true; setDraft(null); e.currentTarget.blur() }
+            // HELD, the arrows repeat: one gesture, one undo step for the
+            // lot — see lib/gesture.js. Each separate press is still its own.
+            else if (e.key === 'ArrowUp') { e.preventDefault(); beginGesture(); bump(1) }
+            else if (e.key === 'ArrowDown') { e.preventDefault(); beginGesture(); bump(-1) }
           }}
+          onKeyUp={(e) => { if (e.key === 'ArrowUp' || e.key === 'ArrowDown') endGesture() }}
           className="w-full min-w-0 bg-transparent text-center text-[12px] tabular-nums text-txt outline-none"
         />
         {unit && <span className="ml-1 shrink-0 text-[11px] text-txt-3">{unit}</span>}
       </div>
 
-      <button
+      {arrows && <button
         type="button" className={arrow} aria-label="Increase" tabIndex={-1}
         disabled={disabled || value >= max}
         onClick={() => bump(1)}
       >
         +
-      </button>
+      </button>}
     </div>
   )
 }
@@ -302,13 +641,39 @@ export function SliderStepper({
   )
 }
 
-/** Kept for the fabric tile size, where sweeping against a live preview is the point. */
+/**
+ * Suspension height's control: a SLIDER over the box in the editor, the box
+ * alone everywhere else — asked for as "in the edit mode, can u add a slider
+ * for suspension height". In the editor the set is in front of you, so
+ * sweeping its height and watching it rise and fall is the quick way to judge
+ * it; the box under the slider still takes an exact number. The sidebar keeps
+ * the box: there you are specifying a set, not looking at one.
+ *
+ * "In the editor" is DropdownChoices, which only EditModal provides. The
+ * cloud's height was a SliderStepper everywhere before this and still is.
+ */
+export function HeightStepper(props) {
+  const editor = useContext(DropdownChoices)
+  return editor ? <SliderStepper {...props} /> : <Stepper {...props} />
+}
+
+/**
+ * Kept for the fabric tile size, where sweeping against a live preview is the point.
+ *
+ * ONE DRAG, ONE UNDO STEP: it changes the value for every pixel it moves, and
+ * on a placed set each change was its own step — 61 for one drag. The drag,
+ * and an arrow key held on it, are each one gesture; see lib/gesture.js.
+ */
 export function Slider({ min, max, step, value, onChange }) {
   return (
     <input
       type="range"
       min={min} max={max} step={step} value={value}
       onChange={(e) => onChange(+e.target.value)}
+      {...pointerGesture()}
+      onKeyDown={() => beginGesture()}
+      onKeyUp={() => endGesture()}
+      onBlur={() => endGesture()}
       className="w-full accent-accent"
     />
   )
@@ -534,7 +899,7 @@ export function Select({ options, value, onChange, onHighlight, className = '' }
                 // point, so a long label truncates -- "Statement Solution
                 // (Horizon) - coming soon" does. The full text on hover costs
                 // nothing and means the ellipsis never hides something needed.
-                title={String(o.label)}
+                title={o.note ? `${o.label} — ${o.note}` : String(o.label)}
                 onPointerEnter={() => !o.disabled && setActive(i)}
                 onClick={() => commit(i)}
                 className={`flex cursor-pointer items-center justify-between gap-2 px-3 py-1.5 text-[12px]
@@ -543,6 +908,9 @@ export function Select({ options, value, onChange, onHighlight, className = '' }
                     : active === i ? 'bg-fill-2 text-txt' : 'text-txt'}`}
               >
                 <span className="truncate">{o.label}</span>
+                {/* Why a row cannot be picked — "600 × 600 only" — said on the
+                    row itself rather than left for somebody to guess. */}
+                {o.note && <span data-option-note className="shrink-0 text-[10px] text-txt-3">{o.note}</span>}
                 {o.value === value && <span className="shrink-0 text-[10px] text-accent">&#10003;</span>}
               </div>
             </div>
@@ -574,7 +942,10 @@ export function Empty({ children }) {
   )
 }
 
-export function Note({ children, tone = 'dim' }) {
+// `small` is for a note that sits in the always-visible Tool panel and can run
+// to a list: 10 px, set close.
+export function Note({ children, tone = 'dim', small = false }) {
   const tones = { dim: 'text-txt-3', warn: 'text-amber-400/80', bad: 'text-danger' }
-  return <p className={`text-[11px] leading-relaxed ${tones[tone]}`}>{children}</p>
+  const size = small ? 'text-[10px] leading-snug' : 'text-[11px] leading-relaxed'
+  return <p className={`${size} ${tones[tone]}`}>{children}</p>
 }

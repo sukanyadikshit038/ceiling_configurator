@@ -1,32 +1,115 @@
-import { useRef, useState, useSyncExternalStore } from 'react'
+import { useState } from 'react'
 import { useStore, CEILING_LIMITS, roomZone, productMissing } from '../lib/store.js'
+import { toMm, fromMm } from '../lib/units.js'
 import { ROOMS } from '../lib/rooms.js'
-import { PRODUCT_TYPES } from '../lib/catalog.js'
-import { PRESETS } from '../lib/presets.js'
-import {
-  LAYOUTS, subscribe as subscribeLayouts, layoutsVersion, deleteLayout,
-  exportLayouts, importLayouts, zoneOf,
-} from '../lib/layouts.js'
 import { gridOf } from '../lib/grid.js'
 import { BACKGROUNDS } from '../lib/theme.js'
 import BaffleFields from './BaffleFields.jsx'
 import TileFields from './TileFields.jsx'
 import CloudFields from './CloudFields.jsx'
 import FlyFields from './FlyFields.jsx'
-import { Panel, Button, Choice, Note, Select, Empty, Field, Stepper } from './bits.jsx'
+import PebbleFields from './PebbleFields.jsx'
+import XYField from './XYField.jsx'
+import { Panel, Button, Note, Select, Empty, Field, Stepper, Steps, SWATCHES, SWATCH } from './bits.jsx'
 
 // Obstruct marks cells that lights, HVAC or sprinklers occupy, so auto-fill
 // skips them. Hidden while there is no work on it, and while auto-fill — the
 // only thing that reads obstructions — is hidden too.
 const SHOW_OBSTRUCT = false
 
+// The Tool panel's buttons. Asked for as "Place a large first button, with
+// Select and Drag to select smaller beneath it", each with a short description.
+//
+// NO SELECT BUTTON. Then: "remove the select button from the tool section —
+// for place, we just need an info tile like the preview one". Select is where
+// you are whenever you are not placing, so it needed no button of its own;
+// leaving Place is the notice's Exit Place, or Esc (see ui/PickNotice.jsx).
+//
+// TWO BUTTONS OVER TWO PIECES OF STATE. Drag to select is not a tool of its
+// own: it is Select with the marquee armed, and with no Select button beside
+// it to disarm it, a second click on it does. Place leaves the marquee alone.
+// `hint` is the description on the button; `help` is the tooltip, for what
+// does not fit in a few words.
 const TOOLS = [
-  { value: 'place', label: 'Place', hint: 'Click the ceiling to add a set' },
-  { value: 'select', label: 'Select', hint: 'Click or drag a set' },
+  {
+    value: 'place', label: 'Place', hint: 'Click the ceiling to add a set',
+    help: 'Click the ceiling to add a set · Esc to leave Place',
+  },
+  {
+    value: 'drag', label: 'Drag to select', hint: 'Box several',
+    help: 'Drag on bare ceiling to select everything it touches. Click again to turn the camera by dragging again.',
+  },
   ...(SHOW_OBSTRUCT
     ? [{ value: 'obstruct', label: 'Obstruct', hint: 'Mark lights, HVAC, sprinklers' }]
     : []),
 ]
+
+/** Which button is lit: Drag to select is Select with the marquee armed. */
+function toolMode(tool, marquee) {
+  return tool === 'select' && marquee ? 'drag' : tool
+}
+
+/**
+ * Folds its children away to nothing and back, smoothly: a one-row grid whose
+ * row runs from 1fr to 0fr. Height can't be transitioned to `auto`; a grid
+ * track can, so the description's own height is what it opens to.
+ */
+function Fold({ open, as: Tag = 'span', children }) {
+  return (
+    <Tag
+      className="grid transition-[grid-template-rows,opacity] duration-200 ease-out"
+      style={{ gridTemplateRows: open ? '1fr' : '0fr', opacity: open ? 1 : 0 }}
+      aria-hidden={open ? undefined : true}
+    >
+      <Tag className="min-h-0 overflow-hidden">{children}</Tag>
+    </Tag>
+  )
+}
+
+// NO LONGER SHRINKS ON SCROLL. It did while the Tool panel was pinned to the
+// top ("if we scroll, it hides, the description hides basically"); it is the
+// last section now ("place tool section at the bottom"), reached by scrolling
+// to it, where folding its descriptions away would only hide them.
+
+/**
+ * A tool button: its name and a short description, lit when it is in use.
+ *
+ * TIGHT. Asked for as "can we shrink the tool section too": the padding is
+ * smaller and the lines sit at their own height rather than the page's 1.5.
+ * - Place, the big one, has its description BESIDE the name: full width,
+ *   larger and bolder, on one line. It wraps under the name, as before, on a
+ *   screen too narrow for both.
+ * - The two small ones keep it underneath, on one line each. "Box several at
+ *   once" wrapped on a screen whose text sets wider than this one, which made
+ *   its button the tallest thing here.
+ */
+function ToolButton({ t, active, disabled, big = false, folded = false, onClick }) {
+  return (
+    <Button
+      active={active}
+      disabled={disabled}
+      onClick={onClick}
+      title={t.help}
+      data-tool={t.value}
+      aria-pressed={active}
+      className={`w-full ${big ? 'px-3 py-2.5' : 'px-2 py-1'}`}
+    >
+      {/* A block inside the button, so the text lines up on the left without
+          fighting the base's centring — see Button on why a className cannot
+          override it. */}
+      <span className={`flex w-full text-left ${big ? 'flex-wrap items-baseline gap-x-2 gap-y-0.5' : 'flex-col gap-0.5'}`}>
+        <span className={big ? 'text-[14px] font-semibold leading-tight' : 'text-[12px] font-medium leading-tight'}>{t.label}</span>
+        <Fold open={!folded}>
+          {/* block, so the line is the description's own 11 px, not the
+              inherited 1.5 of the button's 12 px around it */}
+          <span className={`block text-[11px] font-normal leading-snug ${active ? 'text-on-accent/80' : 'text-txt-3'}`}>
+            {t.hint}
+          </span>
+        </Fold>
+      </span>
+    </Button>
+  )
+}
 
 
 
@@ -96,6 +179,13 @@ function CeilingZone() {
   const setCeiling = useStore((s) => s.setCeiling)
   const resetCeiling = useStore((s) => s.resetCeiling)
   const roomId = useStore((s) => s.roomId)
+  // THE HEIGHT ONLY WITH THE WALLS — asked for as "ceiling height option
+  // should only appear when walls are enabled". The walls are what show how
+  // high the ceiling is; without them there is nothing on screen the number
+  // moves. The height is still the zone's and still used — the ceiling plane
+  // stands at it, the sets hang from there, and a saved file keeps it — it is
+  // the control that goes.
+  const showWalls = useStore((s) => s.showWalls)
   const [msg, setMsg] = useState(null)
 
   const g = gridOf(room)
@@ -108,18 +198,33 @@ function CeilingZone() {
     if (dropped) setTimeout(() => setMsg(null), 6000)
   }
 
+  // IN MILLIMETRES, like every length on screen (lib/units.js). The zone is
+  // still held in metres — it is part of the saved document — so the stepper
+  // is converted on the way in and on the way out, limits and step included.
+  //
+  // ONE LINE EACH, the name beside its box rather than over it. Asked for as
+  // "this section is taking much space, can u shrink it a lil": three stacked
+  // Fields were half the sidebar's first screen. The − and + stay.
+  //
+  // A <div>, not Field's <label>: a label hands a click on its text to its
+  // first labelable descendant, and here that is the − button — a click on
+  // "Width" would shrink the zone. The input is named by ariaLabel instead.
   const axis = (key, label) => (
-    <Field key={key} label={label}>
-      <Stepper
-        value={zone[key]}
-        min={CEILING_LIMITS[key].min}
-        max={CEILING_LIMITS[key].max}
-        step={CEILING_LIMITS[key].step}
-        decimals={key === 'h' ? 2 : 1}
-        unit="m"
-        onChange={(v) => apply({ [key]: v })}
-      />
-    </Field>
+    <div key={key} className="flex items-center gap-2" data-zone-axis={key}>
+      <span className="w-[84px] shrink-0 text-[11px] font-medium text-txt-2">{label}</span>
+      <div className="min-w-0 flex-1">
+        <Stepper
+          ariaLabel={label}
+          value={toMm(zone[key])}
+          min={toMm(CEILING_LIMITS[key].min)}
+          max={toMm(CEILING_LIMITS[key].max)}
+          step={toMm(CEILING_LIMITS[key].step)}
+          decimals={0}
+          unit="mm"
+          onChange={(v) => apply({ [key]: fromMm(v) })}
+        />
+      </div>
+    </div>
   )
 
   return (
@@ -135,20 +240,20 @@ function CeilingZone() {
         </button>
       )}
     >
-      <div className="space-y-3">
-      {axis('w', 'Width')}
-      {axis('l', 'Length')}
-      {axis('h', 'Ceiling height')}
+      <div className="space-y-1.5">
+        {axis('w', 'Width')}
+        {axis('l', 'Length')}
+        {showWalls && axis('h', 'Ceiling height')}
+      </div>
 
-      <div className="space-y-0.5">
+      {/* Shorter notes. "Matches the room" went: with no "reset to room" and
+          no warning, the zone is the room's. */}
+      <div className="mt-2 space-y-0.5">
         <Note>
           {area} m² · grid {g.cols} × {g.rows} cells @ {Math.round(g.pitch * 1000)} mm
         </Note>
-        {override
-          ? <Note tone="warn">Custom zone — the room itself is unchanged, only the area products go on.</Note>
-          : <Note>Matches the room.</Note>}
+        {override && <Note tone="warn">Custom zone — the room itself is unchanged.</Note>}
         {msg && <Note tone="warn">{msg}</Note>}
-      </div>
       </div>
     </Panel>
   )
@@ -185,303 +290,29 @@ function BackgroundPanel() {
 
   return (
     <Panel title="Background">
-      <div className="flex flex-wrap items-center gap-1.5">
+      {/* WHITE AND GREY, and nothing else — asked for as "keep only grey and
+          white options as background color, no need for custom colors". The
+          dark grey and the colour input are gone. The same size as every other
+          colour swatch (see SWATCHES). */}
+      <div className={SWATCHES}>
           {BACKGROUNDS.map((b) => (
             <button
               key={b.hex}
               type="button"
               title={b.name}
+              aria-label={`${b.name} background`}
+              aria-pressed={background?.toLowerCase() === b.hex.toLowerCase()}
+              data-background={b.name}
               onClick={() => setBackground(b.hex)}
               style={{ background: b.hex }}
-              className={`h-6 w-6 rounded-md ring-offset-2 ring-offset-surface transition ${
+              className={`${SWATCH} ${
                 background?.toLowerCase() === b.hex.toLowerCase() ? 'ring-2 ring-accent' : 'ring-1 ring-line'
               }`}
             />
           ))}
-        {/* Anything at all, through the browser's own colour input. The
-            swatches are a shortcut, not the whole range — which is why the
-            grid's line colour is derived from whatever this lands on rather
-            than being paired with the three. */}
-        <label
-          title="Custom colour"
-          className="relative h-6 w-6 cursor-pointer overflow-hidden rounded-md ring-1 ring-line"
-          style={{ background: 'conic-gradient(#ef4444,#eab308,#22c55e,#3b82f6,#a855f7,#ef4444)' }}
-        >
-          <input
-            type="color"
-            value={background}
-            onChange={(e) => setBackground(e.target.value)}
-            className="absolute inset-0 cursor-pointer opacity-0"
-          />
-        </label>
       </div>
       <div className="mt-1.5">
         <Note>The setting-out grid follows it, so the lines stay readable.</Note>
-      </div>
-    </Panel>
-  )
-}
-
-/**
- * Layout presets: the ones that ship, and the ones you saved.
- *
- * ONE LIST, NOT TWO. They answer the same question — what should be on this
- * ceiling — so they are one dropdown with one heading rather than a panel
- * split into halves with a rule down the middle. A saved layout that only
- * appears under its own caption is a second feature to find; in the list, it
- * is just another layout.
- *
- * The two differ in exactly one way, and it is not a reason to separate them:
- * the built-in list is FILTERED to the product on the brush, because each
- * preset places one product and offering a cloud preset on a baffle brush is
- * offering to swap the product out from under you. A saved layout is a whole
- * ceiling and may hold four products at once, so there is nothing to filter it
- * by. A disabled row carries the caption when both kinds are present.
- *
- * WHICH PRODUCTS HAVE PRESETS IS DERIVED, not listed. It used to be a
- * PRESET_PRODUCTS constant that hid the whole panel — which, once saved
- * layouts lived here, would have taken somebody's own work off the screen
- * whenever the shipped list happened to be empty. `mine.length` cannot go
- * stale either: write a tile preset and it appears for tiles.
- *
- * See lib/presets.js for what a built-in one is, and lib/layouts.js for what a
- * saved one is and why it lives in this browser.
- */
-function PresetPanel() {
-  const applyPreset = useStore((s) => s.applyPreset)
-  const applyLayout = useStore((s) => s.applyLayout)
-  const saveLayout = useStore((s) => s.saveLayout)
-  const product = useStore((s) => s.brush.type)
-  const modelName = useStore((s) => s.brush.params.modelName)
-  const items = useStore((s) => s.items)
-  const room = useStore((s) => s.room())
-  // Subscribe to the VERSION, then read the list — see layouts.js. Watching
-  // the array itself says "unchanged" forever, because it is mutated in place.
-  useSyncExternalStore(subscribeLayouts, layoutsVersion, layoutsVersion)
-  const layouts = LAYOUTS
-
-  const [msg, setMsg] = useState(null)
-  // What was last RUN, not a setting. See the note on `value` below.
-  const [ran, setRan] = useState(null)
-  // Which row the dropdown is highlighting, so its description can be read
-  // before committing. Null when the list is shut.
-  const [over, setOver] = useState(null)
-  // The saved layout waiting on a yes. Replacing a ceiling somebody has been
-  // working on is worth one question, and only when there is something to lose.
-  const [confirming, setConfirming] = useState(null)
-  const [naming, setNaming] = useState(false)
-  const [name, setName] = useState('')
-  const fileRef = useRef()
-
-  const say = (t) => { setMsg(t); setTimeout(() => setMsg(null), 6000) }
-
-  const mine = PRESETS.filter((p) => (p.type ?? 'baffles') === product)
-  const hasBuiltIns = mine.length > 0
-
-  // Derived, not stored: switching product makes a baffle preset key
-  // meaningless on a cloud brush. Deriving it means there is no stale value to
-  // clear and no effect to forget to write. A saved layout survives the switch,
-  // because it is not a product's.
-  const key = over ?? ran
-  const preset = mine.find((p) => p.key === key) ?? null
-  const layout = layouts.find((l) => l.id === key) ?? null
-  const picked = layouts.find((l) => l.id === ran) ?? null
-  // What the control may SHOW: only a row that is still in its own list. A
-  // preset key is meaningless once the product changes; a saved layout belongs
-  // to no product and survives.
-  const shown = (mine.some((p) => p.key === ran) || layouts.some((l) => l.id === ran))
-    ? ran
-    : ''
-
-  const zone = roomZone(room)
-  const saved = layout ? zoneOf(layout) : null
-  // Worth saying BEFORE anything is dropped, not after: a layout laid out in a
-  // bigger ceiling is the usual reason half of it does not arrive.
-  const smaller = saved && (saved.w > zone.w + 0.01 || saved.l > zone.l + 0.01)
-
-  const runPreset = (k) => {
-    const p = mine.find((x) => x.key === k)
-    if (!p) return
-    const { placed, skipped } = applyPreset(k)
-    say(placed
-      ? `${p.label}: ${placed} set${placed === 1 ? '' : 's'}${skipped ? `, ${skipped} did not fit` : ''}`
-      : `${p.label} does not fit this ceiling`)
-  }
-
-  const commitLayout = (id) => {
-    const { placed, skipped } = applyLayout(id)
-    const l = layouts.find((x) => x.id === id)
-    say(placed
-      ? `${l?.name ?? 'Layout'}: ${placed} set${placed === 1 ? '' : 's'}${skipped ? `, ${skipped} did not fit` : ''}`
-      : `${l?.name ?? 'That layout'} does not fit this ceiling`)
-    setConfirming(null)
-  }
-
-  const run = (k) => {
-    setRan(k)
-    setConfirming(null)
-    if (mine.some((p) => p.key === k)) { runPreset(k); return }
-    if (!layouts.some((l) => l.id === k)) return
-    // ASKED ONLY OF THE LIST YOU CAN ADD TO. The shipped presets replace
-    // without a question, which is fine for five rows nobody can change;
-    // a mis-click on your own layout costs a ceiling you built.
-    if (!items.length) commitLayout(k)
-    else setConfirming(k)
-  }
-
-  const doSave = () => {
-    const l = saveLayout(name)
-    setNaming(false)
-    setName('')
-    if (!l) say('This browser refused to store it — private window, or storage full')
-    else { setRan(l.id); say(`Saved as “${l.name}”`) }
-  }
-
-  const doExport = () => {
-    const blob = new Blob([exportLayouts()], { type: 'application/json' })
-    const a = document.createElement('a')
-    a.href = URL.createObjectURL(blob)
-    a.download = 'univicoustic-layouts.json'
-    a.click()
-    setTimeout(() => URL.revokeObjectURL(a.href), 5000)
-  }
-
-  const onFile = (e) => {
-    const f = e.target.files?.[0]
-    e.target.value = '' // so the same file can be picked twice
-    if (!f) return
-    const r = new FileReader()
-    r.onload = () => {
-      try {
-        const { added, skipped } = importLayouts(String(r.result))
-        say(`${added} layout${added === 1 ? '' : 's'} added${skipped ? `, ${skipped} unreadable` : ''}`)
-      } catch (err) {
-        say(err.message)
-      }
-    }
-    r.readAsText(f)
-  }
-
-  return (
-    <Panel title="Layout presets">
-      {/* A menu of ACTIONS wearing a dropdown, which is worth being honest
-          about: every other Select in this panel shows live state, and this one
-          cannot. It keeps showing what you ran, which is true the instant it
-          runs and goes stale as soon as a set is moved or deleted — there is no
-          way for it to know. Chosen deliberately over resetting to the
-          placeholder, because reading back what you last ran is worth more than
-          a control that never admits to anything. */}
-      <Select
-        value={shown}
-        options={[
-          { value: '', label: 'Choose a layout…', disabled: true },
-          ...mine.map((p) => ({ value: p.key, label: p.label })),
-          // A caption inside the list, so the two kinds are told apart without
-          // the panel being cut in two. Only where both are present: a lone
-          // heading over the only rows there are says nothing.
-          ...(hasBuiltIns && layouts.length
-            ? [{ value: '__saved', label: '— saved —', disabled: true }]
-            : []),
-          ...layouts.map((l) => ({ value: l.id, label: l.name })),
-        ]}
-        onChange={run}
-        onHighlight={setOver}
-      />
-
-      <div className="mt-1.5 space-y-0.5">
-        {/* Whatever is under the cursor, or what was run. One description at a
-            time: it is the only one anybody reads. */}
-        {preset && <Note>{preset.hint}</Note>}
-        {layout && (
-          <Note>
-            {layout.doc.items.length} set{layout.doc.items.length === 1 ? '' : 's'}
-            {saved ? ` · saved in a ${saved.w.toFixed(1)} × ${saved.l.toFixed(1)} m zone` : ''}
-          </Note>
-        )}
-        {smaller && !confirming && (
-          <Note tone="warn">
-            This ceiling is smaller than the one it was laid out in — expect some sets
-            not to fit.
-          </Note>
-        )}
-        {msg && <Note tone="warn">{msg}</Note>}
-        {hasBuiltIns && (modelName && product === 'baffles'
-          ? <Note tone="warn">Presets will arrange <b>{modelName}</b> — only the layout comes from the preset.</Note>
-          : <Note>Each preset brings its own product and finish.</Note>)}
-        <Note>A layout replaces the current one — Ctrl+Z restores it.</Note>
-      </div>
-
-      {confirming && (
-        <div className="mt-1.5 space-y-1.5">
-          <Note tone="warn">
-            This replaces the {items.length} set{items.length === 1 ? '' : 's'} on the
-            ceiling. Ctrl+Z undoes it.
-          </Note>
-          <div className="grid grid-cols-2 gap-1.5">
-            <Button variant="danger" className="h-7" onClick={() => commitLayout(confirming)}>Replace</Button>
-            <Button variant="outline" className="h-7" onClick={() => setConfirming(null)}>Cancel</Button>
-          </div>
-        </div>
-      )}
-
-      {naming ? (
-        <div className="mt-1.5 space-y-1.5">
-          <input
-            autoFocus
-            value={name}
-            placeholder="Name this layout"
-            onChange={(e) => setName(e.target.value)}
-            onKeyDown={(e) => {
-              if (e.key === 'Enter') { e.preventDefault(); doSave() }
-              else if (e.key === 'Escape') { e.preventDefault(); setNaming(false); setName('') }
-            }}
-            className="h-7 w-full rounded-md border border-line bg-surface-2 px-2 text-[12px] text-txt outline-none focus:border-accent/60"
-          />
-          <div className="grid grid-cols-2 gap-1.5">
-            <Button variant="solid" className="h-7" onClick={doSave}>Save</Button>
-            <Button variant="outline" className="h-7" onClick={() => { setNaming(false); setName('') }}>Cancel</Button>
-          </div>
-        </div>
-      ) : (
-        <div className={`mt-1.5 grid gap-1.5 ${picked ? 'grid-cols-2' : 'grid-cols-1'}`}>
-          <Button
-            variant="outline" className="h-7"
-            disabled={!items.length}
-            title={items.length ? undefined : 'Place something first'}
-            onClick={() => { setName(''); setNaming(true) }}
-          >
-            Save this ceiling
-          </Button>
-          {picked && (
-            <Button
-              variant="danger" className="h-7"
-              onClick={() => {
-                const gone = picked.name
-                deleteLayout(picked.id)
-                setRan(null)
-                say(`Deleted “${gone}”`)
-              }}
-            >
-              Delete
-            </Button>
-          )}
-        </div>
-      )}
-
-      <div className="mt-1.5 grid grid-cols-2 gap-1.5">
-        <Button variant="outline" className="h-7" disabled={!layouts.length} onClick={doExport}>
-          Export
-        </Button>
-        <input ref={fileRef} type="file" accept="application/json" onChange={onFile} className="hidden" />
-        <Button variant="outline" className="h-7" onClick={() => fileRef.current?.click()}>Import</Button>
-      </div>
-
-      <div className="mt-1.5">
-        <Note>
-          {layouts.length
-            ? 'Saved layouts are kept in this browser only — Export to move them.'
-            : 'Save a ceiling you want back later. Kept in this browser only.'}
-        </Note>
       </div>
     </Panel>
   )
@@ -547,13 +378,13 @@ function ArrangePanel() {
 }
 
 export default function LeftPanel() {
+  const preview = useStore((s) => s.preview)
   const tool = useStore((s) => s.tool)
   const setTool = useStore((s) => s.setTool)
   const marquee = useStore((s) => s.marquee)
   const toggle = useStore((s) => s.toggle)
   const brush = useStore((s) => s.brush)
   const setBrush = useStore((s) => s.setBrush)
-  const setProduct = useStore((s) => s.setProduct)
   const autoLayout = useStore((s) => s.autoLayout)
   const clear = useStore((s) => s.clear)
   const items = useStore((s) => s.items)
@@ -564,101 +395,85 @@ export default function LeftPanel() {
   const missing = productMissing(brush)
   const canPlaceYet = missing.length === 0
 
+  const mode = toolMode(tool, marquee)
+  const [place, ...others] = TOOLS
+
+  // Drag to select is the select tool with the marquee armed. Clicked while
+  // lit, it disarms it — plain Select, where a drag turns the camera — which
+  // was the Select button's job. Place leaves the marquee as it was.
+  const pickMode = (m) => {
+    if (m === 'drag' && mode === 'drag') return toggle('marquee')
+    setTool(m === 'drag' ? 'select' : m)
+    if (m === 'drag' && !marquee) toggle('marquee')
+  }
+
   return (
-    <aside className="flex w-[280px] shrink-0 flex-col overflow-y-auto border-r border-line-soft bg-surface">
-      {/* Sticky, so the tool you are in — and whether a baffle can be placed at
-          all — stays on screen while the fields below are scrolled through. */}
-      <Panel title="Tool" className="sticky top-0 z-20 bg-surface">
-        <Choice
-          cols={TOOLS.length}
-          value={tool}
-          options={TOOLS.map((t) => (t.value === 'place' && !canPlaceYet ? { ...t, disabled: true } : t))}
-          onChange={setTool}
-        />
-        {/* Only under Select: it changes what a drag on bare ceiling does, and
-            under Place a drag does not select anything to begin with. */}
-        {tool === 'select' && (
-          <div className="mt-2">
-            <Button
-              variant={marquee ? 'solid' : 'outline'}
-              className="h-7 w-full"
-              title="Drag on bare ceiling to select several at once"
-              onClick={() => toggle('marquee')}
-            >
-              Box select {marquee ? 'on' : 'off'}
-            </Button>
-            <Note>
-              {marquee
-                ? 'Drag on bare ceiling to select everything it touches. Turn this off to orbit the camera by dragging.'
-                : 'Dragging turns the camera. Turn this on to drag a selection box instead.'}
-            </Note>
-          </div>
-        )}
+    // 320 px wide. It was 280, then 300 ("increase the width of the side panel
+    // slightly"), then this ("increase the width of the sidebar a lil more").
+    //
+    // COLLAPSED IN PREVIEW — asked for as "in preview mode, collapse the
+    // sidebar and presets". Preview is the view for showing somebody the
+    // ceiling, and nothing on the sidebar is for them. It slides off to the
+    // left by its own width rather than narrowing, so its fields never squash
+    // on the way, and the canvas widens into the room it leaves. inert while
+    // it is away, so Tab cannot walk into fields nobody can see. Back as it
+    // was when Preview goes off.
+    <aside
+      data-sidebar={preview ? 'collapsed' : 'open'}
+      inert={preview ? true : undefined}
+      className={`flex w-[320px] shrink-0 flex-col overflow-y-auto border-r border-line-soft bg-surface transition-[margin-left] duration-300 ease-out motion-reduce:transition-none ${
+        preview ? '-ml-[320px]' : 'ml-0'}`}
+    >
 
-        <div className="mt-2">
-          {canPlaceYet
-            ? <Note>{TOOLS.find((t) => t.value === tool)?.hint}</Note>
-            : (
-              <Note tone="warn">
-                Fill in the fields below to place{' '}
-                {brush.type === 'tiles' ? 'a tile block'
-                  : brush.type === 'clouds' ? 'a cloud' : 'a baffle'} — still to choose:{' '}
-                <b className="font-medium text-txt">{missing.join(', ')}</b>.
-              </Note>
-            )}
-        </div>
-      </Panel>
+      {/* THE CEILING FIRST, then the chosen product's own fields. One zone,
+          shared by every product — changing it here changes it for all of
+          them, which is why it is its own panel and not a copy per product. */}
+      <CeilingZone />
 
-      <Panel title="Product">
-        <Select
-          value={brush.type}
-          options={Object.values(PRODUCT_TYPES).map((t) => ({
-            value: t.id,
-            label: t.comingSoon ? `${t.label} — coming soon` : t.label,
-            disabled: !!t.comingSoon,
-          }))}
-          /* Changing product clears the specification — see setProduct. A
-             baffle's thickness is not a tile's perforation under another name,
-             and half of each would leave Place lit on a product nobody chose. */
-          onChange={setProduct}
-        />
-        <div className="mt-1.5">
-          <Note>{PRODUCT_TYPES[brush.type]?.hint}</Note>
-        </div>
-      </Panel>
+      {/* NO PRODUCT SECTION. The product is chosen over the canvas's top-right
+          corner now, above the view cube — see ProductSwitcher, which replaced
+          the Product dropdown that stood here ("the product selector button
+          would be above the angle cube at top right corner"). */}
 
-      {/* Presets sit BETWEEN the product and its fields, which is where they
-          are actually used: you pick a product, and then either take a whole
-          layout or fill the fields in yourself. Below the product because the
-          list depends on it — a preset panel above the control that decides
-          what it contains changes under you as you use it. */}
-      {/* ALWAYS, where this used to be gated on the product having presets.
-          The panel now holds saved layouts too, and those are not a baffle
-          thing or a cloud thing — hiding the panel took somebody's own work
-          off the screen because a list that ships happened to be empty. The
-          built-in half hides itself instead; see PresetPanel. */}
-      <PresetPanel />
+      {/* NO LAYOUT PRESETS HERE, and no Preset / Custom toggle. The presets are
+          a carousel along the bottom of the canvas now — see PresetCarousel —
+          asked for as "it will be removed from the left sidebar and be put
+          into the bottom of the main preview screen"; the toggle that chose
+          between them and these questions went with them, "for now". */}
 
-      {/* Tool, then product, then what a new one is made of — the three
-          decisions in the order they are actually taken. Everything after this
-          is about the room and the layout rather than the product. */}
+      {/* What a new one is made of: the fields of the product chosen in the
+          corner, under a title that says which product that is. */}
       <Panel title={
-        brush.type === 'tiles' ? 'Tile finish'
+        brush.type === 'tiles' ? 'Ceiling tiles'
           : brush.type === 'clouds' ? 'Cloud'
-            : brush.type === 'fly' ? 'Fly' : 'Defaults for new sets'
+            : brush.type === 'fly' ? 'Fly'
+              : brush.type === 'pebble' ? 'Pebble' : 'Defaults for new sets'
       }>
-        {brush.type === 'tiles' ? <TileFields params={brush.params} onChange={setBrush} />
-          : brush.type === 'clouds' ? <CloudFields params={brush.params} onChange={setBrush} />
-            : brush.type === 'fly' ? <FlyFields params={brush.params} onChange={setBrush} />
-              : <BaffleFields params={brush.params} onChange={setBrush} patternForOmbreOnly blank />}
+        {/* ONE QUESTION AT A TIME — see Steps in bits.jsx. Starting at the
+            first one still to answer, the one the Place note names; started
+            again for a different product. */}
+        <Steps frontier={missing[0] ?? null} resetKey={brush.type}>
+        {/* THE X × Y FOR EVERY PRODUCT — asked for as "the xy thing needs to be
+            added for all products". First, as the tiles' and the clouds' are.
+            The clouds' sits inside their own fields (`array`); a tile's is its
+            block, inside its fields; Baffles, Fly and Pebble take it here. */}
+        {brush.type === 'tiles' ? <TileFields params={brush.params} onChange={setBrush} brush />
+          : brush.type === 'clouds' ? <CloudFields params={brush.params} onChange={setBrush} array />
+            : (
+              <div className="space-y-3">
+                <XYField type={brush.type} params={brush.params} onChange={setBrush} />
+                {brush.type === 'fly' ? <FlyFields params={brush.params} onChange={setBrush} />
+                  : brush.type === 'pebble' ? <PebbleFields params={brush.params} onChange={setBrush} />
+                    : <BaffleFields params={brush.params} onChange={setBrush} patternForOmbreOnly blank />}
+              </div>
+            )}
+        </Steps>
       </Panel>
 
       {/* Hidden for now, not deleted: the panels still build and are one
           constant away from coming back. Room chooses the scene; Arrange copies
           a set into a grid. */}
       {SHOW_ROOM && <RoomPanel />}
-
-      <CeilingZone />
 
       {SHOW_ARRANGE && <ArrangePanel />}
 
@@ -685,16 +500,74 @@ export default function LeftPanel() {
       )}
 
       {SHOW_DISPLAY && <DisplayPanel />}
+
+      {/* NOTHING BELOW AN UNANSWERED QUESTION — the panels under the form as
+          well as what is inside it, decided with the user ("everything below").
+          Until every answer the product needs is given, Background, Tool and
+          the shortcuts are not shown; inside the form, Steps hides what follows
+          the open question. So Tool appears with Place ready, and its "still
+          to choose" note below cannot show while this gate stands — it is kept
+          for when Tool is not behind it. */}
+      {canPlaceYet && (
+      <>
       <BackgroundPanel />
+
+      {/* THE TOOL SECTION, LAST. Asked for as "place tool section at the
+          bottom", and decided with the user: at the end of the list rather
+          than pinned — after the questions it is the answer to. It was pinned
+          to the top, and shrank as the sidebar scrolled; neither applies down
+          here. */}
+      <Panel title="Tool" dense>
+        {/* Place first and large — it is what the sidebar below is filled in
+            for. Drag to select is smaller, under it. */}
+        <ToolButton
+          t={place}
+          big
+          active={mode === 'place'}
+          disabled={!canPlaceYet}
+          onClick={() => pickMode('place')}
+        />
+        <div
+          className="mt-1.5 grid gap-1.5"
+          style={{ gridTemplateColumns: `repeat(${others.length}, minmax(0, 1fr))` }}
+        >
+          {others.map((t) => (
+            <ToolButton key={t.value} t={t} active={mode === t.value} onClick={() => pickMode(t.value)} />
+          ))}
+        </div>
+
+        {/* Why Place cannot be pressed yet, in ONE LINE: how many answers are
+            missing and which comes next — "8 still to choose — Shape next".
+            The whole list is the tooltip. It was the whole list, in very small
+            type, and still three lines; the fields below already say which
+            one they wait for. */}
+        {!canPlaceYet && (
+          <Fold as="div" open>
+            <div className="pt-1.5" data-place-missing title={`Still to choose: ${missing.join(', ')}`}>
+              <Note tone="warn" small>
+                {missing.length > 1
+                  ? <><b className="font-medium text-txt">{missing.length}</b> still to choose — <b className="font-medium text-txt">{missing[0]}</b> next</>
+                  : <>Still to choose: <b className="font-medium text-txt">{missing[0]}</b></>}
+              </Note>
+            </div>
+          </Fold>
+        )}
+      </Panel>
 
       <div className="mt-auto px-4 py-4">
         <Empty>
           <span className="text-txt-2">Shortcuts</span><br />
           <b className="font-medium text-txt-2">Space</b> + drag to pan<br />
           R rotate · D duplicate · ⌫ delete<br />
-          Arrows nudge · Ctrl+Z undo · Esc deselect
+          Arrows nudge · Esc deselect<br />
+          Ctrl+Z undo · Ctrl+R or Ctrl+Shift+Z redo<br />
+          Esc leaves Place
         </Empty>
       </div>
+      </>
+      )}
+
+
     </aside>
   )
 }

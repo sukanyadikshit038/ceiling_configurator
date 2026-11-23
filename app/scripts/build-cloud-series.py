@@ -10,8 +10,8 @@ when new artwork arrives rather than on every build, and Pillow is already on
 this machine while sharp is not.
 
 READS the supplied folder and writes nothing back to it. Everything it produces
-goes to public/textures/clouds/cloud-series/, plus a manifest the app loads the
-same way it loads the wood and tile manifests.
+goes to assets/textures/clouds/cloud-series/, plus a manifest the API serves at
+/api/catalog/cloud-series, the same way it serves the wood and tile manifests.
 
 What it does, and why each step is not optional:
 
@@ -52,8 +52,11 @@ Image.MAX_IMAGE_PIXELS = None
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 APP = os.path.dirname(HERE)
+# The asset folder, honouring the same ASSET_DIR override as server/paths.mjs —
+# this cannot import that module, so it repeats the rule rather than a path.
+ASSETS = os.path.abspath(os.environ.get('ASSET_DIR') or os.path.join(os.path.dirname(APP), 'assets'))
 SRC = os.path.join(os.path.dirname(APP), 'Cloud Series')
-OUT = os.path.join(APP, 'public', 'textures', 'clouds', 'cloud-series')
+OUT = os.path.join(ASSETS, 'textures', 'clouds', 'cloud-series')
 
 MAX_PX = 1400
 QUALITY = 88
@@ -65,6 +68,16 @@ QUALITY = 88
 # shipping at all.
 THUMB_PX = 128
 THUMB_QUALITY = 82
+
+# The SAME picture again, big enough to look at: the range viewer the Series
+# field opens ("For the Cloud Series as well, keep the view in detail CTA")
+# shows every design in every colourway at about 220 px, two pixels a point on
+# a retina screen. Taken at the same point as the thumbnail, before the bleed,
+# for the same reason -- the outline is the picture -- so the render cannot
+# stand in for it. About 30 KB each, a shape's sixteen under half a megabyte,
+# and only fetched when the viewer is opened.
+PREVIEW_PX = 480
+PREVIEW_QUALITY = 84
 
 # The folders name the same four shapes two ways; the app names them a third.
 SHAPE = {'hexagon': 'hexagon', 'hex': 'hexagon', 'round': 'circle',
@@ -104,7 +117,7 @@ FACE_TWEAK = {
 }
 
 # The models' own plan footprints, to check each trimmed image against. From
-# public/models/manifest.json — the 1200 mm entry of each shape.
+# assets/models/manifest.json — the 1200 mm entry of each shape.
 MODEL_ASPECT = {'circle': 1.150 / 1.154, 'hexagon': 1.046 / 1.208,
                 'square': 1.166 / 1.170, 'triangle': 1.166 / 1.040}
 
@@ -404,10 +417,23 @@ def build(thumbs_only=False, only=None):
                     tdest, 'JPEG', quality=THUMB_QUALITY, optimize=True)
                 tbytes = os.path.getsize(tdest)
 
+                # The viewer's picture: the thumbnail's pixels, larger. Never
+                # upscaled -- every source is far over PREVIEW_PX, but a short
+                # one would only be made blurry.
+                prel = f'previews/{design.upper()}/{shape}/{colour}.jpg'
+                pdest = os.path.join(OUT, prel.replace('/', os.sep))
+                os.makedirs(os.path.dirname(pdest), exist_ok=True)
+                ps = min(1, PREVIEW_PX / max(thumb_im.size))
+                thumb_im.resize((max(1, round(thumb_im.width * ps)),
+                                 max(1, round(thumb_im.height * ps))), Image.LANCZOS).save(
+                    pdest, 'JPEG', quality=PREVIEW_QUALITY, optimize=True, progressive=True)
+                pbytes = os.path.getsize(pdest)
+
                 if thumbs_only:
                     entries.append({'design': design.upper(), 'shape': shape,
                                     'colour': colour, 'thumb': trel,
-                                    'thumbBytes': tbytes})
+                                    'thumbBytes': tbytes,
+                                    'preview': prel, 'previewBytes': pbytes})
                     continue
 
                 # After the resize, so the bleed's reach is measured in the
@@ -450,6 +476,8 @@ def build(thumbs_only=False, only=None):
                     'sourcePx': list(src_px),
                     'thumb': trel,
                     'thumbBytes': tbytes,
+                    'preview': prel,
+                    'previewBytes': pbytes,
                     # Stated in the manifest so the correction is visible from
                     # the app rather than only from this file -- and BOTH of
                     # them, because the face and its thumbnail deliberately get
@@ -476,9 +504,12 @@ def build(thumbs_only=False, only=None):
                 continue
             p['thumb'] = e['thumb']
             p['thumbBytes'] = e['thumbBytes']
+            p['preview'] = e['preview']
+            p['previewBytes'] = e['previewBytes']
         for k in by:
             warnings.append(f'{k}: thumbnail built for a panel the manifest has no entry for')
         manifest['thumbPx'] = THUMB_PX
+        manifest['previewPx'] = PREVIEW_PX
         with open(path, 'w', encoding='utf-8') as f:
             json.dump(manifest, f, indent=2)
             f.write('\n')
@@ -486,6 +517,9 @@ def build(thumbs_only=False, only=None):
         total = sum(p['thumbBytes'] for p in got)
         print(f'{len(got)}/{len(manifest["panels"])} thumbnails, '
               f'{total / 1024:.0f} KB at {THUMB_PX} px')
+        seen = [p for p in manifest['panels'] if p.get('preview')]
+        print(f'{len(seen)}/{len(manifest["panels"])} previews, '
+              f'{sum(p["previewBytes"] for p in seen) / 1024:.0f} KB at {PREVIEW_PX} px')
         if warnings:
             print('\nnotes:')
             for w in warnings:
@@ -534,6 +568,7 @@ def build(thumbs_only=False, only=None):
         'generated': datetime.now(timezone.utc).isoformat(timespec='seconds'),
         'maxPx': MAX_PX,
         'thumbPx': THUMB_PX,
+        'previewPx': PREVIEW_PX,
         'faceTweak': {f'{d}/{s}': v for (d, s), v in sorted(FACE_TWEAK.items())},
         'designs': designs,
         'colours': list(COLOURS),
@@ -562,9 +597,9 @@ def build(thumbs_only=False, only=None):
 
 
 if __name__ == '__main__':
-    # --thumbs-only rereads the artwork and writes thumbs/ alone, leaving the
-    # render JPEGs and their measured manifest fields untouched. It is what to
-    # run when the thumbnails are the change; a plain run builds both.
+    # --thumbs-only rereads the artwork and writes thumbs/ and previews/ alone,
+    # leaving the render JPEGs and their measured manifest fields untouched. It
+    # is what to run when the pictures are the change; a plain run builds all.
     args = sys.argv[1:]
     # --only CL-04/triangle,CL-05/triangle
     sel = None

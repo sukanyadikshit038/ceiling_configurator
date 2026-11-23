@@ -4,6 +4,7 @@ import {
 } from '../lib/fabrics.js'
 import { initFabricTextures, forgetFabricTexture } from '../lib/textures.js'
 import { Button, Field, Slider, Note, Empty } from './bits.jsx'
+import { toMm } from '../lib/units.js'
 
 /**
  * Fabrics the user has added, stored in their own browser.
@@ -107,7 +108,7 @@ export default function FabricManager({ onClose }) {
               </Field>
               <Field
                 label="Physical size of one tile"
-                hint={`${pending.scale.toFixed(2)} m`}
+                hint={`${toMm(pending.scale)} mm`}
                 help="How large one repeat of the image is in the real world. This is what makes the weave read at the right scale on a fin."
               >
                 <Slider min={0.1} max={3} step={0.05} value={pending.scale} onChange={(scale) => setPending({ ...pending, scale })} />
@@ -146,7 +147,7 @@ export default function FabricManager({ onClose }) {
                     <div className="flex items-center justify-between gap-2 px-2.5 py-2">
                       <div className="min-w-0">
                         <div className="truncate text-[12px] text-txt">{f.name}</div>
-                        <div className="text-[10px] text-txt-3">tile {Number(f.scale).toFixed(2)} m</div>
+                        <div className="text-[10px] text-txt-3">tile {toMm(Number(f.scale))} mm</div>
                       </div>
                       <Button variant="danger" className="h-6 shrink-0 px-2" onClick={() => drop(f)}>
                         Remove

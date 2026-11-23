@@ -95,3 +95,22 @@ h1, h2, h3 { font-family: Manrope, Inter, "Segoe UI", system-ui, sans-serif; }
 *::-webkit-scrollbar { width: 8px; height: 8px }
 *::-webkit-scrollbar-thumb { background: hsl(var(--line-strong)); border-radius: 4px }
 canvas { display: block; outline: none }
+
+/* NOTHING BELOW AN UNANSWERED QUESTION in the sidebar's form for a new set —
+   see Steps in ui/bits.jsx. Everything after the cut-off, and after each of its
+   ancestors inside the form, is hidden: the next questions and the notes
+   printed between them. */
+[data-steps] :is([data-step-cutoff], :has([data-step-cutoff])) ~ * {
+  display: none !important;
+}
+
+/* THE EDITOR'S SPOTLIGHT — see lib/spotlight.js. With the editor open the 3D
+   view dims itself, round the set being edited, so what floats over it — the
+   product card, the presets, the counts, the view buttons, the dimension
+   figures — is dimmed here instead, through the colour matrix EditModal puts
+   on the page: the scrim's own blend, so a card and the view behind it dim
+   alike. */
+[data-spotlit] main > :not([data-scene]),
+[data-spotlit] [data-scene-label] {
+  filter: url(#edit-scrim);
+}

@@ -23,17 +23,19 @@
 // on the circles, tiled on the hexagons and collapsed on the squares; see the
 // note there.
 //
-// The images come from public/textures/clouds/cloud-series, built from the
+// The images come from assets/textures/clouds/cloud-series, built from the
 // supplied artwork by scripts/build-cloud-series.py. That step trims each image
 // to the artwork's own edge — so image edge = shape edge = panel edge — turns
 // the two designs whose triangle was drawn pointing the wrong way, and brings
 // 518 MB of source down to 20.
 
 import * as THREE from 'three'
+import { ASSET_BASE, catalogUrl } from './assets.js'
 
-const BASE = import.meta.env?.BASE_URL ?? '/'
-const ROOT = `${BASE}textures/clouds/cloud-series`
-const MAP = `${ROOT}/manifest.json`
+// The artwork's folder, for the panel images and thumbnails. Its manifest is
+// not fetched from beside them any more — the API serves it as a catalogue.
+const ROOT = `${ASSET_BASE}textures/clouds/cloud-series`
+const MAP = catalogUrl('cloud-series')
 
 /** Filled by loadCloudSeriesManifest(). Live arrays, like CLOUD_MODELS. */
 export const SERIES_PANELS = []
@@ -225,6 +227,21 @@ export function seriesThumbUrl(design, shape, colour) {
     ?? SERIES_PANELS.find((q) => q.design === design && q.colour === colour)
   if (!p?.thumb) return null
   return `${ROOT}/${p.thumb.split('/').map(encodeURIComponent).join('/')}`
+}
+
+/**
+ * The same picture, big enough to look at: 480 px, for the range viewer the
+ * Series field opens. Taken at the thumbnail's point -- before the bleed, so
+ * it keeps the outline -- and only by an exact match: the viewer shows the
+ * cloud's own shape, and another shape's picture there would be a wrong one.
+ *
+ * Null when the manifest predates the previews; the viewer then shows the
+ * thumbnail, as the tile viewer does before its previews are built.
+ */
+export function seriesPreviewUrl(design, shape, colour) {
+  const p = seriesPanel(design, shape, colour)
+  if (!p?.preview) return null
+  return `${ROOT}/${p.preview.split('/').map(encodeURIComponent).join('/')}`
 }
 
 /**

@@ -12,7 +12,7 @@ import { useSyncExternalStore } from 'react'
 import {
   COLOUR_CORE, getEntry, structuresFor, subscribe, getVersion, panelPending,
 } from '../lib/colourCore.js'
-import { Field, Note } from './bits.jsx'
+import { Field, Note, SWATCHES, SWATCH } from './bits.jsx'
 
 export default function ColourCorePicker({ colour, onChange }) {
   // a panel finishing its download changes what this panel should say
@@ -37,7 +37,7 @@ export default function ColourCorePicker({ colour, onChange }) {
   return (
     <>
       <Field label="Colour" hint={current?.colorName ?? '—'}>
-        <div className="flex flex-wrap gap-1.5">
+        <div className={SWATCHES}>
           {COLOUR_CORE.colors.map((c) => (
             <button
               key={c.id}
@@ -45,7 +45,7 @@ export default function ColourCorePicker({ colour, onChange }) {
               title={`${c.name} (${c.id})`}
               onClick={() => pickColour(c.id)}
               style={{ background: c.hex }}
-              className={`h-6 w-6 rounded-md ring-offset-2 ring-offset-surface transition ${
+              className={`${SWATCH} ${
                 c.id === colorId ? 'ring-2 ring-accent' : 'ring-1 ring-line'
               }`}
             />

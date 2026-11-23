@@ -12,7 +12,7 @@ import { useMemo } from 'react'
 import * as THREE from 'three'
 import { Html } from '@react-three/drei'
 import { useStore } from '../lib/store.js'
-import { neighbourGaps } from '../lib/measure.js'
+import { neighbourGaps, measuresOn } from '../lib/measure.js'
 
 const LINE = '#ffd24a'
 const DIAG = '#9db4c8'
@@ -61,6 +61,8 @@ function Dimension({ gap, y }) {
       </lineSegments>
       <Html position={[mx, y, mz]} center zIndexRange={[20, 10]} style={{ pointerEvents: 'none' }}>
         <div
+          // dimmed with the rest while the editor is open — see index.css
+          data-scene-label
           className="select-none whitespace-nowrap rounded px-1.5 py-0.5 text-[11px] font-medium tabular-nums"
           style={{
             background: 'rgba(14,17,22,0.86)',
@@ -84,6 +86,13 @@ export default function Dimensions({ g }) {
   const selectedId = useStore((s) => s.selectedId)
   const preview = useStore((s) => s.preview)
   const showMeasures = useStore((s) => s.showMeasures)
+  // Every product Measure knows the size of — see MEASURE_PRODUCTS. With the
+  // button gone for one it does not, lines it could not turn off would be
+  // stuck on.
+  const offered = useStore((s) => measuresOn(s.brush.type))
+  // Turning one piece with the handles (TurnHandles) is about that piece: the
+  // set's distances step aside, as the edit chip does, and come back on Done.
+  const turning = useStore((s) => s.turnPick != null)
 
   const selected = items.find((i) => i.id === selectedId) ?? null
   const gaps = useMemo(
@@ -94,7 +103,8 @@ export default function Dimensions({ g }) {
   // Preview is the client-facing view; a layout tool's measurements are not
   // part of it. The toggle is the other way in — preview still wins over it,
   // because a client-facing view with dimensions on is not a preview.
-  if (preview || !showMeasures || !gaps.length) return null
+  if (preview || !showMeasures || !offered || !gaps.length) return null
+  if (turning) return null
 
   return (
     <group>
