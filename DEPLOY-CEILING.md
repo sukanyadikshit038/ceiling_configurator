@@ -20,6 +20,60 @@ else here is infrastructure.
 This repository is public: **no secrets in this file or anywhere in the repo.**
 Values in `<ANGLE_BRACKETS>` are placeholders.
 
+> **Deployed 17 December 2026: the ceiling configurator is live at
+> `https://configurator.univicoustic.com/ceiling/`, on its own; the wall app
+> stays at `/` ("for now, just launch /ceiling/ alone, we will do the wall
+> thing later").** What was done:
+>
+> - **The code:** branch `release/ceiling-launch`. For this release the app's
+>   "Wall configurator" link goes to `/` (`WALL_APP_URL`), and the API takes
+>   `CATALOG_BUILD=off`: it serves the catalogue as uploaded and never builds
+>   it (option B of [6.6](#66-open-decision-where-the-catalogue-is-built)).
+> - **The files and the app:** `npm run upload-files -- --go` (715 files,
+>   766 MB, in `univicoustic-ceiling/ceiling/files/`) and
+>   `npm run deploy -- --go`.
+> - **The API, on the wall app's server** ([6.7](#67-alternative-share-the-wall-configurators-api-server)),
+>   which was resized from 1 GB to 2 GB (t3.micro to t3.small, a minute's
+>   stop and start; its disk was already 16 GB):
+>   - Node 24 from Amazon Linux's own `nodejs24` package (`/usr/bin/node-24`);
+>   - the branch checked out at `/srv/ceiling`, run by systemd as
+>     `ceiling-api` (user `ceiling`, `API_PORT=5180`, `MemoryMax=256M`);
+>   - the database at `/var/lib/ceiling/univ.db`, starting empty;
+>   - the nine catalogue documents, built on the upload machine, at
+>     `/srv/ceiling-files`;
+>   - `ORIGIN_SECRET` in `/etc/ceiling/env` (root only, never in git);
+>   - nginx: `location ^~ /ceiling/api/` added to the server block of the
+>     wall API's hostname, before its `location /` (its own certificate;
+>     drafts up to 4 MB). A copy of the file before the change is kept
+>     outside `conf.d`.
+> - **CloudFront:** the two origins and four behaviours of [5.1](#51-origins-add-two)
+>   and [5.2](#52-behaviours-add-four-in-this-order-above-the-default), the
+>   function `ceiling-paths` ([5.3](#53-the-cloudfront-function-ceiling-paths)),
+>   a new Origin Access Control, and the bucket policy of [4.1](#41-bucket-policy-ceiling_bucket)
+>   for `ceiling/*` alone. The `/ceiling/api/*` behaviour uses its own origin
+>   request policy, `ceiling-api-viewer`: cookies, the query string, and the
+>   headers `CloudFront-Viewer-Address`, `If-None-Match`, `Content-Type`,
+>   `Accept`, `User-Agent`, `Origin` and `Referer`. Without
+>   `CloudFront-Viewer-Address` every visitor would share one login
+>   throttle. The wall app's behaviour, origin and error pages are
+>   unchanged.
+>
+> **Not done yet:**
+> - **[5.4](#54-replace-distribution-wide-error-pages-only-if-present), the
+>   error pages.** They change the wall app's behaviour, so they were left
+>   for the `/wall` move ([section 14](#14-the-wall-configurator-at-wall-and-a-chooser-at-)),
+>   which removes them anyway. Until then a ceiling 403 or 404 (a missing
+>   file, a deleted draft) comes back as the wall's `index.html`.
+> - **Backups** ([6.5](#65-backups)).
+> - **Releases from GitHub Actions** ([7.3](#73-deploy-access-iam)).
+>
+> **Updating it:**
+> - **The app:** `npm run deploy -- --go`.
+> - **New or changed files:** `npm run upload-files -- --go`, then copy the
+>   nine catalogue documents to `/srv/ceiling-files` again.
+> - **The API:** `cd /srv/ceiling && sudo git pull && sudo systemctl restart
+>   ceiling-api`.
+>
 > **Updated 27 November 2026.** **The Fly's layout presets are not in use
 > for now.** The app's Fly no longer offers its layout presets: the five
 > arrangements and the thirteen designs (Flower, 2 and 3 Formation, Random,
