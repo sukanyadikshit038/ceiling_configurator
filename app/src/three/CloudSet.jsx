@@ -88,6 +88,9 @@ export default function CloudSet({ item, g }) {
       // Alt reaches past the group to this one item — how you pick a single
       // tile out of a zone without taking the zone apart.
       only: !!(e.nativeEvent?.altKey ?? e.altKey),
+      // A press on one of several selected keeps them all, so the drag moves
+      // them together; let go without moving, it narrows to this one.
+      press: true,
     })
     if (tool === 'obstruct') return
     const c = cellUnder(e)

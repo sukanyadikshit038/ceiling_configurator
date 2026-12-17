@@ -64,3 +64,24 @@ export function linesPlace(strip) {
   if (beside >= LINES_MIN_W) return { bottom: 12, width: Math.min(LINES_W, beside) }
   return { bottom: 12 + strip.h + LINES_GAP, width: null }
 }
+
+/**
+ * How far up from the canvas's bottom a notice centred over the carousel sits:
+ * just above it, as tall as it is drawn — it grows with the canvas, see
+ * presetScale in lib/dial — or at `fallback` px while it is not drawn. For
+ * the tiles' minimum and the single-Fly notes, which sat at fixed heights
+ * set for the carousel at one size.
+ */
+export const aboveStrip = (strip, fallback) => (strip?.h ? 12 + strip.h + LINES_GAP : fallback)
+
+/** How wide the hardware note's chip is allowed to be, folded. */
+export const NOTE_W = 200
+
+/**
+ * The hardware note's place in the bottom-right corner (HardwareNote): in the
+ * corner, beside the carousel, where the carousel leaves NOTE_W of room on
+ * its right — it is centred, so as much as on its left — else lifted above it.
+ */
+export const notePlace = (strip) => ((!strip || !strip.h || strip.left - 12 - LINES_GAP >= NOTE_W)
+  ? 12
+  : 12 + strip.h + LINES_GAP)

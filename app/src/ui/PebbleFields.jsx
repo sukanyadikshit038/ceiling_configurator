@@ -14,11 +14,18 @@
 // Statement Solution textures (one for the whole Pebble, then a pebble at a
 // time) are not offered, and a Pebble mixed that way is reset
 // (reconcilePebble). Chosen here before placing, as a colour is. Once placed a
-// preset is LOCKED, so in the editor (`placed`) a preset Pebble shows its
-// design and asks only its height, and an ordinary Pebble is not offered
-// Statement Solution: a preset is placed, not painted on.
+// preset is LOCKED — its textures are set — and it was not offered in the
+// editor at all: a preset Pebble showed its design and asked only its height.
+// THEN IN THE EDITOR TOO: "in pebble edit modal, there is no statement
+// solution, it should be there". The editor offers the series as the sidebar
+// does: a placed Pebble can be given a preset, or another; and leaving
+// Statement Solution gives it the new series' first colour rather than none.
+// Choosing it there writes nothing until a preset is picked.
+//
+// NO SOLID PET: "in pebble, no solid pet" — Designer Textiles is the one
+// series of colours (PEBBLE_OWN_FAMILIES).
 
-import { useSyncExternalStore } from 'react'
+import { useEffect, useState, useSyncExternalStore } from 'react'
 import { Field, Note, Select, HeightStepper, SWATCHES, SWATCH } from './bits.jsx'
 import {
   PEBBLE_DROP, PEBBLE_MODELS, PEBBLE_OWN_FAMILIES, pebbleFor, subscribePebbleModel, pebbleColours,
@@ -27,8 +34,11 @@ import {
 import { COLOUR_FAMILIES } from '../lib/catalog.js'
 import { gateOf } from '../lib/gate.js'
 import { subscribeTextile, textileVersion } from '../lib/textiles.js'
-import PebblePresetPicker from './PebblePresetPicker.jsx'
-import { pebblePresetFor, presetName, PRESET_MODELS } from '../lib/pebblePresets.js'
+import PebblePresetPicker, { offeredPebblePresets } from './PebblePresetPicker.jsx'
+import StatementViewer, { StatementDetailButton } from './StatementViewer.jsx'
+import FinishViewer, { DetailButton } from './FinishViewer.jsx'
+import { panelFor } from '../lib/textiles.js'
+import { pebblePresetFor, presetName, presetParts, PRESET_MODELS } from '../lib/pebblePresets.js'
 
 /**
  * The Series choice's value for Statement Solution, which is the presets —
@@ -46,18 +56,26 @@ function usePebbleModels() {
 }
 
 export default function PebbleFields({ params: p, onChange, placed = false }) {
+  // The Statement Solution viewer, open or not — see StatementViewer.
+  const [viewing, setViewing] = useState(false)
+  // the colours' "View in detail" (FinishViewer), as Statement Solution has its own
+  const [viewingColours, setViewingColours] = useState(false)
   usePebbleModels()
   // The ten shades take their colours from the fabric map, when it lands.
   useSyncExternalStore(subscribeTextile, textileVersion, textileVersion)
   const entry = pebbleFor(p.model)
-  const family = p.family ?? 'pet-solid'
+  const family = p.family ?? 'designer-textiles'
   const cloth = family === 'designer-textiles'
   const colours = pebbleColours(family)
   const chosen = pebbleColourOf(p.colour, family)
   // '' is Statement Solution with no preset chosen yet; an id is that preset.
-  const presetSeries = p.preset != null
+  // In the editor, Statement Solution chosen for a Pebble that has no preset
+  // yet is held here until one is picked: a placed Pebble keeps its finish
+  // meanwhile, rather than going bare.
+  const [wantsPresets, setWantsPresets] = useState(false)
+  useEffect(() => { if (p.preset) setWantsPresets(false) }, [p.preset])
+  const presetSeries = p.preset != null || (placed && wantsPresets)
   const preset = pebblePresetFor(p.preset)
-  const fixed = placed && !!preset
 
   // One question at a time — see lib/gate.js. The model is answered for you
   // when there is one; the colour waits on it only when there is none.
@@ -70,13 +88,22 @@ export default function PebbleFields({ params: p, onChange, placed = false }) {
   // so, or the preset would put its textures straight back (reconcilePebble).
   const series = [
     ...PEBBLE_OWN_FAMILIES.map((f) => ({ value: f, label: COLOUR_FAMILIES[f]?.label ?? f })),
-    ...(placed ? [] : [{ value: PRESET_SERIES, label: COLOUR_FAMILIES['statement-solution']?.label ?? 'Statement Solution' }]),
+    { value: PRESET_SERIES, label: COLOUR_FAMILIES['statement-solution']?.label ?? 'Statement Solution' },
   ]
-  const pickSeries = (v) => onChange(v === PRESET_SERIES ? { preset: '' } : { family: v, preset: null })
+  // On the brush, Statement Solution is asked as a colour is (preset ''). In
+  // the editor it waits for a preset (wantsPresets), and a colour series
+  // chosen there starts at its first colour, so a placed Pebble is never bare.
+  const pickSeries = (v) => {
+    if (v === PRESET_SERIES) return placed ? setWantsPresets(true) : onChange({ preset: '' })
+    setWantsPresets(false)
+    return onChange(placed
+      ? { family: v, preset: null, colour: pebbleColours(v)[0]?.code ?? null, pebbleOverrides: {} }
+      : { family: v, preset: null })
+  }
 
   const height = (
     <Field label="Suspension height" help="Slab to the top of the assembly."
-      locked={fixed ? null : lock('drop')} summary={p.drop == null ? null : `${Math.round(p.drop * 1000)} mm`}>
+      locked={placed ? null : lock('drop')} summary={p.drop == null ? null : `${Math.round(p.drop * 1000)} mm`}>
       <HeightStepper
         value={Math.round((p.drop ?? PEBBLE_DROP.default) * 1000)}
         min={Math.round(PEBBLE_DROP.min * 1000)}
@@ -87,22 +114,6 @@ export default function PebbleFields({ params: p, onChange, placed = false }) {
       />
     </Field>
   )
-
-  // A PLACED PRESET: the design, shown, and nothing about it to change.
-  if (fixed) {
-    return (
-      <div className="space-y-3" data-pebble-fields data-pebble-preset-fixed={preset.id}>
-        <Field label="Preset" hint={presetName(preset)}>
-          <PebblePresetPicker value={preset.id} />
-          <Note>
-            A preset: every {PRESET_MODELS[preset.model]?.part ?? 'pebble'}&apos;s texture is set, and stays as it is. It can still be moved, turned,
-            copied, hung higher or lower, and removed.
-          </Note>
-        </Field>
-        {height}
-      </div>
-    )
-  }
 
   return (
     <div className="space-y-3" data-pebble-fields>
@@ -128,11 +139,21 @@ export default function PebbleFields({ params: p, onChange, placed = false }) {
       </Field>
 
       {presetSeries ? (
-        <Field label="Preset" hint={preset ? presetName(preset) : '—'} locked={lock('colour')}>
+        <Field label="Preset" hint={preset ? presetName(preset) : '—'} locked={placed ? null : lock('colour')}>
           <PebblePresetPicker value={p.preset} onPick={(id) => onChange({ preset: id })} />
+          {/* Each design seen from below — see StatementViewer. */}
+          <StatementDetailButton count={offeredPebblePresets().length} onOpen={() => setViewing(true)} />
+          {viewing && (
+            <StatementViewer
+              type="pebble" label="Pebble" presets={offeredPebblePresets()} value={p.preset}
+              nameOf={presetName} metaOf={presetParts} codesOf={(preset) => preset.pebbles}
+              onPick={(id) => onChange({ preset: id })} onClose={() => setViewing(false)}
+            />
+          )}
           <Note>
             Finished designs: a Statement Solution texture on every pebble. Once placed, a preset keeps its
-            textures — it can be moved, turned, copied, hung higher or lower, and removed, but not recoloured.
+            textures — it can be moved, turned, copied, hung higher or lower, removed, or given another preset
+            here, but not recoloured a pebble at a time.
           </Note>
         </Field>
       ) : (
@@ -152,10 +173,28 @@ export default function PebbleFields({ params: p, onChange, placed = false }) {
             />
           ))}
         </div>
+        {/* VIEW IN DETAIL: "we want a view in detail modal for every product" */}
+        {colours.length > 0 && (
+          <DetailButton name="pebble" hint={`${colours.length} ${cloth ? 'Designer Textile shades' : 'colours'}`} onOpen={() => setViewingColours(true)} />
+        )}
+        {viewingColours && (
+          <FinishViewer
+            kind="pebble"
+            title={`Pebble — ${COLOUR_FAMILIES[family]?.label ?? family}`}
+            subtitle="Every colour a Pebble comes in, big. Click one to choose it."
+            groups={[{ id: family, label: COLOUR_FAMILIES[family]?.label ?? family, items: colours.map((sw) => {
+              const pn = cloth ? panelFor(sw.code) : null
+              return { code: sw.code, name: String(sw.label ?? sw.code).replace(/^FB3_/, '').replace(/_/g, ' '), sub: sw.code, style: { background: `${sw.hex}${pn?.thumbnailUrl ? ` url(${pn.thumbnailUrl}) center/cover no-repeat` : ''}` } }
+            }) }]}
+            value={p.colour}
+            onPick={(code) => onChange({ colour: code })}
+            onClose={() => setViewingColours(false)}
+          />
+        )}
         <Note>
           {cloth
             ? 'The ten Designer Textile shades the Fly comes in, all FB3 — the same cloth, laid flat across the Pebble at true scale, so a Pebble and a Fly in one shade match.'
-            : 'Solid Coloured PET — the range the PET baffles come in.'}
+            : ''}
           {' '}The {cloth ? 'fabric' : 'colour'} of the whole Pebble; once placed, any pebble can have
           its own of the same series — in the pencil&apos;s editor, or with the paint tool.
         </Note>

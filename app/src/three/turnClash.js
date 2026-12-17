@@ -5,9 +5,12 @@
 //
 //   - the piece itself, LEVEL — its meshes under its pivot (not its fitting,
 //     which turns with it and stands on the rail by design), the turn taken
-//     off: its points, its outline (their hull in plan) and its heights;
+//     off: its points, and its SOLID — their convex hull in 3D, as the planes
+//     of its faces (three's ConvexHull). It was the hull in plan between the
+//     lowest and highest points, which held air round a wing hung 6° off
+//     level and round a cushion-shaped pebble — see lib/turnClash;
 //   - every other mesh of every set on the ceiling within reach of it — as
-//     points; the other pieces of this set also as slabs, each turned as it
+//     points; the other pieces of this set also as solids, each turned as it
 //     is; the small and the long-and-thin as boxes.
 //
 // "Within reach": no further from the pivot than the piece's own furthest
@@ -15,7 +18,7 @@
 // are meshes too — and nothing of the turn handles.
 
 import * as THREE from 'three'
-import { convexHull } from '../lib/hull.js'
+import { ConvexHull } from 'three/examples/jsm/math/ConvexHull.js'
 import { makeClash } from '../lib/turnClash.js'
 import { pieceTurnAt } from '../lib/pieceTurns.js'
 
@@ -43,8 +46,8 @@ function pointsOf(mesh, toHost, cap = PER_MESH) {
   return out
 }
 
-/** A piece's slab, level, from the meshes under its pivot (its fitting left out). */
-function slabOf(pivot) {
+/** A piece's solid, level, from the meshes under its pivot (its fitting left out). */
+function solidOf(pivot) {
   const pts = []
   pivot.updateMatrix()
   for (const m of pivot.children) {
@@ -54,11 +57,22 @@ function slabOf(pivot) {
     const level = new THREE.Matrix4().makeTranslation(pivot.position.x, pivot.position.y, pivot.position.z).multiply(m.matrix)
     pts.push(...pointsOf(m, level, 3000))
   }
-  if (!pts.length) return null
-  let lo = Infinity
-  let hi = -Infinity
-  for (const p of pts) { lo = Math.min(lo, p[1]); hi = Math.max(hi, p[1]) }
-  return { ring: convexHull(pts.map((p) => [p[0], p[2]])), lo, hi, pivot: pivot.position.toArray(), pts }
+  if (pts.length < 4) return null
+  const hull = new ConvexHull().setFromPoints(pts.map((q) => new THREE.Vector3(q[0], q[1], q[2])))
+  // Its faces' planes, n·p − c ≤ 0 inside — one for each flat side, however
+  // many triangles share it.
+  const planes = []
+  const seen = new Set()
+  for (const f of hull.faces) {
+    const n = f.normal
+    const key = `${n.x.toFixed(3)},${n.y.toFixed(3)},${n.z.toFixed(3)},${f.constant.toFixed(4)}`
+    if (seen.has(key)) continue
+    seen.add(key)
+    planes.push(n.x, n.y, n.z, f.constant)
+  }
+  const bounds = [Infinity, Infinity, Infinity, -Infinity, -Infinity, -Infinity]
+  for (const q of pts) for (let a = 0; a < 3; a++) { bounds[a] = Math.min(bounds[a], q[a]); bounds[a + 3] = Math.max(bounds[a + 3], q[a]) }
+  return { planes, bounds, pivot: pivot.position.toArray(), pts }
 }
 
 /**
@@ -67,7 +81,7 @@ function slabOf(pivot) {
  * Returns turn => touching, or null when the piece has nothing to test.
  */
 export function clashTest({ scene, host, pivot, item, start }) {
-  const me = slabOf(pivot)
+  const me = solidOf(pivot)
   if (!me) return null
   const own = me.pts.filter((_, k) => k % Math.max(1, Math.ceil(me.pts.length / OWN)) === 0)
   let reach = 0
@@ -101,8 +115,8 @@ export function clashTest({ scene, host, pivot, item, start }) {
     if (o.parent?.parent === host && Number.isInteger(other) && isPiece(o)) {
       if (!seenPivots.has(other)) {
         seenPivots.add(other)
-        const s = slabOf(o.parent)
-        if (s) slabs.push({ ring: s.ring, lo: s.lo, hi: s.hi, pivot: s.pivot, turn: pieceTurnAt(item.params, other) })
+        const s = solidOf(o.parent)
+        if (s) slabs.push({ planes: s.planes, bounds: s.bounds, pivot: s.pivot, turn: pieceTurnAt(item.params, other) })
       }
     } else {
       // The small, and the long and thin (rails, rods), as boxes too.
@@ -118,7 +132,7 @@ export function clashTest({ scene, host, pivot, item, start }) {
   const flat = new Float32Array(own.length * 3)
   own.forEach((p, k) => { flat[k * 3] = p[0]; flat[k * 3 + 1] = p[1]; flat[k * 3 + 2] = p[2] })
   return makeClash({
-    piece: { ring: me.ring, lo: me.lo, hi: me.hi, pivot: me.pivot },
+    piece: { planes: me.planes, bounds: me.bounds, pivot: me.pivot },
     own: flat, points: new Float32Array(points), slabs, boxes, start,
   })
 }

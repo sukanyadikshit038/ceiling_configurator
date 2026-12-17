@@ -108,6 +108,21 @@ export function clearSession() {
  *
  * Returns a function that stops watching.
  */
+/**
+ * HELD: nothing is kept while the walkthrough is shown. It sets the ceiling
+ * and the brush aside and works on an example; kept, that example would be
+ * what a reload brought back. A save waiting when the hold starts is made
+ * first, so nothing done before the tour is lost; the first change after the
+ * hold ends — the walkthrough putting everything back — is kept as ever.
+ */
+let held = false
+const flushes = new Set()
+export function holdSession(on) {
+  if (on && !held) for (const f of flushes) f()
+  held = !!on
+}
+export const sessionHeld = () => held
+
 export function keepSession(store, { delay = 500 } = {}) {
   const shot = (s) => [
     s.items, s.obstructions, s.groups, s.ceilingOverride, s.roomId, s.brush, s.background,
@@ -117,6 +132,7 @@ export function keepSession(store, { delay = 500 } = {}) {
 
   const save = () => {
     timer = null
+    if (held) return
     const s = store.getState()
     writeSession(s.toJSON(), s.brush, s.background)
   }
@@ -135,10 +151,12 @@ export function keepSession(store, { delay = 500 } = {}) {
   // coalescing window and lose it. pagehide rather than beforeunload: it fires
   // on the mobile back-forward cache path too, where beforeunload does not.
   const flush = () => { if (timer) { clearTimeout(timer); save() } }
+  flushes.add(flush)
   if (typeof window !== 'undefined') window.addEventListener('pagehide', flush)
 
   return () => {
     unsubscribe()
+    flushes.delete(flush)
     clearTimeout(timer)
     if (typeof window !== 'undefined') window.removeEventListener('pagehide', flush)
   }

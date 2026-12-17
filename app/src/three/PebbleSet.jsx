@@ -22,6 +22,7 @@ import * as THREE from 'three'
 import { useThree } from '@react-three/fiber'
 import { useStore, useAccent, bomHighlightOf } from '../lib/store.js'
 import EditChip from './EditChip.jsx'
+import Hairline from './Hairline.jsx'
 import TurnHandles, { overTurnHandle, CLASH_COLOUR } from './TurnHandles.jsx'
 import { paintDown, paintCursor, painting } from './paintPointer.js'
 import { isLeft } from './pointer.js'
@@ -288,6 +289,9 @@ export default function PebbleSet({ item, g }) {
     select(item.id, {
       additive: !!(e.nativeEvent?.shiftKey ?? e.shiftKey),
       only: !!(e.nativeEvent?.altKey ?? e.altKey),
+      // A press on one of several selected keeps them all, so the drag moves
+      // them together; let go without moving, it narrows to this one.
+      press: true,
     })
     if (tool === 'obstruct') return
     const c = cellUnder(e)
@@ -365,6 +369,8 @@ export default function PebbleSet({ item, g }) {
         <mesh key={i} position={[h.x, -drop / 2, h.z]}>
           <boxGeometry args={[h.w, drop, h.d]} />
           <meshStandardMaterial color="#9a9a9a" roughness={0.55} metalness={0.35} />
+          {/* never in pieces when thinner than a pixel (lib/hairline) */}
+          <Hairline length={drop} colour="#9a9a9a" />
         </mesh>
       ))}
 

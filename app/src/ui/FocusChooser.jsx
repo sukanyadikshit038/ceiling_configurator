@@ -95,7 +95,11 @@ export default function FocusChooser() {
   // baffle predicate — it reads `params.model`, and a cloud has none, so it
   // answers TRUE for anything that is not a baffle. Asked directly it put the
   // "Whole baffle / Single fin" question in front of a hexagon cloud.
-  const hasParts = item?.type === 'tiles' || item?.type === 'baffles'
+  //
+  // NOT A BAFFLE ANY MORE: "remove single fin edit functionality altogether in
+  // baffles". A baffle run opens whole, with no Single fin to ask about; only
+  // a tile block still has two answers.
+  const hasParts = item?.type === 'tiles'
   const run = !!item && hasParts && (isTile || isFinRun(item.params))
 
   useEffect(() => {

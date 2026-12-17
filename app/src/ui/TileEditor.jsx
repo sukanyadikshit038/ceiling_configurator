@@ -6,15 +6,19 @@
 // requirement, not a coincidence, and the only way to keep it true is for
 // there to be one of these.
 
+import { useState } from 'react'
 import { useStore } from '../lib/store.js'
-import TileFields, { PatternSetPicker, PanelGrid, StripPicker } from './TileFields.jsx'
+import TileFields, { PatternSetPicker, PanelGrid, StripPicker, tileRangeOptions, useThumbs } from './TileFields.jsx'
 import {
   TILE_SIZES, tileFinishOf, tileEditCount, woodsFor, perforationsFor,
   tileIsPattern, tileIsPerforated, tileTypeOf, patternOf, patternsFor, patternSets, patternPanelName, PATTERN_TEX,
-  patternStyles,
+  patternStyles, tileIsField,
 } from '../lib/tiles.js'
-import { thumbFor } from '../lib/tileThumbs.js'
-import { Panel, Note, Button, Field, SWATCHES, SWATCH, WIDE_SWATCHES, WIDE_SWATCH } from './bits.jsx'
+import { thumbFor, previewUrl } from '../lib/tileThumbs.js'
+import { Panel, Note, Button, Field, Select, SWATCHES, SWATCH, WIDE_SWATCHES, WIDE_SWATCH } from './bits.jsx'
+
+/** How tall a tile is drawn in the block's tile picker, at most, in pixels. */
+export const TILE_CELL_PX = 44
 
 /**
  * Every tile in the block, as a grid of chips laid out the way they sit.
@@ -44,6 +48,15 @@ function TilePicker({ item }) {
   const edits = tileEditCount(p)
   const printed = tileIsPattern(p)
   const family = tileTypeOf(p.ttype)?.family ?? null
+  // EACH TILE IN ITS OWN SHAPE, and no bigger than a thumbnail: "the tile icon
+  // is not showing correctly" — every cell was 28 px tall and shared the
+  // panel's whole width, so a 1 × 1 block was one tile stretched into a strip.
+  // Now a cell keeps the tile's proportions (a 600 × 600 square, a 1200 × 600
+  // twice as wide) at up to TILE_CELL_PX tall; a wide block shrinks them all
+  // to fit.
+  const [tw, th] = String(p.size ?? '').split('x').map(Number)
+  const aspect = tw > 0 && th > 0 ? tw / th : 1
+  const cellW = Math.round(TILE_CELL_PX * aspect)
   // Top row first: the +z row is the one with the highest indices.
   const order = Array.from({ length: rows }, (_, r) => rows - 1 - r)
     .flatMap((j) => Array.from({ length: cols }, (_, i) => j * cols + i))
@@ -74,7 +87,7 @@ function TilePicker({ item }) {
         ) : null}
       </div>
 
-      <div className="grid gap-1" style={{ gridTemplateColumns: `repeat(${cols}, minmax(0, 1fr))` }}>
+      <div className="grid gap-1" data-tile-cells style={{ gridTemplateColumns: `repeat(${cols}, minmax(0, ${cellW}px))` }}>
         {order.map((i) => {
           const f = tileFinishOf(p, i)
           const art = printed ? patternOf(family, f.pattern) : null
@@ -90,14 +103,15 @@ function TilePicker({ item }) {
               data-tile-index={i}
               title={`Tile ${i + 1}${f.edited ? ' — edited' : ''}\n${finish}`}
               onClick={() => selectFinOf(item.id, picked === i ? null : i)}
-              className={`relative h-7 rounded ring-offset-2 ring-offset-surface transition ${
+              className={`relative rounded ring-offset-2 ring-offset-surface transition ${
                 picked === i
                   ? 'ring-2 ring-accent'
                   : f.edited ? 'ring-1 ring-amber-400/70' : 'ring-1 ring-line'
               }`}
-              style={src
-                ? { backgroundImage: `url(${src})`, backgroundSize: 'cover' }
-                : { background: '#4a5058' }}
+              style={{
+                aspectRatio: `${aspect}`,
+                ...(src ? { backgroundImage: `url(${src})`, backgroundSize: 'cover', backgroundPosition: 'center' } : { background: '#4a5058' }),
+              }}
             >
               <span className="absolute inset-x-0 bottom-0 text-[8px] leading-3 text-txt-2 drop-shadow">
                 {i + 1}
@@ -111,11 +125,15 @@ function TilePicker({ item }) {
 }
 
 /** The finish of ONE tile: what it inherits, and what it has been given. */
-function TileFinishEditor({ item, index }) {
+function TileFinishEditor({ item, index, printOnly = false }) {
   const updateTileOf = useStore((s) => s.updateTileOf)
   const resetTileOf = useStore((s) => s.resetTileOf)
+  const setTileRange = useStore((s) => s.setTileRange)
+  // A range that would not go: said here, nothing changed (setTileRange).
+  const [refused, setRefused] = useState(null)
 
   const p = item.params
+  const blockOf = (p.cols ?? 1) * (p.rows ?? 1)
   const ov = p.tileOverrides?.[index] ?? {}
   const f = tileFinishOf(p, index)
   const woods = p.size ? woodsFor(p.size) : []
@@ -145,6 +163,7 @@ function TileFinishEditor({ item, index }) {
             key={panel.code}
             type="button"
             title={panel.code}
+            data-zoom-src={previewUrl(panel.file) ?? undefined}
             onClick={() => onPick(panel.code)}
             className={`overflow-hidden ${wide ? WIDE_SWATCH : SWATCH} ${
               isOwn ? 'ring-2 ring-accent'
@@ -172,6 +191,35 @@ function TileFinishEditor({ item, index }) {
           </div>
         ) : (
           <Note>Following the block. Pick a panel to give this tile its own.</Note>
+        )}
+
+        {/* THE RANGE, FOR THIS TILE: "we should be able to change the range
+            too not just the textures of the tiles". The same list as the
+            block's; a tile of a block takes it as a piece of its own, the
+            block going down as its tiles (setTileRange). Not for a file that
+            is a block already — its tiles are one model. */}
+        {/* in the editor modal too: "we should be able to change the range
+            too here" */}
+        {(blockOf === 1 || tileIsField(p)) && (
+          <Field label="VMT Print Series" hint={blockOf > 1 ? `${tileTypeOf(p.ttype).label} · the block's` : tileTypeOf(p.ttype).label}>
+            <div data-tile-range={index}>
+              <Select
+                value={p.ttype ?? ''}
+                options={tileRangeOptions(p)}
+                onChange={(ttype) => {
+                  const id = setTileRange(item.id, index, ttype)
+                  setRefused(id ? null : `${tileTypeOf(ttype).label} would not fit here beside its neighbours`)
+                }}
+              />
+            </div>
+            {refused && <Note tone="warn"><span data-tile-range-refused>Not changed: {refused}.</span></Note>}
+            {blockOf > 1 && (
+              <Note>
+                Another range makes this tile a piece of its own: the block goes down as its {blockOf} tiles, in one
+                group, each keeping its finish.
+              </Note>
+            )}
+          </Field>
         )}
 
         {printed ? (
@@ -223,12 +271,23 @@ function TileFinishEditor({ item, index }) {
   )
 }
 
-export default function TileEditor({ item }) {
+/**
+ * `printOnly`: the editor modal's — the range and the print, nothing else
+ * (TileFields `printOnly`): "we should be able to change the range too here".
+ * One tile's range too. Isolate keeps it all.
+ */
+export default function TileEditor({ item, printOnly = false }) {
   const selectedFin = useStore((s) => s.selectedFin)
   const update = useStore((s) => s.update)
 
   const patch = (params) => update(item.id, { params })
   const count = (item.params.cols ?? 4) * (item.params.rows ?? 3)
+  // THE PICTURES OF THIS TILE'S RANGE, warmed here: the block's form warms
+  // its own, but a tile moved to another range in the tile's panel shows
+  // that range's prints, which nothing else has asked for (setTileRange).
+  const fam = tileIsPattern(item.params) ? tileTypeOf(item.params.ttype)?.family : null
+  useThumbs(fam ? patternsFor(fam).map((x) => x.file) : [], PATTERN_TEX)
+  useThumbs(item.params.size ? [...woodsFor(item.params.size), ...perforationsFor(item.params.size)].map((x) => x.file) : [])
   const index = selectedFin?.id === item.id ? selectedFin.index : null
   const tileOpen = index != null && index < count
 
@@ -242,7 +301,7 @@ export default function TileEditor({ item }) {
           two are the same kind of thing at different scopes, so they belong in
           the same place rather than one being buried under the other. */}
       {tileOpen ? (
-        <TileFinishEditor item={item} index={index} />
+        <TileFinishEditor item={item} index={index} printOnly={printOnly} />
       ) : (
         <Panel title={`Whole block — all ${count} tiles`}>
           <div className="space-y-3">
@@ -250,7 +309,7 @@ export default function TileEditor({ item }) {
               Every tile takes this finish. Pick a single tile above, or in the 3D view,
               to give that one its own.
             </Note>
-            <TileFields params={item.params} onChange={patch} />
+            <TileFields params={item.params} onChange={patch} printOnly={printOnly} />
           </div>
         </Panel>
       )}

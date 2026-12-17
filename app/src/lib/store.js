@@ -18,10 +18,10 @@ import { create } from 'zustand'
 import {
   BAFFLE_TYPES, COLOUR_FAMILIES, baffleCells, baffleExtent,
   defaultBaffleParams, baffleWidths, finSchedule, baffleLabel, MODEL_SPACING, MM,
-  MODEL_FIN_FAMILIES, MODEL_SIZE_LIMITS, baffleSizeMm, rotStepFor,
+  modelFinFamilies, MODEL_SIZE_LIMITS, baffleSizeMm, rotStepFor,
   emptyBrushParams, missingFields, depthRangeOf, parseWidth, BAFFLE_SHARED,
   baffleRequired, defaultBaffleHeight, designCode, modelTypeOf,
-  OMBRE_BLENDS, OMBRE_DEFAULT_BLEND, OMBRE_RENAMED, blendLabel, PRODUCT_TYPES, getSwatch,
+  OMBRE_BLENDS, OMBRE_DEFAULT_BLEND, OMBRE_RENAMED, blendLabel, PRODUCT_TYPES, getSwatch, baffleSwatches,
 } from './catalog.js'
 import { modelFor, modelOfType } from './models.js'
 import {
@@ -30,18 +30,19 @@ import {
 } from './grid.js'
 import { ROOMS, getRoom } from './rooms.js'
 import {
-  emptyTileParams, tileCells, tileMissingFields, reconcileTile, tileFinishOf,
+  emptyTileParams, tileCells, tileMissingFields, reconcileTile, tileFinishOf, tileIsField,
   tileBlockExtent, tileFacing, tileTypeOf, patternPanelName, migrateTileParams, TILE_SIZES,
-  woodOf, patternOf, TILE_FIELD,
+  woodOf, patternOf, TILE_FILL_MAX, tilesOnCeiling, DEFAULT_TILE_SIZE, tileQuantity, tileBatch, tileBlockFit, tileFirstFace,
 } from './tiles.js'
 import {
   emptyCloudParams, cloudCells, cloudMissingFields, reconcileCloud, cloudExtent,
 } from './clouds.js'
-import { xyCount, xyCounted } from './xy.js'
+import { xyCount, xyCounted, xyOffered } from './xy.js'
 import { mergedIntoGesture, endGesture } from './gesture.js'
 import {
   flyMissingFields, flyCells, emptyFlyParams, reconcileFly, flyExtent,
-  flyMix, flyColourAt, flyWingCountOf,
+  flyMix, flyColourAt, flyWingCountOf, isSingleFly, flyName, SINGLE_FLY_MIN, singleFlyHalf,
+  singleFlyCount, singleFlyBatchMin, singleFliesOn, isHiddenFlySize,
 } from './fly.js'
 import {
   pebbleMissingFields, pebbleCells, emptyPebbleParams, reconcilePebble, pebbleExtent,
@@ -52,6 +53,7 @@ import { flyPresetFor } from './flyPresets.js'
 import { buildPreset, getPreset, placesOf } from './presets.js'
 import { getLayout, saveLayout as storeLayout } from './layouts.js'
 import { applyTheme, offeredBackground, SELECT_COLOUR, THEMES } from './theme.js'
+import { placedFlyTurns } from './flyTurns.js'
 import { pickPaint, paintFor } from './paint.js'
 import { cleanupPlacements } from './cleanup.js'
 import { alignPlacements } from './align.js'
@@ -66,8 +68,24 @@ import { alignPlacements } from './align.js'
 // than assuming baffle.
 
 /** The fields still to be answered, in the order the panel asks them. */
-export const productMissing = (brush) => {
-  if (brush?.type === 'tiles') return tileMissingFields(brush.params)
+export const productMissing = (brush, { fill = false, items = [] } = {}) => {
+  // a fill lays tile blocks of its own making, so a tile brush's X x Y count
+  // is not asked of it (tileMissingFields). Placed by hand, it is asked with
+  // the ceiling's tiles of its size counted (`items`): the first block of
+  // 600 x 600 is 8 or more, a 2 x 2 once 8 are up (lib/tiles).
+  if (brush?.type === 'tiles') {
+    const size = brush.params?.size ?? DEFAULT_TILE_SIZE
+    return tileMissingFields(brush.params, {
+      count: !fill,
+      onCeiling: tilesOnCeiling(items, size),
+      // and no block past the quantity — where this batch takes the
+      // ceiling's total (tileBatch), once there is one
+      quantity: fill ? null : tileBatch(brush.params, tilesOnCeiling(items, size))?.total ?? null,
+      // placed by hand, the brush is asked its quantity and X x Y as well —
+      // nothing is given (tileBrushRequired); a fill lays its own blocks
+      brush: !fill,
+    })
+  }
   if (brush?.type === 'clouds') return cloudMissingFields(brush.params)
   if (brush?.type === 'fly') return flyMissingFields(brush.params)
   if (brush?.type === 'pebble') return pebbleMissingFields(brush.params)
@@ -75,7 +93,7 @@ export const productMissing = (brush) => {
 }
 
 /** Can this brush be placed on the ceiling yet? */
-export const productReady = (brush) => productMissing(brush).length === 0
+export const productReady = (brush, items = []) => productMissing(brush, { items }).length === 0
 
 /**
  * What one click lays down, in cells, and how: the brush's own footprint, or
@@ -110,8 +128,9 @@ export function brushBlock(brush, g) {
   const base = productCells(brush, g.pitch)
   const rot = brush.params?.rot ?? 0
   const along = rot === 90 || rot === 270
-  // Every product but a tile, whose X × Y is its own block — see lib/xy.js.
-  const counted = xyCounted(brush.type)
+  // The clouds, Fly and Pebble: a tile's X × Y is its own block, and the
+  // baffles have none any more — see lib/xy.js.
+  const counted = xyOffered(brush.type)
   const nx = counted ? xyCount(brush.params?.cols ?? 1) : 1
   const ny = counted ? xyCount(brush.params?.rows ?? 1) : 1
   if (nx * ny === 1) {
@@ -140,14 +159,14 @@ export function brushBlock(brush, g) {
  * its own block, so a fill lays tile MODULES on the ceiling's module lattice
  * from its corner — the one a hand-placed block snaps to, so filled and placed
  * tiles share their tees — and gathers the free modules into blocks of at most
- * TILE_FIELD.max a side.
+ * TILE_FILL_MAX a side.
  *
  * Pure: the sets to add, as items without ids, or [] for a brush not yet
  * complete. `items` are the sets already there (ignored for the whole
  * ceiling); `blocked` the obstructions.
  */
 export function fillPlacements(brush, g, { items = [], blocked = new Set(), whole = false } = {}) {
-  if (!productReady(brush)) return []
+  if (productMissing(brush, { fill: true }).length) return []
   const taken = (whole ? [] : items).map((it) => footprint(it, g))
   const free = (fp) => onGrid(fp, g) && !maskBlocks(fp, g, blocked) && !taken.some((t) => overlaps(t, fp))
   if (brush.type === 'tiles') return fillTiles(brush, g, free)
@@ -167,8 +186,13 @@ export function fillPlacements(brush, g, { items = [], blocked = new Set(), whol
   for (let r = 0; r < nJ; r++) {
     for (let c = 0; c < nI; c++) {
       const cell = [i0 + c * step[0], j0 + r * step[1]]
-      if (!free({ i0: cell[0], j0: cell[1], ci: one.ci, cj: one.cj })) continue
-      out.push({ type: brush.type, params: structuredClone(params), ci: base.ci, cj: base.cj, cell, rot })
+      // Tested as the set it would be, its footprint the placement check's own:
+      // a cloud's carries its outline (a hexagon is measured as a hexagon,
+      // layers.js), so the fill skips only what placing by hand would refuse.
+      const set = { type: brush.type, params, ci: base.ci, cj: base.cj, cell, rot }
+      if (!free(footprint(set, g))) continue
+      // a Fly 8's wings turned at random, each its own (lib/flyTurns)
+      out.push({ ...set, params: placedFlyTurns(structuredClone(params)) })
     }
   }
   return out
@@ -177,7 +201,7 @@ export function fillPlacements(brush, g, { items = [], blocked = new Set(), whol
 /**
  * Tiles: the free modules of the lattice, gathered into rectangles a row at a
  * time — as wide as runs free, then as deep as that whole width stays free —
- * and each split EVENLY into blocks of at most TILE_FIELD.max a side, so a
+ * and each split EVENLY into blocks of at most TILE_FILL_MAX a side, so a
  * 33-module run is three of 11 rather than 16, 16 and a strip of one. Laid
  * unturned: a block's X × Y is its own tiles.
  */
@@ -199,14 +223,14 @@ function fillTiles(brush, g, free) {
       let h = 1
       while (r + h < nJ && open[r + h].slice(c, c + w).every(Boolean)) h++
       for (let y = r; y < r + h; y++) for (let x = c; x < c + w; x++) open[y][x] = false
-      // split evenly, at most TILE_FIELD.max a side
-      const bx = Math.ceil(w / TILE_FIELD.max)
-      const by = Math.ceil(h / TILE_FIELD.max)
+      // split evenly, at most TILE_FILL_MAX a side
+      const bx = Math.ceil(w / TILE_FILL_MAX)
+      const by = Math.ceil(h / TILE_FILL_MAX)
       for (let y = 0; y < by; y++) {
         for (let x = 0; x < bx; x++) {
           const fc = Math.floor((w * (x + 1)) / bx) - Math.floor((w * x) / bx)
           const fr = Math.floor((h * (y + 1)) / by) - Math.floor((h * y) / by)
-          const params = reconcileTile({ ...structuredClone(brush.params), cols: fc, rows: fr, tileOverrides: {}, rot: 0 })
+          const params = reconcileTile({ ...structuredClone(brush.params), cols: fc, rows: fr, tileOverrides: {}, rot: 0, quantity: null })
           out.push({
             type: 'tiles', params, ...tileCells(params, g.pitch),
             cell: [(c + Math.floor((w * x) / bx)) * mi, (r + Math.floor((h * y) / by)) * mj], rot: 0,
@@ -244,6 +268,17 @@ export const productCells = (brush, pitch) => {
  */
 export const DEFAULT_PRODUCT = 'clouds'
 
+/**
+ * ISOLATE IS HIDDEN, NOT GONE: asked "have we hid isolate options from
+ * everywhere?", and then to hide it. The editor's Isolate button and a
+ * double-click on a baffle run or tile block were the ways in; with this
+ * false neither offers it, and Edit zooms in on the set instead (see
+ * `editZoom`). Hidden where it is offered, not in askFocus and openFocus:
+ * the views, FocusChooser and FocusModal are untouched, and true brings every
+ * one of them back.
+ */
+export const ISOLATE_OFFERED = false
+
 export const emptyParamsFor = (type) => {
   if (type === 'tiles') return emptyTileParams()
   if (type === 'clouds') return emptyCloudParams()
@@ -261,25 +296,6 @@ export const SCHEMA_VERSION = 5
 export const DEFAULT_FLOOR_COLOUR = '#c9a97c'
 /** And its walls in a plain light grey. */
 export const DEFAULT_WALL_COLOUR = '#dfe2e6'
-const FLOOR_KEY = 'univ.floorColour'
-const WALL_KEY = 'univ.wallColour'
-// A colour kept per viewer. A convenience only: storage can be missing, full
-// or hold something that is not a colour, and then it is the default.
-function readColour(key, fallback) {
-  try {
-    const v = localStorage.getItem(key)
-    return /^#[0-9a-f]{6}$/i.test(v ?? '') ? v : fallback
-  } catch { return fallback }
-}
-const keepColour = (key, v) => {
-  try { localStorage.setItem(key, v) } catch { /* a convenience only */ }
-}
-// Whether an X × Y lands as a group — see xyGrouped. Kept per viewer the same
-// way: grouped unless this viewer chose otherwise.
-const XY_GROUPED_KEY = 'univ.xyGrouped'
-function readGrouped() {
-  try { return localStorage.getItem(XY_GROUPED_KEY) !== '0' } catch { return true }
-}
 
 // ---------------------------------------------------------------------------
 // groups
@@ -364,7 +380,108 @@ export function pruneGroups(items, groups) {
   }
 }
 
+// A HIDDEN FLY SIZE IS NOT A BRUSH: "hide the single fly option for now"
+// (FLY_SIZES_HIDDEN, lib/fly.js). The Size choice no longer offers it, so
+// neither may a brush taken from a saved ceiling — the size is dropped and
+// asked again. A placed one keeps its size. Only where a brush is TAKEN from
+// something (openDoc; a preset or a saved layout no longer gives one): the
+// batch machinery underneath is left whole, for the day the option comes back.
+function brushable(type, params) {
+  return type === 'fly' && isHiddenFlySize(params?.size) ? reconcileFly({ ...params, size: null }) : params
+}
+
+// A tile brush's block fitted to what is left of its quantity on this
+// ceiling — see tileBlockFit. Unchanged when it fits, or nothing does.
+function fitTileBrush(params, items) {
+  // nothing to fit until both are answered: neither is given (tileBrushRequired)
+  if (params?.quantity == null || params?.cols == null || params?.rows == null) return params
+  const size = params?.size ?? DEFAULT_TILE_SIZE
+  const onCeiling = tilesOnCeiling(items, size)
+  const fit = tileBlockFit(params, onCeiling, tileBatch(params, onCeiling).total)
+  return fit ? reconcileTile({ ...params, ...fit }) : params
+}
+
+/** A baffle set's fin overrides with every fin's own height taken out; a fin left with nothing goes. */
+export function withoutFinDrops(overrides) {
+  const out = {}
+  for (const [k, ov] of Object.entries(overrides ?? {})) {
+    const { drop, ...rest } = ov ?? {} // eslint-disable-line no-unused-vars
+    if (Object.keys(rest).length) out[k] = rest
+  }
+  return out
+}
+
+/**
+ * What a placement lays down, UNGROUPED — "when placing models, make them
+ * ungrouped by default". The X × Y, a tile block's tiles and both Fill buttons
+ * land as separate sets: each clicked, edited and moved on its own, and Group
+ * in the selection bar makes them one when wanted. Selected once down, as
+ * landAsGroup did. A layout preset still lands as one group (applyPreset).
+ */
+function landLoose(s, made, { select = true } = {}) {
+  return {
+    items: [...s.items, ...made],
+    groups: s.groups,
+    ...(select ? sel(made.map((m) => m.id)) : sel([])),
+  }
+}
+
+/**
+ * A LAYOUT PRESET LANDS AS ONE GROUP. First every placing did — "whenever we
+ * are placing models as a group, they should be grouped on placing (they can
+ * be ungrouped later on)" — and then "when placing models, make them
+ * ungrouped by default", so the X × Y, a tile block and Fill go through
+ * landLoose above, and only applyPreset comes here. Ungroup frees them
+ * afterwards. Named `name` when given (a preset's label), else the next
+ * "Group N". One alone is no group (pruneGroups frees it). The state to set:
+ * the ceiling's items with these added, its groups, and these selected (pass
+ * `select: false` not to). `s.items` and `s.groups` are what they land beside —
+ * empty for a preset, which replaces the ceiling.
+ */
+function landAsGroup(s, made, { name = null, select = true } = {}) {
+  const id = gid()
+  const items = [...s.items, ...made.map((it) => ({ ...it, groupId: id }))]
+  // numbered against the groups already standing, as groupSelected numbers
+  const n = s.groups.filter((gr) => membersOf(items, gr.id).length >= 2).length
+  return {
+    ...pruneGroups(items, [...s.groups, { id, name: name || `Group ${n + 1}` }]),
+    ...(select ? sel(made.map((m) => m.id)) : sel([])),
+  }
+}
+
 /** The smallest cell box holding every member. */
+/**
+ * Where a copy lands for a pointer at cell (i, j): how far to move the copied
+ * sets, in cells — the copy centred on the pointer, moved in whole snap steps
+ * so every set stays on its own lattice (as Duplicate moves them), and kept
+ * on the ceiling where it fits. `clip` is the store's clipboard.
+ */
+export function pasteDelta(clip, i, j, g) {
+  const [si, sj] = clip.step
+  const near = (v, st) => Math.round(v / st) * st
+  let dx = near(i - Math.floor(clip.ci / 2) - clip.corner[0], si)
+  let dz = near(j - Math.floor(clip.cj / 2) - clip.corner[1], sj)
+  const lo = (v, st) => Math.ceil(v / st) * st
+  const hi = (v, st) => Math.floor(v / st) * st
+  dx = Math.min(hi(g.cols - clip.ci - clip.corner[0], si), Math.max(lo(-clip.corner[0], si), dx))
+  dz = Math.min(hi(g.rows - clip.cj - clip.corner[1], sj), Math.max(lo(-clip.corner[1], sj), dz))
+  return [dx, dz]
+}
+
+/** The copies a paste at cell (i, j) would lay down, with fresh ids and groups. */
+export function pastedItems(clip, i, j, g) {
+  const [dx, dz] = pasteDelta(clip, i, j, g)
+  const remap = new Map(clip.groups.map((gr) => [gr.from, gid()]))
+  const items = clip.items.map((m) => ({
+    ...structuredClone(m),
+    id: uid(),
+    cell: [m.cell[0] + dx, m.cell[1] + dz],
+    groupId: remap.get(m.groupId) ?? null,
+  }))
+  const groups = clip.groups.map((gr) => ({ id: remap.get(gr.from), name: gr.name }))
+  return { items, groups, delta: [dx, dz] }
+}
+
 export function groupBounds(members, g) {
   if (!members.length) return null
   let i0 = Infinity; let j0 = Infinity; let i1 = -Infinity; let j1 = -Infinity
@@ -394,6 +511,57 @@ function turnStep(it, g) {
 
 let seq = 0
 const uid = () => `it_${Date.now().toString(36)}_${(seq++).toString(36)}`
+
+/**
+ * A TILE BLOCK, LAID AS ITS TILES: "when we put tiles, they will be ungrouped
+ * after putting immediately" — decided with the user, each tile its own piece,
+ * to select, move or delete on its own. A block of cols x rows becomes that
+ * many 1 x 1 tiles, each where the block drew it: a module apart, centred on
+ * the block, turned with it (Euler Y by `rot`, as every set is drawn), so they
+ * fill exactly the footprint the block was checked against (`fp`). Each keeps
+ * the block's spec and its own edit (tileOverrides[index] → its 0), and a
+ * printed SET's quarter becomes the tile's own pattern, so the set still meets
+ * across its seams. placeAt lands them as one group ("they should be grouped on
+ * placing"), which Ungroup frees. A file that is already a block, or a block of
+ * one, is laid as it is.
+ */
+function splitTileBlock(block, fp, g) {
+  const p = block.params
+  const cols = p.cols ?? 1
+  const rows = p.rows ?? 1
+  if (!tileIsField(p) || cols * rows <= 1) return [block]
+  const mod = p.moduleMm ?? p.tileMm ?? tileTypeOf(p.ttype).tileMm
+  const mx = mod.x / 1000 / g.pitch
+  const mz = mod.z / 1000 / g.pitch
+  const cx = fp.i0 + fp.ci / 2
+  const cz = fp.j0 + fp.cj / 2
+  const t = ((block.rot ?? 0) * Math.PI) / 180
+  const cos = Math.cos(t)
+  const sin = Math.sin(t)
+  const out = []
+  for (let j = 0; j < rows; j++) {
+    for (let i = 0; i < cols; i++) {
+      const index = j * cols + i
+      const ov = p.tileOverrides?.[index]
+      const params = reconcileTile({
+        ...structuredClone(p), cols: 1, rows: 1, quantity: null,
+        tileOverrides: ov ? { 0: structuredClone(ov) } : {},
+        ...(p.patternSet ? { patternSet: null, pattern: tileFinishOf(p, index).pattern } : {}),
+      })
+      const one = { ...block, id: uid(), params, ...tileCells(params, g.pitch) }
+      const own = footprint({ ...one, cell: [0, 0] }, g)
+      // the tile's centre in the block's frame, turned with it
+      const ox = (i - (cols - 1) / 2) * mx
+      const oz = (j - (rows - 1) / 2) * mz
+      one.cell = [
+        Math.round(cx + ox * cos + oz * sin - own.ci / 2),
+        Math.round(cz - ox * sin + oz * cos - own.cj / 2),
+      ]
+      out.push(one)
+    }
+  }
+  return out
+}
 
 // HOW MUCH HISTORY IS KEPT: at least UNDO_MIN steps, as it always was; past
 // that, as many as fit in UNDO_BUDGET; never more than UNDO_MAX.
@@ -456,8 +624,9 @@ const documentOf = (s) => ({
  * three/Scene). Undo and redo built a new one every time, so each swung the
  * view back to that one angle: "when I click on undo or redo, the ceiling goes
  * back to a specific angle too" — measured, 8.1 m of camera travel on one
- * Undo. A zone that did change still comes back as a new room, and the view
- * frames it, as changing the zone by hand does.
+ * Undo. A zone that did change comes back as a new room, and the view is held
+ * (`viewHeld`) as it is when the zone is changed by hand: "dont let the camera
+ * move from wherever it is". Only another ROOM coming back frames the view.
  *
  * `_room` is only ever written together with `_roomKey`, so it is the room for
  * that key whatever else has happened since.
@@ -466,7 +635,8 @@ function roomFor(s, doc) {
   const override = doc.ceilingOverride ?? null
   const key = roomKey(doc.roomId, override)
   if (s._room && key === s._roomKey) return { _room: s._room, _roomKey: key }
-  return { _room: effectiveRoom(doc.roomId, override), _roomKey: key }
+  const zoneOnly = !!s._room && doc.roomId === s.roomId
+  return { _room: effectiveRoom(doc.roomId, override), _roomKey: key, ...(zoneOnly ? { viewHeld: true } : {}) }
 }
 
 let redoSeen = null
@@ -555,6 +725,9 @@ const sel = (ids = []) => ({
   selectedIds: ids,
   selectedId: ids.length ? ids[ids.length - 1] : null,
   selectedFin: null,
+  // A press that kept a multi-selection, to be narrowed if it ends as a click
+  // (see select's `press` and endDrag). Any new selection forgets it.
+  pressHeld: false,
   // The turn handles on one pebble or wing go with any change of selection:
   // a click elsewhere is the end of turning it, as in Fusion.
   turnPick: null,
@@ -583,7 +756,9 @@ export const useStore = create((set, get) => ({
   _roomKey: null,
 
   // ---- editor state (never serialised) ------------------------------------
-  tool: 'place', // 'place' | 'select' | 'obstruct' | 'paint'
+  tool: 'place', // 'place' | 'select' | 'obstruct' | 'paint' | 'paste'
+  // WHAT CTRL/CMD+C TOOK — see copySelected. Not part of the document.
+  clipboard: null,
   // Where the preset carousel along the bottom of the canvas stands, in
   // pixels — how tall, and how far in from the canvas's left edge it starts —
   // or null when it is not drawn, so the bill of materials' lines can sit
@@ -605,15 +780,23 @@ export const useStore = create((set, get) => ({
   focusPaint: false,
   // ---- the product screen (see ui/ProductLanding) --------------------------
   // Five cards, one per product, over the configurator: null when it is not
-  // up, 'signin' right after signing in, 'logo' when the logo opened it again,
-  // 'drafts' for the drafts screen, which is the same screen with your drafts
-  // for cards (ui/DraftsScreen).
+  // up, 'arrive' for somebody arriving on an empty ceiling (main.jsx), 'logo'
+  // when the logo opened it again, 'drafts' for the drafts screen, which is
+  // the same screen with your drafts for cards (ui/DraftsScreen).
+  // It was 'signin', right after signing in, while signing in was the way in;
+  // now nobody has to, so arriving is.
   // Editor state — it is never saved, so a reload goes straight back to the
   // configurator, as the user decided.
   landing: null,
   // Where the drafts screen goes back to: the product screen it was opened
-  // from ('signin' or 'logo'), or null for the ceiling.
+  // from ('arrive' or 'logo'), or null for the ceiling.
   draftsBack: null,
+  // ---- signing in (see ui/SignIn) -------------------------------------------
+  // The sign-in box, or null: { why, then } — why it was asked for ('save'
+  // from Save draft, 'menu' from the bar's Sign in), and what to do once
+  // signed in (Save draft's form, opened as if pressed again). Editor state,
+  // never saved.
+  signIn: null,
   // A message for the top bar from somewhere that is not the bar — a draft
   // saved from the account menu, or one opened from the drafts screen. `n`
   // counts, so the same line twice still shows twice.
@@ -696,6 +879,8 @@ export const useStore = create((set, get) => ({
    */
   editId: null,
   editAnchor: null,
+  // A zoom asked for with the opening, not yet made — see openEditor.
+  editZoom: false,
   hoverCell: null,
   /**
    * The id being dragged, while the position the cursor is asking for is
@@ -751,6 +936,17 @@ export const useStore = create((set, get) => ({
   // grid, the tools and the presets all keep working. It is a lock on picking,
   // not a mode.
   preview: false,
+  // Single flies being placed, in a batch, and the question when leaving part-
+  // way — see "single flies, in batches" below. flyNote: a passing word.
+  flyBatch: null,
+  batchLeave: null,
+  flyNote: null,
+  // Which single fly the next click places — see setFlyNext.
+  flyNext: 'normal',
+  // An edge drag resized the ceiling and moved the camera to suit: the camera
+  // rig leaves the view alone this once rather than re-framing — see
+  // resizeCeilingEdge.
+  viewHeld: false,
   // Opens on the grid alone: the ceiling is the subject, and a furnished room
   // around it is context you switch ON rather than scenery to switch off. It is
   // also what makes the background worth setting.
@@ -761,37 +957,16 @@ export const useStore = create((set, get) => ({
   // Orthographic projection instead of perspective — the Ortho button under
   // Home. A view setting, not part of the document.
   ortho: false,
-  // The outline round the cutaway's floor and standing walls — the Outline
-  // button beside Walls. On to start: the plain walls read better edged.
+  // The outline round the cutaway's floor and standing walls. On: the plain
+  // walls read better edged. Its Outline button went with the Walls pencil.
   roomOutline: true,
-  // The cutaway floor's colour. Chosen from a TEMPORARY picker in the top bar
-  // while the client settles on one; remembered per viewer until then. Not
-  // part of the document.
-  floorColour: readColour(FLOOR_KEY, DEFAULT_FLOOR_COLOUR),
-  setFloorColour: (floorColour) => {
-    keepColour(FLOOR_KEY, floorColour)
-    set({ floorColour })
-  },
-  // The cutaway walls' colour, picked the same TEMPORARY way.
-  wallColour: readColour(WALL_KEY, DEFAULT_WALL_COLOUR),
-  setWallColour: (wallColour) => {
-    keepColour(WALL_KEY, wallColour)
-    set({ wallColour })
-  },
-  // GROUPED OR UNGROUPED — asked for as "when multiple models are place
-  // together through x y functionality, we want to give user either the option
-  // to keep them grouped or in ungrouped manner". Chosen beside the X × Y
-  // (XYField). Grouped, as it always was: the sets move, turn and delete
-  // together. Ungrouped: each is a set of its own from the start, to move on
-  // its own. The fill buttons by the X × Y follow it too. How sets are placed,
-  // not what they are, so it is no brush field and not in the document;
-  // remembered per viewer.
-  xyGrouped: readGrouped(),
-  setXyGrouped: (v) => {
-    const xyGrouped = !!v
-    try { localStorage.setItem(XY_GROUPED_KEY, xyGrouped ? '1' : '0') } catch { /* a convenience only */ }
-    set({ xyGrouped })
-  },
+  // The cutaway floor's and walls' colours: the defaults, always. They were
+  // picked from TEMPORARY pickers behind the Walls button's pencil and kept
+  // per viewer; the pencil went with "remove wall EDITING functionality (keep
+  // walls button)", and a colour kept from it is no longer read. Not part of
+  // the document.
+  floorColour: DEFAULT_FLOOR_COLOUR,
+  wallColour: DEFAULT_WALL_COLOUR,
   // ONE OF THE THREE THE PICKER OFFERS. It was a warm beige, chosen because it
   // reads well against the felt colours — but the picker now offers white, grey
   // and dark grey, and a session that opens on a fourth colour shows a picker
@@ -812,6 +987,9 @@ export const useStore = create((set, get) => ({
    * default to.
    */
   brush: { type: DEFAULT_PRODUCT, params: emptyParamsFor(DEFAULT_PRODUCT) },
+  // Counts Reset settings (and its Undo), so the sidebar's one-question-at-a-
+  // time form starts again from the top — see resetBrush.
+  brushResets: 0,
 
   /**
    * Which theme is on. Not persisted, and that is on purpose while the light
@@ -873,9 +1051,89 @@ export const useStore = create((set, get) => ({
 
   // ---- editor actions -----------------------------------------------------
   setPresetStrip: (presetStrip) => set({ presetStrip }),
-  setTool: (tool) => set(tool === 'select'
-    ? { tool, paintNote: null }
-    : { tool, ...sel([]), paintNote: null }),
+  setTool(tool) {
+    // Leaving Place with single flies part-placed asks first — see flyBatch.
+    if (tool !== 'place' && get()._batchGuard(() => get().setTool(tool))) return
+    set(tool === 'select'
+      ? { tool, paintNote: null }
+      : { tool, ...sel([]), paintNote: null })
+  },
+
+  // ---- single flies, in batches -------------------------------------------
+  //
+  // "The user will choose the single fly in the multiples of 6 and then he
+  // will place the fly one by one. if they doesnt place them in the number
+  // they have decided, nothing would be applied." Then: "minimum 6 and then it
+  // can increase by 2. so 6 8 10 12 ... are allowed". See lib/fly.js.
+  //
+  // `flyBatch` is the batch being placed: { id, total, depth } — depth being
+  // how deep the undo history was before its first fly, so that once the last
+  // is down the whole batch is ONE undo step, and leaving early can take every
+  // step of it back. How many are down is counted off the items (batchId), so
+  // an undo mid-batch — which takes the last fly away — keeps the count true.
+  //
+  // `batchLeave`: leaving part-placed was asked for; the dialog (ui/
+  // SingleFlyBatch) says "You've placed 4 of 6…" and either keeps placing or
+  // removes them and carries on with what was asked (`next`).
+
+  /** How many of the batch being placed are down. */
+  batchPlaced() {
+    const b = get().flyBatch
+    return b ? get().items.filter((it) => it.batchId === b.id).length : 0
+  },
+
+  /**
+   * Called by anything that would leave a part-placed batch. True when it has
+   * asked instead — the caller then does nothing; `next` is what it was about
+   * to do, run once the user agrees to leave.
+   */
+  _batchGuard(next) {
+    const b = get().flyBatch
+    if (!b) return false
+    const placed = get().batchPlaced()
+    if (!placed) { set({ flyBatch: null }); return false }
+    set({ batchLeave: { placed, total: b.total, next } })
+    return true
+  },
+
+  /** The dialog's answer: keep placing (false), or remove them and go on (true). */
+  answerBatchLeave(leave) {
+    const ask = get().batchLeave
+    if (!ask) return
+    if (!leave) { set({ batchLeave: null }); return }
+    const b = get().flyBatch
+    set((s) => ({
+      items: s.items.filter((it) => it.batchId !== b?.id),
+      // Every step the batch took, gone: as though it had not been started.
+      undoStack: b ? s.undoStack.slice(0, b.depth) : s.undoStack,
+      flyBatch: null,
+      flyNext: 'normal',
+      batchLeave: null,
+      ...sel([]),
+    }))
+    ask.next?.()
+  },
+
+  /** A passing word about single flies — removed by the batch, not duplicated. Read by ui/SingleFlyBatch. */
+  sayFly(text) { set({ flyNote: { text, at: Date.now() } }) },
+
+  /**
+   * Which single fly the next click places: 'normal' or 'mirrored'. Refused
+   * once that kind's half of the batch is down — the batch is always half and
+   * half. Returns whether it took.
+   */
+  setFlyNext(kind) {
+    if (kind !== 'normal' && kind !== 'mirrored') return false
+    const b = get().flyBatch
+    if (b) {
+      const mine = get().items.filter((it) => it.batchId === b.id)
+      const m = mine.filter((it) => it.params.mirrored).length
+      const down = kind === 'mirrored' ? m : mine.length - m
+      if (down >= singleFlyHalf(b.total)) return false
+    }
+    set({ flyNext: kind })
+    return true
+  },
   setHoverCell: (hoverCell) => set({ hoverCell }),
   /**
    * Select one thing, or add it to what is already selected.
@@ -884,7 +1142,7 @@ export const useStore = create((set, get) => ({
    * something out of a selection is to shift-click it again, and a shift-click
    * that only ever added would leave no way back but starting over.
    */
-  select: (id, { additive = false, only = false } = {}) => set((s) => {
+  select: (id, { additive = false, only = false, press = false } = {}) => set((s) => {
     if (id == null) return { ...sel([]), tool: s.tool }
     // Clicking one member picks up the WHOLE group. That is what grouping
     // means: if a click could select one member on its own, every verb below
@@ -893,14 +1151,47 @@ export const useStore = create((set, get) => ({
     // `only` is the way back in — alt-click. It reaches PAST the group to the
     // one item under the pointer, which is what you need to take a single tile
     // out of a group without taking the group apart.
+    //
+    // The one CLICKED goes last, so it is the anchor (`selectedId`, see sel):
+    // what Measure measures from, among the rest. In the group's own order the
+    // anchor was whichever member happened to be last, and "the distance shown
+    // is still from the first one" whichever was clicked.
     const it = s.items.find((x) => x.id === id)
-    const family = !only && it?.groupId ? membersOf(s.items, it.groupId).map((m) => m.id) : [id]
+    const members = !only && it?.groupId ? membersOf(s.items, it.groupId).map((m) => m.id) : []
+    const family = members.length ? [...members.filter((m) => m !== id), id] : [id]
     // THE EDITOR IS OPEN and the view behind it is live (EditModal): a plain
     // click on another set edits that one instead, where the dialog stands.
     // On the set already being edited, or one of a group being edited, it
     // stays as it is — that press is the start of a move.
     if (!additive && s.editId != null && !family.includes(s.editId)) {
       return { ...sel(family), tool: 'select', editId: id, pebblePick: null, hoverId: null, hoverHeld: false }
+    }
+    // MANY SELECTED, AND THIS ONE AMONG THEM: a PRESS on a set (`press`, from
+    // the sets' pointer-down) keeps them all, so the drag that follows moves
+    // them together — "if multiple are selected, they will move together".
+    // This one becomes the anchor. A press that ends as a click, not a drag,
+    // narrows to this one (and its group) when it is let go — see endDrag —
+    // so a click picks one out of many, as it always has.
+    if (press && !additive && !only && s.selectedIds.includes(id) && s.selectedIds.some((x) => !family.includes(x))) {
+      return { ...sel([...s.selectedIds.filter((x) => x !== id), id]), pressHeld: true, tool: 'select' }
+    }
+    // INTO A GROUP, ONE AT A TIME — "make users be able to edit individual
+    // clouds in presets too (or move them too)". A preset lands as one group,
+    // and a click takes the whole group; Alt-click, the only way to one of
+    // them, nobody would find. So, as a group works in a drawing program:
+    //   - the WHOLE GROUP SELECTED, a press on one of it keeps the group (a
+    //     drag still moves it all); let go without moving and it is that one
+    //     alone (pressHeld 'one', see endDrag) — to edit, or to drag on its own;
+    //   - ONE OF A GROUP SELECTED on its own, a press on another of the same
+    //     group takes that one alone too, so going from cloud to cloud does
+    //     not keep jumping back out to the whole group.
+    // A click anywhere else, or on another group, starts again from the group.
+    if (press && !additive && !only && members.length) {
+      const picked = new Set(s.selectedIds)
+      const whole = picked.size === members.length && members.every((m) => picked.has(m))
+      if (whole) return { ...sel(family), pressHeld: 'one', tool: 'select' }
+      const inside = picked.size > 0 && [...picked].every((x) => members.includes(x))
+      if (inside) return { ...sel([id]), tool: 'select' }
     }
     if (!additive) return { ...sel(family), tool: 'select' }
     // Toggling works on the family too, so shift-clicking a grouped item takes
@@ -966,8 +1257,11 @@ export const useStore = create((set, get) => ({
   },
   closeFocus: () => set({ focusId: null, focusSolo: false, focusPaint: false }),
 
-  /** Put the product screen up — after signing in, or from the logo. */
+  /** Put the product screen up — on arriving, or from the logo. */
   openLanding: (why = 'logo') => set({ landing: why }),
+  /** Ask for an account — see ui/SignIn. `then` runs once signed in. */
+  askSignIn: (why = 'menu', then = null) => set({ signIn: { why, then } }),
+  closeSignIn: () => set({ signIn: null }),
   /**
    * The drafts screen: the product screen's, with your drafts for cards — see
    * ui/DraftsScreen and lib/drafts. Unlike the products it can be left without
@@ -996,6 +1290,16 @@ export const useStore = create((set, get) => ({
     set({ focusAsk: null, landing: null, draftsBack: null })
     return result
   },
+  /**
+   * WHY A TURN DID NOT HAPPEN, said rather than left as a button that does
+   * nothing: "some presets are not rotating, i checked in clouds". A turn is
+   * refused when the set, turned, would overlap a neighbour, cross another
+   * cloud's wire, or leave the ceiling — the editor's Rotate and the R key
+   * say so (the selection bar's own Rotate already did).
+   */
+  turnRefusedText: (n = 1) => (n > 1
+    ? 'No room to turn them — one would hit a neighbour, the wall, or another cloud\'s wire'
+    : 'No room to turn it here — it would hit a neighbour, the wall, or another cloud\'s wire'),
   /** A line for the bar's message slot from outside the bar — see barNote. */
   sayInBar: (text) => set((s) => ({ barNote: { text, n: (s.barNote?.n ?? 0) + 1 } })),
   /**
@@ -1137,19 +1441,25 @@ export const useStore = create((set, get) => ({
    *
    * `editId` is the set the pencil was on either way; the modal reads the
    * selection to know which of the two it is showing.
+   *
+   * `zoom`: the camera comes in on what it edits, as the editor's own Zoom
+   * into view would — "when i click on edit on hovering them, it should
+   * automatically zoom into the view". From the hover's Edit button; the
+   * editor asks for it once it stands where it will (EditDialog), because the
+   * zoom frames the set beside it.
    */
-  openEditor: (id, anchor = null) => {
+  openEditor: (id, anchor = null, { zoom = false } = {}) => {
     const s = get()
     if (!id || !s.items.some((i) => i.id === id)) return false
     clearTimeout(hoverTimer)
     const keep = s.selectedIds.length > 1 && s.selectedIds.includes(id)
     set({
       ...(keep ? {} : sel([id])),
-      editId: id, editAnchor: anchor, hoverId: null, hoverHeld: false, tool: 'select', pebblePick: null, turnPick: null,
+      editId: id, editAnchor: anchor, editZoom: zoom === true, hoverId: null, hoverHeld: false, tool: 'select', pebblePick: null, turnPick: null,
     })
     return true
   },
-  closeEditor: () => set({ editId: null, editAnchor: null, pebblePick: null }),
+  closeEditor: () => set({ editId: null, editAnchor: null, editZoom: false, pebblePick: null }),
 
   setFocusSolo(solo) {
     if (!solo) return set({ focusSolo: false })
@@ -1191,7 +1501,19 @@ export const useStore = create((set, get) => ({
    * and would leave Place lit through a change that ought to send you back to
    * the fields.
    */
-  setBrush: (patch) => set((s) => {
+  setBrush(patch) {
+    // A batch of single flies is placed in the finish, size and count it began
+    // with: changing any of those part-way asks first — see flyBatch. The
+    // height may change: each fly hangs at its own.
+    const b = get().flyBatch
+    if (b && get().brush.type === 'fly') {
+      const cur = get().brush.params
+      const changes = ['size', 'batch', 'family', 'colour', 'preset'].some((k) => k in patch && patch[k] !== cur[k])
+      if (changes && get()._batchGuard(() => get().setBrush(patch))) return
+    }
+    get()._setBrush(patch)
+  },
+  _setBrush: (patch) => set((s) => {
     if (s.brush.type === 'tiles') {
       // Changing RANGE keeps the X x Y count. The range is the last question
       // and the count the first, so taking it back would undo an answer given
@@ -1201,7 +1523,30 @@ export const useStore = create((set, get) => ({
       const fromBlock = patch.ttype != null && patch.ttype !== s.brush.params.ttype
         && !!tileTypeOf(s.brush.params.ttype).model
       const base = fromBlock ? { ...s.brush.params, cols: null, rows: null } : s.brush.params
-      return { brush: { ...s.brush, params: reconcileTile({ ...base, ...patch }) } }
+      const reconciled = reconcileTile({ ...base, ...patch })
+      // AN X x Y NOT YET CHOSEN STAYS UNCHOSEN: reconcileTile gives a field
+      // the 4 x 4 a placed block falls back on, and the brush is asked it
+      // instead — "when i select a size, the quantity and tiles xy fields are
+      // coming pre filled, we dont want that" (tileBrushRequired).
+      const unchosen = base.cols == null && !('cols' in patch || 'rows' in patch) && tileIsField(reconciled)
+      let next = unchosen ? { ...reconciled, cols: null, rows: null } : reconciled
+      // A QUANTITY IS HOW MANY TO PLACE NOW: "even if there are 40 on ceiling,
+      // u can still place lesser quantities, it should just be that the total
+      // should be eligible". Set (or its size changed), it counts from the
+      // tiles of its size up then — quantityFrom — and is held so that total
+      // and it together may be (tileQuantity): 40 up, 16 places 16 more.
+      // Set again, even to the same number, it starts again from there.
+      if (next.quantity != null && ('quantity' in patch || 'size' in patch)) {
+        const size = next.size ?? DEFAULT_TILE_SIZE
+        const from = tilesOnCeiling(s.items, size)
+        const asked = 'quantity' in patch ? patch.quantity : base.quantity
+        next = { ...next, quantityFrom: from, quantity: tileQuantity(asked, size, from) }
+      }
+      // A new quantity or size: the block fitted to what is left of it, or
+      // Place hides with its reason folded away (tileBlockFit). A block typed
+      // in the same patch is the user's, and says why if it is too big.
+      const refit = ('quantity' in patch || 'size' in patch) && !('cols' in patch || 'rows' in patch)
+      return { brush: { ...s.brush, params: refit ? fitTileBrush(next, s.items) : next } }
     }
     if (s.brush.type === 'fly') {
       return { brush: { ...s.brush, params: reconcileFly({ ...s.brush.params, ...patch }) } }
@@ -1236,10 +1581,40 @@ export const useStore = create((set, get) => ({
    * anything across would leave a brush half one product and half another. The
    * selection goes too, because the reason to change product is to place one.
    */
-  setProduct: (type) => set((s) => (type === s.brush.type ? {} : {
-    brush: { type, params: emptyParamsFor(type) },
-    ...sel([]),
-  })),
+  /**
+   * RESET SETTINGS: the form for a new set back to blank, as the product
+   * starts — "Add an option to reset settings, like reset to nothing, but
+   * DOESNOT clears up the ceiling". Only the brush: what is placed, the
+   * ceiling zone, the selection and the view are left as they are.
+   *
+   * Returns the answers it took away, for the sidebar's Undo (the form is not
+   * in the undo history — see undo); null when there was nothing to reset, or
+   * when it asked first, a batch of single flies being part-placed (the reset
+   * then runs once leaving the batch is agreed).
+   */
+  resetBrush() {
+    const { type, params } = get().brush
+    const blank = emptyParamsFor(type)
+    if (JSON.stringify(params) === JSON.stringify(blank)) return null
+    if (get()._batchGuard(() => get().resetBrush())) return null
+    set((s) => ({ brush: { type, params: blank }, brushResets: s.brushResets + 1 }))
+    return params
+  },
+
+  /** Undo a reset: the answers it took away, back — on the same product only. */
+  restoreBrush(type, params) {
+    if (!params || get().brush.type !== type) return false
+    set((s) => ({ brush: { type, params }, brushResets: s.brushResets + 1 }))
+    return true
+  },
+
+  setProduct(type) {
+    if (type !== get().brush.type && get()._batchGuard(() => get().setProduct(type))) return
+    set((s) => (type === s.brush.type ? {} : {
+      brush: { type, params: emptyParamsFor(type) },
+      ...sel([]),
+    }))
+  },
 
   setRoom(roomId) {
     // Cells are room-relative, so items cannot survive a room change — a layout
@@ -1267,6 +1642,95 @@ export const useStore = create((set, get) => ({
   setCeiling(patch) {
     const current = get().ceilingOverride ?? roomZone(get().room())
     return get()._applyZone(clampZone({ ...current, ...patch }))
+  },
+
+  /**
+   * How far ONE edge of the ceiling may move, in metres: `lo` the most it may
+   * come in (negative or 0), `hi` the most it may go out.
+   *
+   * Asked for: "we should be able to increase decrease the size of the ceiling
+   * through arrows on the edge of the ceiling. it shouldnt decrease further if
+   * there is a model in ur decreasing path". So an edge comes in only as far
+   * as the nearest set's footprint on that side — it stops at it, rather than
+   * dropping what it would cross as the Width and Length boxes do — and no
+   * further than the zone's own limits either way.
+   *
+   * `edge` is 'x+' or 'x-' (the width's two ends) or 'z+' or 'z-' (the
+   * length's). Whole 100 mm steps where the zone allows, the obstruction
+   * mask's square (MASK_M), so a mark on the ceiling moves with it exactly.
+   */
+  ceilingEdgeRange(edge) {
+    const g = get().grid()
+    const axis = edge[0] === 'x' ? 'w' : 'l'
+    const current = get().ceilingOverride ?? roomZone(get().room())
+    const size = current[axis]
+    const lim = CEILING_LIMITS[axis]
+    let lo = lim.min - size
+    let hi = lim.max - size
+    // The sets' footprints, in cells: the nearest one on this side bounds it.
+    // `byItem` when that, rather than the zone's own minimum, is what stops it.
+    let byItem = false
+    const fps = get().items.map((it) => footprint(it, g))
+    if (fps.length) {
+      const along = edge[0] === 'x'
+      const far = edge[1] === '+'
+      const inner = far
+        ? Math.max(...fps.map((f) => (along ? f.i0 + f.ci : f.j0 + f.cj))) * g.pitch - (along ? g.cols : g.rows) * g.pitch
+        : -Math.min(...fps.map((f) => (along ? f.i0 : f.j0))) * g.pitch
+      byItem = inner > lo
+      lo = Math.max(lo, inner)
+    }
+    // Inward to a whole step, so stopping AT a set never crosses it.
+    const STEP = MASK_M
+    lo = Math.ceil(lo / STEP - 1e-6) * STEP
+    hi = Math.floor(hi / STEP + 1e-6) * STEP
+    return { lo: Math.min(0, +lo.toFixed(3)), hi: Math.max(0, +hi.toFixed(3)), size, byItem }
+  },
+
+  /**
+   * Move ONE edge of the ceiling by `delta` metres — out if positive, in if
+   * negative — kept to ceilingEdgeRange, so nothing placed is ever left off
+   * the ceiling or dropped. One undo step (one drag is one, see lib/gesture).
+   *
+   * The zone stays CENTRED — every saved cell assumes it — so moving the near
+   * edge (x- or z-) also moves every set and mark by the same cells, keeping
+   * them where they are on the ceiling. The far edge moves nothing: cells
+   * count from the near corner. Returns { ok, delta, limited, zone } — where
+   * `limited` says the edge stopped short of what was asked.
+   */
+  resizeCeilingEdge(edge, delta) {
+    const { lo, hi } = get().ceilingEdgeRange(edge)
+    const want = Math.round(delta / MASK_M) * MASK_M
+    const d = +Math.min(hi, Math.max(lo, want)).toFixed(3)
+    const limited = d !== +want.toFixed(3)
+    if (!d) return { ok: false, delta: 0, limited, zone: get().ceilingOverride ?? roomZone(get().room()) }
+    const axis = edge[0] === 'x' ? 'w' : 'l'
+    const current = get().ceilingOverride ?? roomZone(get().room())
+    const zone = clampZone({ ...current, [axis]: +(current[axis] + d).toFixed(3) })
+    const roomId = get().roomId
+    const room = effectiveRoom(roomId, zone)
+    const was = get().grid()
+    const g = gridOf(room)
+    // The near edge: every set moves by the cells added there, the mask by its squares.
+    const near = edge[1] === '-'
+    const k = edge[0] === 'x' ? 0 : 1
+    const cells = near ? (k === 0 ? g.cols - was.cols : g.rows - was.rows) : 0
+    const squares = near ? Math.round((cells * g.pitch) / MASK_M) : 0
+    const items = cells
+      ? get().items.map((it) => ({ ...it, cell: k === 0 ? [it.cell[0] + cells, it.cell[1]] : [it.cell[0], it.cell[1] + cells] }))
+      : get().items
+    const m = maskDims(g)
+    const obstructions = get().obstructions.map((key) => {
+      const [i, j] = key.split(',').map(Number)
+      return k === 0 ? [i + squares, j] : [i, j + squares]
+    }).filter(([i, j]) => i >= 0 && j >= 0 && i < m.cols && j < m.rows).map(([i, j]) => `${i},${j}`)
+    get().pushUndo()
+    // `viewHeld`: the camera rig re-frames on a new ceiling unless asked not
+    // to, and here the drag has just moved the camera itself, so the edge
+    // lands under the pointer. Read once, by the rig. (The Width, Length and
+    // Height boxes hold the view too, see _applyZone.)
+    set({ ceilingOverride: zone, _room: room, _roomKey: roomKey(roomId, zone), items, obstructions, viewHeld: true })
+    return { ok: true, delta: d, limited, zone }
   },
 
   /**
@@ -1310,6 +1774,11 @@ export const useStore = create((set, get) => ({
       ceilingOverride: zone,
       _room: room,
       _roomKey: roomKey(roomId, zone),
+      // The camera stays where it is: "when we are changing ceiling parameters
+      // at top, height width or length, dont let the camera move from wherever
+      // it is". The rig re-frames on a new ceiling unless this asks it once
+      // not to, as dragging an edge does (resizeCeilingEdge).
+      viewHeld: true,
       // A resize drops what no longer fits, which can take a group below two
       // members — and a group of one is a label on an item.
       ...pruneGroups(kept, st.groups),
@@ -1430,7 +1899,7 @@ export const useStore = create((set, get) => ({
     // while fields are outstanding, but a stray click, a keyboard route or a
     // future caller should not be able to get round that and drop a set built
     // from whatever this file happened to default to.
-    if (!productReady(get().brush)) return null
+    if (!productReady(get().brush, get().items)) return null
     const g = get().grid()
     const { fields } = get().brushShape()
     const rot = get().brush.params.rot ?? 0
@@ -1439,6 +1908,8 @@ export const useStore = create((set, get) => ({
     // The count is the brush's, not the set's — see brushBlock. A tile's cols
     // and rows are its own block, and stay.
     if (xyCounted(fields.type)) { delete fields.params.cols; delete fields.params.rows }
+    // A tile's quantity is the brush's order, not the block's.
+    if (fields.type === 'tiles') { fields.params.quantity = null; fields.params.quantityFrom = null }
     // Snapped to what this kind of set lands on — its own module for a tile,
     // 100 mm for everything else. The grid counts millimetres now, so without
     // this a dropped set would sit wherever the pointer happened to be.
@@ -1452,19 +1923,65 @@ export const useStore = create((set, get) => ({
     const fp = { i0, j0, ci, cj }
     if (!get().canPlace(fp)) return null
 
+    // SINGLE FLIES, one per click, counted into the batch being placed — see
+    // flyBatch. The last of the batch makes the whole of it one undo step.
+    if (fields.type === 'fly' && isSingleFly(fields.params)) {
+      // A new batch: as many as the brush says, but never under what the
+      // ceiling allows — 6 for the first, 2 once 6 or more are up (see
+      // singleFlyBatchMin in lib/fly.js).
+      const b = get().flyBatch ?? {
+        id: uid(),
+        total: singleFlyCount(fields.params.batch, singleFlyBatchMin(singleFliesOn(get().items))),
+        depth: get().undoStack.length,
+      }
+      const mine = get().items.filter((it) => it.batchId === b.id)
+      const placed = mine.length
+      // HALF AND HALF: the kind asked for next (flyNext), unless its half is
+      // already down — then the other. See singleFlyHalf in lib/fly.js.
+      const half = singleFlyHalf(b.total)
+      const mirroredDown = mine.filter((it) => it.params.mirrored).length
+      const want = get().flyNext === 'mirrored'
+      const mirrored = want ? mirroredDown < half : (placed - mirroredDown) >= half
+      get().pushUndo()
+      const { batch: _n, mirrored: _m, ...params } = fields.params
+      const item = {
+        id: uid(), cell: [i0, j0], rot, ...fields,
+        params: { ...structuredClone(params), ...(mirrored ? { mirrored: true } : {}) },
+        batchId: b.id,
+      }
+      const done = placed + 1 >= b.total
+      // Next, the other kind — alternating, which is what the user expects of
+      // a pair — unless its half is full.
+      const mNow = mirroredDown + (mirrored ? 1 : 0)
+      const nNow = placed + 1 - mNow
+      const next = done ? 'normal' : (mirrored ? (nNow < half ? 'normal' : 'mirrored') : (mNow < half ? 'mirrored' : 'normal'))
+      set((s) => ({
+        items: [...s.items, item],
+        ...sel([item.id]),
+        flyBatch: done ? null : b,
+        flyNext: next,
+        ...(done ? { undoStack: s.undoStack.slice(0, b.depth + 1) } : {}),
+      }))
+      if (done) {
+        const all = singleFliesOn(get().items)
+        get().sayFly(`All ${b.total} single flies placed — ${half} of them mirrored.${all > b.total ? ` ${all} on the ceiling.` : ''}`)
+      }
+      return item.id
+    }
+
     // X × Y: separate items, edge to edge (a baffle run keeps its spacing to
-    // the next — see brushBlock), placed as a GROUP — they move, turn and
-    // delete together, and Ungroup frees one to edit on its own — or, with
-    // Ungrouped chosen (xyGrouped), as sets each on its own. All of them
-    // or none: a block with holes where some did not fit is not what the
-    // ghost showed. One undo step for the lot, all of it selected. Clouds
-    // first; every product but a tile since.
+    // the next — see brushBlock), UNGROUPED (landLoose): each clicked, edited
+    // and moved on its own; Group in the selection bar makes them one.
+    // All of them or none: a block with holes where some did not fit is not
+    // what the ghost showed. One undo step for the lot, all of it selected.
+    // Clouds first; every product but a tile since.
     if (blk.step) {
       const made = []
       for (let r = 0; r < blk.ny; r++) {
         for (let c = 0; c < blk.nx; c++) {
           const item = {
-            id: uid(), ...fields, params: structuredClone(fields.params),
+            // a Fly 8's wings turned at random, each its own (lib/flyTurns)
+            id: uid(), ...fields, params: placedFlyTurns(structuredClone(fields.params)),
             cell: [i0 + c * blk.step[0], j0 + r * blk.step[1]], rot,
           }
           if (!get().canPlace(footprint(item, g))) return null
@@ -1472,21 +1989,26 @@ export const useStore = create((set, get) => ({
         }
       }
       get().pushUndo()
-      if (!get().xyGrouped) {
-        set((s) => ({ items: [...s.items, ...made], ...sel(made.map((m) => m.id)) }))
-        return made[0].id
-      }
-      const id = gid()
-      set((s) => {
-        const items = [...s.items, ...made.map((it) => ({ ...it, groupId: id }))]
-        const n = s.groups.filter((gr) => membersOf(items, gr.id).length >= 2).length
-        return { ...pruneGroups(items, [...s.groups, { id, name: `Group ${n + 1}` }]), ...sel(made.map((m) => m.id)) }
-      })
+      set((s) => landLoose(s, made))
       return made[0].id
     }
 
+    // A tile block goes down as its tiles, each its own piece (splitTileBlock),
+    // UNGROUPED (landLoose): one undo step, all of them selected, each tile its
+    // own to edit or move.
+    if (fields.type === 'tiles') {
+      const tiles = splitTileBlock({ id: uid(), cell: [i0, j0], rot, ...fields }, fp, g)
+      get().pushUndo()
+      set((s) => landLoose(s, tiles))
+      // what is left of the quantity smaller than the block: the next block
+      // fitted to it, so Place stays (tileBlockFit)
+      set((s) => (s.brush.type === 'tiles' ? { brush: { ...s.brush, params: fitTileBrush(s.brush.params, s.items) } } : {}))
+      return tiles[0].id
+    }
+
     get().pushUndo()
-    const item = { id: uid(), cell: [i0, j0], rot, ...fields }
+    // a Fly 8's wings turned at random as it is placed (lib/flyTurns)
+    const item = { id: uid(), cell: [i0, j0], rot, ...fields, params: placedFlyTurns(fields.params) }
     set((s) => ({ items: [...s.items, item], ...sel([item.id]) }))
     return item.id
   },
@@ -1527,7 +2049,17 @@ export const useStore = create((set, get) => ({
       }
       else if (cur.type === 'clouds') {
         next.params = reconcileCloud({ ...cur.params, ...patch.params })
-      } else next.params = reconcile({ ...cur.params, ...patch.params })
+      } else {
+        // A NEW BAFFLE TYPE HANGS AFRESH: "reset suspension height for all the
+        // fins in the baffle when the type of baffle is changed". The run goes
+        // back to the standard height (reconcile's, for a drop of null) and
+        // every fin loses a height of its own, keeping anything else it has —
+        // as a new type in the sidebar starts its spec afresh. A patch that
+        // names a height itself has the last word.
+        const retype = patch.params.btype != null && patch.params.btype !== cur.params.btype
+        const rehang = retype ? { drop: null, finOverrides: withoutFinDrops(cur.params.finOverrides) } : {}
+        next.params = reconcile({ ...cur.params, ...rehang, ...patch.params })
+      }
       // a set's footprint follows its own dimensions, so resizing changes it
       Object.assign(next, productCells({ type: cur.type, params: next.params }, g.pitch))
     }
@@ -1653,6 +2185,68 @@ export const useStore = create((set, get) => ({
     return get().update(item.id, { params: { tileOverrides } })
   },
 
+  /**
+   * ONE TILE IN ANOTHER RANGE. Asked for: "in ceiling editing modal, we
+   * should be able to change the range too not just the textures of the
+   * tiles". A tile's own finish is a face of its block's range, and the range
+   * is the MODEL — so a tile that changes range is a piece of its own.
+   *
+   * - A tile that is its own piece (every tile placed by hand) takes the
+   *   range. Its own face goes with the old one, and it wears the new
+   *   range's first (tileFirstFace), so it is never blank; the editor's
+   *   face picker, straight under the Range, changes it.
+   * - A tile of a BLOCK (a fill's, a preset's, one saved before blocks went
+   *   down as their tiles) splits the block into its tiles (splitTileBlock),
+   *   as placing one does, in the block's group or a new one, each keeping
+   *   its finish; then that one takes the range, kept centred where it was.
+   *
+   * One undo step. Refused whole, nothing changed, when the range is not
+   * made in the tile's size or board, or the tile in it would not fit beside
+   * its neighbours. The editor and the focus view follow the tile onto its
+   * piece. Returns the piece's id, or false.
+   */
+  setTileRange(id, index, ttype) {
+    const g = get().grid()
+    const item = get().items.find((i) => i.id === id)
+    if (!item || item.type !== 'tiles' || !ttype || item.params.ttype === ttype) return false
+    const block = (item.params.cols ?? 1) * (item.params.rows ?? 1) > 1
+    // a file that is a block already is one piece, not tiles to split
+    if (block && !tileIsField(item.params)) return false
+    const tiles = block ? splitTileBlock(item, footprint(item, g), g) : [item]
+    const piece = tiles[block ? index : 0]
+    if (!piece) return false
+    const bare = reconcileTile({ ...piece.params, ttype, tileOverrides: {} })
+    if (bare.ttype !== ttype) return false
+    const params = reconcileTile({ ...bare, ...tileFirstFace(bare) })
+    const was = footprint(piece, g)
+    const sized = { ...piece, params, ...productCells({ type: 'tiles', params }, g.pitch) }
+    const own = footprint({ ...sized, cell: [0, 0] }, g)
+    const moved = {
+      ...sized,
+      cell: [Math.round(was.i0 + was.ci / 2 - own.ci / 2), Math.round(was.j0 + was.cj / 2 - own.cj / 2)],
+    }
+    const fp = footprint(moved, g)
+    const out = tiles.map((t) => (t === piece ? moved : t))
+    if (!get().canPlace(fp, id) || out.some((o) => o !== moved && overlaps(footprint(o, g), fp))) return false
+    get().pushUndo()
+    set((s) => {
+      const rest = { items: s.items.filter((i) => i.id !== id), groups: s.groups }
+      const landed = !block ? { items: s.items.map((i) => (i.id === id ? moved : i)), groups: s.groups }
+        // in the block's group, which its tiles carry; or one of their own
+        : item.groupId ? pruneGroups([...rest.items, ...out], s.groups)
+          : landLoose(rest, out, { select: false })
+      return {
+        items: landed.items,
+        groups: landed.groups,
+        ...sel([moved.id]),
+        selectedFin: { id: moved.id, index: 0 },
+        ...(s.editId === id ? { editId: moved.id } : {}),
+        ...(s.focusId === id ? { focusId: moved.id } : {}),
+      }
+    })
+    return moved.id
+  },
+
   /** Drop a tile's override, so it follows the block again. */
   resetTileOf(id, index) {
     const item = get().items.find((i) => i.id === id)
@@ -1715,11 +2309,8 @@ export const useStore = create((set, get) => ({
   beginDrag(id) {
     const it = get().items.find((x) => x.id === id)
     if (!it) return false
-    // The same rule dragTo uses to decide what moves: a member singled out of a
-    // group drags alone, a whole selected group drags together.
-    const members = it.groupId ? membersOf(get().items, it.groupId) : null
-    const whole = members && members.every((m) => get().selectedIds.includes(m.id))
-    const moving = (members && members.length > 1 && whole) ? members : [it]
+    // The same rule dragTo uses to decide what moves — see dragSet.
+    const moving = get().dragSet(id)
     // ITS OWN STEP, always: endDrag takes the top step back off when nothing
     // moved, so a step merged into a gesture still open (an arrow held while
     // the mouse starts a drag) would have it take somebody else's.
@@ -1743,8 +2334,11 @@ export const useStore = create((set, get) => ({
    */
   endDrag() {
     const d = get().dragFrom
+    // A press that kept a multi-selection and moved nothing was a CLICK: it
+    // narrows to the set clicked, as a click does (see select's `press`).
+    const narrow = get().pressHeld
     if (!d) {
-      if (get().dragBlocked !== null) set({ dragBlocked: null })
+      if (get().dragBlocked !== null || narrow) set({ dragBlocked: null, pressHeld: false })
       return false
     }
     const g = get().grid()
@@ -1766,11 +2360,33 @@ export const useStore = create((set, get) => ({
         undoStack: s.undoStack.slice(0, -1),
         dragFrom: null,
         dragBlocked: null,
+        pressHeld: false,
       }))
+      // 'one': a click on one of a whole group selected — that one alone
+      if (!moved && narrow) get().select(d.id, { only: narrow === 'one' })
       return illegal
     }
-    set({ dragFrom: null, dragBlocked: null })
+    set({ dragFrom: null, dragBlocked: null, pressHeld: false })
     return false
+  },
+
+  /**
+   * What a drag of set `id` moves. Several selected and this one among them:
+   * ALL of them, together — "if multiple are selected, they will move
+   * together" (a whole group selected is that case too). Else a member
+   * singled out of its group (alt-click) drags alone, and a set on its own
+   * drags alone.
+   */
+  dragSet(id) {
+    const items = get().items
+    const it = items.find((x) => x.id === id)
+    if (!it) return []
+    const picked = get().selectedIds
+    if (picked.length > 1 && picked.includes(id)) {
+      const want = new Set(picked)
+      return items.filter((i) => want.has(i.id))
+    }
+    return [it]
   },
 
   dragTo(id, i, j) {
@@ -1791,16 +2407,18 @@ export const useStore = create((set, get) => ({
     // not a rigid body: dragging the group moves it as one, dragging a member
     // you have picked out moves that member. Anything else would make it
     // impossible to nudge one tile of a zone without first leaving the zone.
-    const members = it.groupId ? membersOf(get().items, it.groupId) : null
-    const whole = members && members.every((m) => get().selectedIds.includes(m.id))
-    if (members && members.length > 1 && whole) {
+    //
+    // And SEVERAL SELECTED, this one among them, grouped or not: the drag
+    // belongs to all of them the same way (dragSet).
+    const moving = get().dragSet(id)
+    if (moving.length > 1) {
       // Rounded here rather than through snapCorner, which derives the step
-      // from one item: a group's step is the coarsest of its members and no
+      // from one item: the lot's step is the coarsest of its sets and no
       // single item knows it.
-      const [gi, gj] = groupStep(members, g)
+      const [gi, gj] = groupStep(moving, g)
       const si = Math.round(i / gi) * gi
       const sj = Math.round(j / gj) * gj
-      get().moveGroup(it.groupId, si - it.cell[0], sj - it.cell[1],
+      get().moveItems(moving.map((m) => m.id), si - it.cell[0], sj - it.cell[1],
         { undoable: false, force: true })
       set({ dragBlocked: get().dragIllegal(id) ? id : null })
       return true
@@ -1983,9 +2601,19 @@ export const useStore = create((set, get) => ({
    * the one thing a group is: everything keeps its place relative to everything
    * else, or nothing moves.
    */
-  moveGroup(id, di, dj, { undoable = true, force = false } = {}) {
+  moveGroup(id, di, dj, opts = {}) {
+    return get().moveItems(membersOf(get().items, id).map((m) => m.id), di, dj, opts)
+  },
+
+  /**
+   * Move these sets together by (di, dj), as moveGroup moves a group: all of
+   * them or none, the ceiling edge holding even under `force`. A group's
+   * members, or a selection being dragged (dragTo).
+   */
+  moveItems(ids, di, dj, { undoable = true, force = false } = {}) {
     const g = get().grid()
-    const members = membersOf(get().items, id)
+    const want = new Set(ids)
+    const members = get().items.filter((i) => want.has(i.id))
     if (!members.length || (!di && !dj)) return false
     const mine = new Set(members.map((i) => i.id))
     const moved = members.map((i) => ({ ...i, cell: [i.cell[0] + di, i.cell[1] + dj] }))
@@ -2193,6 +2821,11 @@ export const useStore = create((set, get) => ({
     const g = get().grid()
     const src = get().items.find((i) => i.id === id)
     if (!src) return null
+    // A copy of one single fly would leave a batch one over: they go in batches.
+    if (src.type === 'fly' && isSingleFly(src.params)) {
+      get().sayFly('Single flies go in batches — choose Single fly and place a new batch rather than copying one.')
+      return null
+    }
     const fp = footprint(src, g)
     const dirs = [[fp.ci, 0], [0, fp.cj], [-fp.ci, 0], [0, -fp.cj]]
     for (let ring = 1; ring <= 8; ring++) {
@@ -2229,11 +2862,64 @@ export const useStore = create((set, get) => ({
    *
    * The copies are selected. Returns their ids, or [] when no copy fits.
    */
+  /**
+   * CTRL/CMD+C: COPY, AND START PLACING THE COPY. Asked for as "ctrl/command C
+   * copies the current selection and start the placing functionality for
+   * them, so they don't have to ctrl/command V". What is selected — one set,
+   * a group, several — is taken as it is laid out, and the tool becomes
+   * 'paste': a ghost of it follows the pointer over the ceiling, and each
+   * click lays a copy there (pasteAt), as Place lays a new set. Esc stops.
+   * Ctrl/Cmd+V starts placing the same copy again.
+   *
+   * Duplicate's rules: a group that came whole is copied as a group of its
+   * own ("… copy"); single flies go in batches and are not copied. Returns
+   * how many sets were taken.
+   */
+  copySelected() {
+    const s = get()
+    const ids = s.selectedIds.length ? s.selectedIds : (s.selectedId ? [s.selectedId] : [])
+    const picked = s.items.filter((i) => ids.includes(i.id))
+    if (!picked.length) return 0
+    if (picked.some((i) => i.type === 'fly' && isSingleFly(i.params))) {
+      get().sayFly('Single flies go in batches — choose Single fly and place a new batch rather than copying one.')
+      return 0
+    }
+    const g = s.grid()
+    const b = groupBounds(picked, g)
+    const whole = [...new Set(picked.map((i) => i.groupId).filter(Boolean))]
+      .filter((from) => membersOf(s.items, from).every((m) => ids.includes(m.id)))
+    const clipboard = {
+      items: picked.map((m) => ({ ...structuredClone(m), groupId: whole.includes(m.groupId) ? m.groupId : null })),
+      groups: whole.map((from) => ({ from, name: `${s.groups.find((gr) => gr.id === from)?.name ?? 'Group'} copy` })),
+      corner: [b.i0, b.j0], ci: b.ci, cj: b.cj,
+      step: groupStep(picked, g),
+    }
+    set({ clipboard })
+    get().setTool('paste')
+    return picked.length
+  },
+
+  /** Lay a copy of the clipboard centred on cell (i, j). One undo step; [] when it does not fit. */
+  pasteAt(i, j) {
+    const clip = get().clipboard
+    if (!clip) return []
+    const g = get().grid()
+    const { items: made, groups } = pastedItems(clip, i, j, g)
+    if (!made.every((m) => get().canPlace(footprint(m, g)))) return []
+    get().pushUndo()
+    set((st) => ({ items: [...st.items, ...made], groups: [...st.groups, ...groups] }))
+    return made.map((m) => m.id)
+  },
+
   duplicateSelected() {
     const s = get()
     const ids = s.selectedIds.length ? s.selectedIds : (s.selectedId ? [s.selectedId] : [])
     const picked = s.items.filter((i) => ids.includes(i.id))
     if (!picked.length) return []
+    if (picked.some((i) => i.type === 'fly' && isSingleFly(i.params))) {
+      get().sayFly('Single flies go in batches — choose Single fly and place a new batch rather than copying one.')
+      return []
+    }
     if (picked.length === 1) {
       const id = s.duplicate(picked[0].id)
       return id ? [id] : []
@@ -2280,7 +2966,10 @@ export const useStore = create((set, get) => ({
   },
 
   remove(id) {
-    if (!get().items.some((i) => i.id === id)) return false
+    const it = get().items.find((i) => i.id === id)
+    if (!it) return false
+    // One of a placed batch of single flies takes the batch with it.
+    if (it.batchId && it.batchId !== get().flyBatch?.id) return get().removeMany([id])
     get().pushUndo()
     set((s) => {
       const ids = s.selectedIds.filter((x) => x !== id)
@@ -2308,6 +2997,27 @@ export const useStore = create((set, get) => ({
   removeMany(ids) {
     const gone = new Set(ids.filter((id) => get().items.some((i) => i.id === id)))
     if (!gone.size) return false
+    // SINGLE FLIES GO IN THEIR BATCHES: "separate flies", but always a whole batch,
+    // so one of a placed batch deleted deletes all of it. (Not the batch being
+    // placed: taking one of those back is just one fewer down.)
+    const asked = gone.size
+    const placing = get().flyBatch?.id
+    const batches = new Set(get().items.filter((i) => gone.has(i.id) && i.batchId && i.batchId !== placing).map((i) => i.batchId))
+    for (const i of get().items) if (batches.has(i.batchId)) gone.add(i.id)
+    // AT LEAST 6 ON THE CEILING, OR NONE: "the total on the ceiling should be
+    // minimum 6". A delete that would leave 1 to 5 placed single flies keeps
+    // them — the rest of it goes ahead — and says why: remove them all
+    // together, or the newer batch first.
+    const flies = get().items.filter((i) => i.type === 'fly' && isSingleFly(i.params) && i.batchId !== placing)
+    const left = flies.filter((i) => !gone.has(i.id)).length
+    if (left > 0 && left < SINGLE_FLY_MIN && flies.some((i) => gone.has(i.id))) {
+      for (const i of flies) gone.delete(i.id)
+      get().sayFly(`A ceiling has 6 single flies or more — removing those would leave ${left}. Remove them all together, or the newer batch first.`)
+      if (!gone.size) return false
+    } else if (gone.size > asked) {
+      const n = get().items.filter((i) => batches.has(i.batchId)).length
+      get().sayFly(`Single flies go in batches — removed the whole batch of ${n}.`)
+    }
     get().pushUndo()
     set((s) => ({
       // A group left with fewer than two members dissolves, as on remove().
@@ -2320,6 +3030,7 @@ export const useStore = create((set, get) => ({
 
   clear() {
     if (!get().items.length) return
+    if (get()._batchGuard(() => get().clear())) return
     get().pushUndo()
     set({ items: [], groups: [], ...sel([]) })
   },
@@ -2399,10 +3110,7 @@ export const useStore = create((set, get) => ({
   /**
    * Fill the ceiling with the brush's product — the rest of it, or the whole
    * of it, replacing everything (see fillPlacements). One undo step; the sets
-   * land as one group, as an X × Y does — or each on its own, as an X × Y
-   * does with Ungrouped chosen — and are selected. Tile blocks always as a
-   * group: a tile's X × Y is its own block, and the choice is not offered
-   * beside its fill buttons.
+   * land ungrouped (landLoose), as an X × Y does, and are selected.
    */
   fillCeiling(whole = false) {
     const g = get().grid()
@@ -2410,42 +3118,63 @@ export const useStore = create((set, get) => ({
       .map((it) => ({ id: uid(), ...it }))
     if (!made.length) return { placed: 0 }
     get().pushUndo()
-    const id = gid()
-    const grouped = (get().xyGrouped || !xyCounted(get().brush.type)) && made.length > 1
-    set((s) => {
-      const kept = whole ? [] : s.items
-      const items = [...kept, ...made.map((it) => (grouped ? { ...it, groupId: id } : it))]
-      const groups = [...(whole ? [] : s.groups), ...(grouped ? [{ id }] : [])]
-      const n = groups.filter((gr) => membersOf(items, gr.id).length >= 2).length
-      const named = groups.map((gr) => (gr.id === id ? { id, name: `Group ${n}` } : gr))
-      return { ...pruneGroups(items, named), ...sel(made.map((m) => m.id)) }
-    })
+    // Ungrouped, as a placement is (landLoose).
+    set((s) => landLoose(whole ? { items: [], groups: [] } : s, made))
     return { placed: made.length }
   },
 
-  applyPreset(presetKey) {
+  applyPreset(presetKey, { add = false } = {}) {
+    if (get()._batchGuard(() => get().applyPreset(presetKey, { add }))) return { placed: 0, skipped: 0, asked: true }
     const g = get().grid()
     // The brush is passed in so a preset arranges an imported model when one is
     // chosen, instead of replacing it with the preset's catalogue product. What
     // it places is worked out by presetPlacements, which the carousel's
     // previews call too — so a preview is what a click lays down.
-    const { kind, items, skipped, total } = presetPlacements(
-      presetKey, get().room(), g, get().brush.params, new Set(get().obstructions))
+    //
+    // `add`: ADDED AS ANOTHER SET beside what is up, rather than replacing it
+    // — the clouds' bar asks: "when they are clicking a preset, it should ask
+    // if you want to replace the enitre ceiling with it or u just want to add
+    // it as another set with the existing ceiling". Moved whole to the
+    // nearest place it fits (presetBeside); with none, what fits where it
+    // was drawn goes up, and the rest is counted.
+    const blocked = new Set(get().obstructions)
+    let { items, skipped, total } = presetPlacements(presetKey, get().room(), g, get().brush.params, blocked)
     if (!total) return { placed: 0, skipped: 0 }
+    if (add && items.length) {
+      const moved = presetBeside(items, get().items, g, blocked)
+      if (moved) items = moved
+      else {
+        const kept = presetPlacements(presetKey, get().room(), g, get().brush.params, blocked, get().items).items
+        skipped += items.length - kept.length
+        items = kept
+      }
+    }
+    const preset = getPreset(presetKey)
+    // A DESIGN OF SINGLE FLIES (`batch: true`, lib/presets.js) is whole or not
+    // at all: one with a wing left out is not half plain and half mirrored any
+    // more. Placed, its flies are one batch, as a hand-placed batch is — one
+    // deleted takes them all, and they count toward the ceiling's six.
+    if (preset?.batch && skipped) return { placed: 0, skipped: total }
+    if (preset?.batch) {
+      const bid = uid()
+      items = items.map((it) => ({ ...it, batchId: bid }))
+    }
 
     get().pushUndo()
-    // A card in another product's bar (the Fly designs) leaves the brush on
-    // that product: it is the Fly's bar, and the Fly stays chosen. A design's
-    // card never takes it (`adopts: false`), even in its own product's bar.
-    const preset = getPreset(presetKey)
-    const adopt = items.length && preset?.adopts !== false && kind === (preset?.type ?? kind)
-    set((st) => ({
-      items,
-      groups: [],
-      ...sel([]),
-      // adopt the preset's product, so placing more by hand continues the look
-      brush: adopt ? { type: kind, params: structuredClone(items[0].params) } : st.brush,
-    }))
+    // EVERY PRESET IS PLACED AS ONE GROUP, named for it (landAsGroup): "they
+    // should be grouped on placing (they can be ungrouped later on)". It moves,
+    // turns and deletes as the layout it was designed as, and Ungroup frees
+    // its sets. The Sunburst cluster's `group: true` was the first; it is no
+    // longer needed. Nothing selected, as before. It replaces the ceiling, so
+    // it lands beside nothing.
+    //
+    // THE SIDEBAR IS LEFT AS IT WAS: "when we click on some layout preset, the
+    // fields get filled right, we dont want that". A preset used to hand its
+    // sets' answers to the brush, so placing more by hand continued its look;
+    // now the fields stay as the user left them, blank or half answered, and
+    // the preset's sets are changed through the editor like any others. (The
+    // presets' `adopts: false` said the same for the designs alone.)
+    set((s) => landAsGroup(add ? s : { items: [], groups: [] }, items, { name: preset?.label, select: false }))
     return { placed: items.length, skipped }
   },
 
@@ -2493,15 +3222,9 @@ export const useStore = create((set, get) => ({
     const groups = keepGroups(items, layout.doc.groups)
 
     get().pushUndo()
-    set((st) => ({
-      items,
-      groups,
-      ...sel([]),
-      // adopt what it placed, so placing more by hand continues the look
-      brush: items.length
-        ? { type: items[0].type, params: structuredClone(items[0].params) }
-        : st.brush,
-    }))
+    // The sidebar is left as it was, as a built-in preset leaves it: a saved
+    // layout is a card in the same bar (see applyPreset).
+    set({ items, groups, ...sel([]) })
     return { placed: items.length, skipped }
   },
 
@@ -2623,8 +3346,8 @@ export const useStore = create((set, get) => ({
    * `brush` when the source HAS one, which a saved session does: it knows what
    * you were setting up, including a spec you half filled in and never placed.
    * Without one — a link carries no brush — the first set on the ceiling stands
-   * in, the way applyPreset adopts a preset's product so that placing more by
-   * hand continues the look.
+   * in, so that placing more by hand continues the look. (A layout preset no
+   * longer does this: it leaves the sidebar as it was — see applyPreset.)
    *
    * Through setProduct/setBrush rather than written straight in, so the
    * parameters go through reconcile() and cannot arrive in a combination the
@@ -2637,7 +3360,7 @@ export const useStore = create((set, get) => ({
       : (get().items[0] ? { type: get().items[0].type, params: get().items[0].params } : null)
     if (lead) {
       if (get().brush.type !== lead.type) get().setProduct(lead.type)
-      get().setBrush(structuredClone(lead.params))
+      get().setBrush(brushable(lead.type, structuredClone(lead.params)))
     }
     return result
   },
@@ -2788,7 +3511,7 @@ export function itemsFromDoc(doc, g, k = 1) {
  * Shared by applyPreset and the carousel's previews (see PresetCarousel), so a
  * preview is exactly what a click lays down.
  */
-export function presetPlacements(presetKey, room, g, brushParams, blocked = new Set()) {
+export function presetPlacements(presetKey, room, g, brushParams, blocked = new Set(), standing = []) {
   const specs = buildPreset(presetKey, room, g, brushParams)
   // WHICH PRODUCT THE PRESET PLACES.
   //
@@ -2816,11 +3539,47 @@ export function presetPlacements(presetKey, room, g, brushParams, blocked = new 
     const cells = productCells({ type: kind, params }, g.pitch)
     const item = { id: uid(), type: kind, cell: sp.cell, rot: sp.rot ?? 0, params, ...cells }
     const fp = footprint(item, g)
-    const clash = items.some((o) => overlaps(footprint(o, g), fp))
+    // on another of its own, or — added to the ceiling — on one already up
+    const clash = items.some((o) => overlaps(footprint(o, g), fp)) || standing.some((o) => overlaps(footprint(o, g), fp))
     if (!onGrid(fp, g) || clash || maskBlocks(fp, g, blocked)) { skipped++; continue }
     items.push(item)
   }
   return { kind, items, skipped, total: specs.length }
+}
+
+/**
+ * A PRESET ADDED BESIDE WHAT IS UP: its sets moved together, as designed, to
+ * the nearest place where all of them fit — on the grid, clear of the sets up
+ * and of the obstructions — in 100 mm steps outward from where it was drawn,
+ * or null if there is none. The clouds' compositions are all drawn for the
+ * middle of the ceiling, so a second one there lands on the first: "add it
+ * as another set with the existing ceiling" would otherwise add nothing.
+ */
+export function presetBeside(items, standing, g, blocked = new Set()) {
+  const step = Math.max(1, Math.round(0.1 / g.pitch))
+  const own = items.map((it) => footprint(it, g))
+  const up = standing.map((o) => footprint(o, g))
+  // the box, moved, for the grid's edge; then the footprint worked out where
+  // it lands — a layered cloud's carries its shape's position, which a moved
+  // box alone would leave behind and call clear
+  const fits = (di, dj) => own.every((f) => onGrid({ ...f, i0: f.i0 + di, j0: f.j0 + dj }, g))
+    && items.every((it) => {
+      const fp = footprint({ ...it, cell: [it.cell[0] + di, it.cell[1] + dj] }, g)
+      return !up.some((o) => overlaps(o, fp)) && !maskBlocks(fp, g, blocked)
+    })
+  const reach = Math.ceil(Math.max(g.cols, g.rows) / step)
+  for (let r = 0; r <= reach; r++) {
+    // the ring r steps out, nearest first
+    const ring = []
+    for (let a = -r; a <= r; a++) {
+      for (let b = -r; b <= r; b++) if (Math.max(Math.abs(a), Math.abs(b)) === r) ring.push([a, b])
+    }
+    ring.sort((p, q) => (p[0] ** 2 + p[1] ** 2) - (q[0] ** 2 + q[1] ** 2))
+    for (const [a, b] of ring) {
+      if (fits(a * step, b * step)) return items.map((it) => ({ ...it, cell: [it.cell[0] + a * step, it.cell[1] + b * step] }))
+    }
+  }
+  return null
 }
 
 export function reconcileFor(type) {
@@ -2832,6 +3591,13 @@ export function reconcileFor(type) {
 }
 
 export function reconcile(p, { blank = false } = {}) {
+  // A WITHDRAWN TYPE — Box, Embossed: "remove box and embossed baffles
+  // option" — opens as a Coloured PET Blade, the nearest product still made.
+  // Box's own model file goes with it: a Blade with a `model` would read as
+  // an imported model, not as the catalogue fin it now is.
+  if (BAFFLE_TYPES[p.btype]?.withdrawn) {
+    p = { ...p, btype: 'blade', model: null, modelName: null, sizeMm: null, shape: null }
+  }
   const bt = BAFFLE_TYPES[p.btype] ?? BAFFLE_TYPES.vmt
   const next = { ...p }
   // in blank mode nothing is filled in on the user's behalf
@@ -2898,8 +3664,17 @@ export function reconcile(p, { blank = false } = {}) {
         : d
     }
   } else {
+    // A height the shape doesn't come in — a typed one from before the heights
+    // were the sheet's alone, or one a thickness or a type no longer offers —
+    // opens at the NEAREST it does, by its deepest end: a 175 mm blade is a
+    // 150 or a 200, not the shallowest.
     const widths = baffleWidths(next)
-    if (!widths.includes(next.width)) next.width = fill(next.width, widths[0])
+    if (!widths.includes(next.width)) {
+      const deep = (w) => { const { a, b } = parseWidth(w); return Math.max(a, b) }
+      next.width = next.width == null
+        ? fill(null, widths[0])
+        : widths.reduce((best, w) => (Math.abs(deep(w) - deep(next.width)) < Math.abs(deep(best) - deep(next.width)) ? w : best), widths[0])
+    }
   }
 
   // Nearest available length, not the longest: switching type should keep the
@@ -2946,10 +3721,23 @@ export function reconcile(p, { blank = false } = {}) {
     next.sizeMm = null
   }
 
-  // A model fin takes the finishes a model can actually wear, which is not the
-  // same list as the catalogue type's.
-  const families = next.model && !bt.modelsFrom ? MODEL_FIN_FAMILIES : bt.families
+  // A model fin takes its TYPE's finishes, as a catalogue fin does: a Blade
+  // drawn on its own file is Solid Coloured PET alone, like the sheet's Blade
+  // (modelFinFamilies; it had its own longer list, MODEL_FIN_FAMILIES).
+  const families = next.model && !bt.modelsFrom ? modelFinFamilies(next) : bt.families
   if (!families.includes(next.family)) next.family = fill(next.family, families[0])
+  // ...and a FIN's own finish in a family the set may no longer wear (a
+  // Blade fin in Colour Core, a VMT fin in Concrete, from before they were
+  // taken off) is taken off that fin — its other edits stay — so it wears
+  // the set's again.
+  if (next.finOverrides) {
+    for (const [i, ov] of Object.entries(next.finOverrides)) {
+      if (ov?.family && !families.includes(ov.family)) {
+        const { family: _f, colour: _c, blend: _b, ...kept } = ov
+        next.finOverrides = { ...next.finOverrides, [i]: kept }
+      }
+    }
+  }
 
   // Signature Ombré's six invented colours, as saved before the real range
   // arrived, open in the nearest real one — the set's and any one fin's.
@@ -2973,11 +3761,15 @@ export function reconcile(p, { blank = false } = {}) {
   // A user fabric is legal in any family that accepts uploads; otherwise the
   // colour has to be a code the chosen family actually publishes, or changing
   // family would leave a swatch that renders as the fallback.
+  // A catalogue type may offer only part of a family — VMT's Wood Classic is
+  // the sheet's eight codes (baffleSwatches) — and a colour outside it opens
+  // at the type's first.
   const isFabric = typeof next.colour === 'string' && next.colour.startsWith('fabric:')
   if (!isFabric) {
-    const fam = COLOUR_FAMILIES[next.family]
-    if (!fam?.swatches.some((sw) => sw.code === next.colour)) {
-      next.colour = blank ? null : (fam?.swatches[0]?.code ?? null)
+    // a model set's too: it wears its type's finishes (modelFinFamilies)
+    const offered = baffleSwatches(next.btype, next.family)
+    if (!offered.some((sw) => sw.code === next.colour)) {
+      next.colour = blank ? null : (offered[0]?.code ?? null)
     }
   }
 
@@ -3126,7 +3918,8 @@ export function buildSchedule(items) {
       // A PRESET is named on its line, its textures counted under it, as the
       // Pebble's are: "Fly 8 · Sage & Slate". See lib/flyPresets.js.
       const preset = flyPresetFor(p.preset)
-      const k = ['fly', p.size, p.family, p.colour, mixed ? mix.map((m) => `${m.colour}:${m.n}`).join(',') : '', preset?.id ?? ''].join('|')
+      // A mirrored single fly is a different part from the plain one: its own line.
+      const k = ['fly', p.size, p.mirrored ? 'mirrored' : '', p.family, p.colour, mixed ? mix.map((m) => `${m.colour}:${m.n}`).join(',') : '', preset?.id ?? ''].join('|')
       const row = rows.get(k) ?? {
         ...(mixed ? {
           mix,
@@ -3135,7 +3928,7 @@ export function buildSchedule(items) {
         ...(preset ? { preset: preset.id } : {}),
         key: k,
         members: [],
-        name: preset ? `Fly ${p.size ?? '?'} · ${preset.name}` : `Fly ${p.size ?? '?'}`,
+        name: preset ? `${flyName(p.size ?? '?')} · ${preset.name}` : flyName(p.size ?? '?', !!p.mirrored),
         model: null,
         thickness: null,
         lengthMm: Math.round(e.length * 1000),

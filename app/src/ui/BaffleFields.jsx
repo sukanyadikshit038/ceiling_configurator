@@ -1,13 +1,12 @@
-import { useContext, useEffect, useSyncExternalStore } from 'react'
+import { useContext, useEffect, useState, useSyncExternalStore } from 'react'
 import { depthRangeOf,
   BAFFLE_TYPES, BAFFLE_SHARED, COLOUR_FAMILIES,
   baffleWidths, baffleExtent, familySwatches, parseWidth,
   fitSizeMm, openingSizeMm, openingModelParams, OPENING_LENGTH,
-  MODEL_SPACING, modelPitch, runLimits, modelMinDropMm, MODEL_FIN_FAMILIES,
-  defaultDepthMm,
-  acrossUnitMm, pitchOf, gapOf,
+  MODEL_SPACING, modelPitch, runLimits, modelMinDropMm, modelFinFamilies,
+  defaultDepthMm, baffleSwatches, baffleFamilyLabel, baffleThicknessLabel, baffleTypesOffered,
   MODEL_SIZE_LIMITS, baffleRequired, borrowsModel, modelTypeOf,
-  OMBRE_BLENDS, OMBRE_DEFAULT_BLEND, blendLabel,
+  OMBRE_BLENDS, OMBRE_DEFAULT_BLEND, blendLabel, shapeMirrors,
 } from '../lib/catalog.js'
 import { gateOf } from '../lib/gate.js'
 import { FABRICS, subscribe as subscribeFabrics, fabricURL } from '../lib/fabrics.js'
@@ -17,10 +16,11 @@ import {
 import { useStore } from '../lib/store.js'
 import { toMm } from '../lib/units.js'
 import ColourCorePicker from './ColourCorePicker.jsx'
+import FinishViewer, { DetailButton } from './FinishViewer.jsx'
 import TextileColourPicker from './TextileColourPicker.jsx'
 import OmbrePicker from './OmbrePicker.jsx'
 import { gridOf } from '../lib/grid.js'
-import { Field, Choice, Stepper, HeightStepper, Select, Note, Button, LockedBlock, SubLabel, SWATCHES, SWATCH, DropdownChoices } from './bits.jsx'
+import { Field, Choice, Stepper, HeightStepper, SliderStepper, Select, Note, Button, LockedBlock, SubLabel, SWATCHES, SWATCH, DropdownChoices } from './bits.jsx'
 
 /**
  * The parameter editor for a baffle set.
@@ -74,24 +74,33 @@ export function swatchStyle(sw) {
  * Custom picker asks for the finish itself, in one list with the tile ranges,
  * and only borrows the colour half of this.
  */
-export function FinishPicker({ families, family, colour, onChange, colourLocked = true, showSeries = true }) {
+export function FinishPicker({ families, family, colour, onChange, colourLocked = true, showSeries = true, btype = null }) {
   const fabrics = useFabrics()
-  const swatches = familySwatches(family, fabrics)
+  // The series' "View in detail" — every finish big (FinishViewer). Before any
+  // return below: a hook runs on every render or none.
+  const [viewing, setViewing] = useState(false)
+  // `btype`, for a catalogue baffle: its own part of a family (VMT's eight
+  // Wood Classic codes) and its own name for one (the Coloured PET Blade's
+  // "Coloured HD PET") — see baffleSwatches and baffleFamilyLabel. Without
+  // it (the Paint panel), every family whole, by its own name.
+  const swatchesOf = (f) => (btype ? baffleSwatches(btype, f, fabrics) : familySwatches(f, fabrics))
+  const nameOf = (f) => (btype ? baffleFamilyLabel(btype, f) : COLOUR_FAMILIES[f]?.label ?? f)
+  const swatches = swatchesOf(family)
   const current = swatches.find((s) => s.code === colour)
 
   const familyField = (
-    <Field label="Series" summary={COLOUR_FAMILIES[family]?.label ?? null}>
+    <Field label="Series" summary={family ? nameOf(family) : null}>
       <Select
         value={family}
         options={[
           // shown while no series is chosen — never offered as a row
           { value: '', label: 'Choose a series…' },
-          ...families.map((f) => ({ value: f, label: COLOUR_FAMILIES[f]?.label ?? f })),
+          ...families.map((f) => ({ value: f, label: nameOf(f) })),
         ]}
         /* the family's first swatch comes with it: a colour code from the old
            family is not one the new family publishes, and a finish naming a
            colour its family has never heard of renders as neither */
-        onChange={(f) => onChange({ family: f, colour: familySwatches(f, fabrics)[0]?.code ?? null })}
+        onChange={(f) => onChange({ family: f, colour: swatchesOf(f)[0]?.code ?? null })}
       />
     </Field>
   )
@@ -154,18 +163,18 @@ export function FinishPicker({ families, family, colour, onChange, colourLocked 
 
   return (
     <>
-      {showSeries && <Field label="Series" summary={COLOUR_FAMILIES[family]?.label ?? null}>
+      {showSeries && <Field label="Series" summary={family ? nameOf(family) : null}>
         <Select
           value={family}
           options={[
           // shown while no series is chosen — never offered as a row
           { value: '', label: 'Choose a series…' },
-          ...families.map((f) => ({ value: f, label: COLOUR_FAMILIES[f]?.label ?? f })),
+          ...families.map((f) => ({ value: f, label: nameOf(f) })),
         ]}
           /* the family's first swatch comes with it: a colour code from the
              old family is not one the new family publishes, and a finish that
              names a colour its family has never heard of renders as neither */
-          onChange={(f) => onChange({ family: f, colour: familySwatches(f, fabrics)[0]?.code ?? null })}
+          onChange={(f) => onChange({ family: f, colour: swatchesOf(f)[0]?.code ?? null })}
         />
       </Field>}
 
@@ -187,6 +196,22 @@ export function FinishPicker({ families, family, colour, onChange, colourLocked 
             />
           ))}
         </div>
+        {/* VIEW IN DETAIL: "we want a view in detail modal for every product" —
+            the series' finishes big, in the faces their swatches wear */}
+        {swatches.length > 0 && (
+          <DetailButton name="baffles" hint={`${swatches.length} ${nameOf(family)} finish${swatches.length === 1 ? '' : 'es'}`} onOpen={() => setViewing(true)} />
+        )}
+        {viewing && (
+          <FinishViewer
+            kind="baffles"
+            title={nameOf(family)}
+            subtitle="Every finish in this series, big. Click one to choose it."
+            groups={[{ id: family, label: nameOf(family), items: swatches.map((sw) => ({ code: sw.code, name: sw.label ?? sw.code, sub: sw.label && sw.label !== sw.code ? sw.code : null, style: swatchStyle(sw) })) }]}
+            value={colour}
+            onPick={(code) => onChange({ family, colour: code })}
+            onClose={() => setViewing(false)}
+          />
+        )}
         {COLOUR_FAMILIES[family]?.userFabrics && !fabrics.length && (
           <Note>Fabrics you add appear here — see Fabrics in the top bar.</Note>
         )}
@@ -259,17 +284,22 @@ export function SetFinish({ params, onChange, blank = false, colourLocked }) {
   return (
     <>
       <FinishPicker
-        families={p.model && !borrowsModel(p) ? MODEL_FIN_FAMILIES : bt.families}
+        // a model's are its type's too — a Blade on its own file is Solid
+        // Coloured PET alone (modelFinFamilies)
+        families={p.model && !borrowsModel(p) ? modelFinFamilies(p) : bt.families}
         // THE BRUSH SHOWS WHAT IS CHOSEN, which is nothing until it is. A
         // placed model set with no finish of its own opens on the first family
         // so its colours are one click away; the brush used to do the same, and
         // its Series box read "Solid Coloured PET" while the line above it said
         // Series was still to choose. Noticed once Baffle height had a default,
         // which brings you to this field a step sooner.
-        family={blank ? p.family : (chosen ? p.family : MODEL_FIN_FAMILIES[0])}
+        family={blank ? p.family : (chosen ? p.family : modelFinFamilies(p)[0])}
         colour={chosen ? p.colour : null}
         onChange={setFinish}
         colourLocked={colourLocked}
+        // the type's own swatches and names on a model set too: a Blade on its
+        // file reads its series as the Blade does
+        btype={p.btype}
       />
 
       {/* Signature Ombré's split — "Blend" in the live configurator: 30/70,
@@ -351,7 +381,8 @@ function TypeField({ params: p, onChange, blank = false }) {
           value={p.btype ?? ''}
           options={[
             { value: '', label: 'Choose…', disabled: true },
-            ...Object.entries(BAFFLE_TYPES).map(([key, t]) => {
+            // the types offered — not Box and Embossed (`withdrawn`)
+            ...baffleTypesOffered().map((key) => [key, BAFFLE_TYPES[key]]).map(([key, t]) => {
               const ready = avail.forType(key).length > 0
               return { value: key, label: t.label, disabled: !ready, note: ready ? undefined : 'no model yet' }
             }),
@@ -362,7 +393,7 @@ function TypeField({ params: p, onChange, blank = false }) {
         />
       ) : (
       <div className="grid grid-cols-2 gap-1.5">
-        {Object.entries(BAFFLE_TYPES).map(([key, t]) => {
+        {baffleTypesOffered().map((key) => [key, BAFFLE_TYPES[key]]).map(([key, t]) => {
           const ready = avail.forType(key).length > 0
           return (
             <Button
@@ -375,7 +406,9 @@ function TypeField({ params: p, onChange, blank = false }) {
                 onChange, avail, key, blank ? null : (t.shapes ? Object.keys(t.shapes)[0] : null), blank,
               )}
             >
-              {t.label.split(' ')[0]}
+              {/* its short name: the first word of "Coloured PET Blade" was
+                  "Coloured", which names no product */}
+              {t.short ?? t.label.split(' ')[0]}
             </Button>
           )
         })}
@@ -465,9 +498,11 @@ function CountField({ params: p, onChange, locked = null, blank = false }) {
 
   return (
     <>
+      {/* "baffles in the set name change to fins in the baffle": it counts
+          the FINS of one baffle — the run — not baffles. */}
       <Field
-        label="Baffles in the set"
-        help="How many fins in this run. The set's footprint grows with it."
+        label="Fins in the baffle"
+        help="How many fins in this baffle. Its footprint grows with it."
         locked={locked}
         summary={p.count == null ? null : `${p.count} ${p.count === 1 ? 'fin' : 'fins'}`}
       >
@@ -507,12 +542,11 @@ function CountField({ params: p, onChange, locked = null, blank = false }) {
  * fins of this length can sit and still fit. Offering more would be offering a
  * run that cannot be placed — the same bargain the fin count makes.
  *
- * TWO SUB-FIELDS, ONE STORED NUMBER. Edge-to-edge is the clear gap the workbook
- * quotes; centre-to-centre is the pitch a setting-out drawing quotes. They are
- * the same decision one object's width apart, so only the gap is stored and the
- * pitch is derived from it through acrossUnitMm — the same definition the
- * renderer spaces by. Storing both would let them disagree, and then nothing on
- * screen would say which one the run was actually built to.
+ * EDGE TO EDGE ONLY. Edge-to-edge is the clear gap the workbook quotes, and the
+ * one number stored. A centre-to-centre box beside it (the pitch a setting-out
+ * drawing quotes, the gap plus the fin's own width) was taken out: "Remove
+ * centre to centre spacing input field in baffles". The pitch is still worked
+ * out from the gap where the geometry needs it (acrossUnitMm, pitchOf).
  */
 function SpacingField({ params: p, onChange, locked = null, blank = false }) {
   const room = useStore((s) => s.room())
@@ -527,17 +561,9 @@ function SpacingField({ params: p, onChange, locked = null, blank = false }) {
   useEffect(() => {
     if (blank && !locked && p.spacing != null && p.spacing > max) onChange({ spacing: max })
   }, [blank, locked, max, p.spacing]) // eslint-disable-line react-hooks/exhaustive-deps
-  // Centre to centre is the gap plus the fin's own thickness, which is asked
-  // BEFORE the spacing, so the spacing never opens without it. Still guarded:
-  // a figure worked out from a thickness nobody chose would be one nothing
-  // builds to.
-  const pitchKnown = p.thickness != null
   // A preset the ceiling cannot take is not offered. A button that snaps back
   // is worse than no button.
   const opts = BAFFLE_SHARED.spacings.filter((v) => v >= range.min && v <= max)
-  // The one conversion between the two sub-fields, from the one definition the
-  // geometry uses.
-  const unit = acrossUnitMm(p)
   const start = Math.min(max, 100)
 
   return (
@@ -545,7 +571,7 @@ function SpacingField({ params: p, onChange, locked = null, blank = false }) {
       <Field
         label="Baffle spacing"
         hint={mm(p.spacing)}
-        help="Edge to edge is the clear gap between fins; centre to centre adds the fin's own width. Set whichever one you have been given."
+        help="The clear gap between fins, edge to edge."
         locked={locked}
       >
         {/* The workbook's own measure, so its four figures belong under it. */}
@@ -571,28 +597,10 @@ function SpacingField({ params: p, onChange, locked = null, blank = false }) {
             onChange={(spacing) => onChange({ spacing })}
           />
         </div>
-
-        <SubLabel className="mt-2.5">Centre to centre</SubLabel>
-        <Stepper
-          value={pitchKnown ? pitchOf(p) : null}
-          disabled={!pitchKnown}
-          min={range.min + unit} max={max + unit} step={5}
-          startAt={start + unit}
-          unit="mm"
-          /* ROUNDED TO THE NEAREST GAP THAT EXISTS. The gap is stored whole, so
-             a model whose width is not whole cannot reach every pitch; what
-             comes back is the real centre-to-centre rather than the one that
-             was asked for, which is the figure worth trusting. */
-          onChange={(pitch) => onChange({ spacing: Math.round(gapOf(p, pitch)) })}
-        />
-        {!locked && !pitchKnown && (
-          <div className="mt-1.5"><Note>Worked out once the thickness is chosen, above.</Note></div>
-        )}
       </Field>
       {!locked && max < range.max && (
         <Note tone="warn">
-          Limited by the ceiling: this run allows up to {max} mm edge to edge,
-          {' '}{Math.round(max + unit)} mm centre to centre.
+          Limited by the ceiling: this run allows up to {max} mm edge to edge.
         </Note>
       )}
     </>
@@ -634,14 +642,19 @@ export function DropNote({ params: p }) {
   )
 }
 
-function DropField({ params: p, onChange, locked = null }) {
+// `slider`: always a slider over the box. Isolate asked for it — "make the
+// suspension height in the modal a slider" — when HeightStepper gave the box
+// outside the editor. HeightStepper is a slider everywhere now ("make the
+// suspension on the sidebar a slider"), so both ways it is one.
+function DropField({ params: p, onChange, locked = null, slider = false }) {
   const { min, max } = dropRangeMm(p)
+  const Control = slider ? SliderStepper : HeightStepper
 
   return (
     <>
       <Field label="Suspension height" locked={locked}
         summary={p.drop == null ? null : `${Math.max(Math.round(p.drop * 1000), min)} mm`}>
-        <HeightStepper
+        <Control
           value={Math.max(Math.round(p.drop * 1000), min)}
           min={min} max={max}
           step={10} unit="mm"
@@ -672,19 +685,21 @@ export default function BaffleFields({
   patternForOmbreOnly = false,
   // The brush, where a field nobody has chosen must stay unchosen.
   blank = false,
-  // Standing beside ONE fin rather than the set.
+  // (There is no single-fin copy of this panel any more. It stood beside one
+  // fin with some of the set's fields; then "nothing other than [the
+  // suspension] can be changed for when the single fin is selected", so the
+  // set editor hides it while a fin is picked — see SetEditor and FinEditor.)
   //
-  // The fields hidden here are the ones whose scope contradicts what is being
-  // edited: baffle type, shape, spacing and suspension height belong to the
-  // whole run, so reaching for them while a single fin is selected changes
-  // every other fin as a side effect of looking at this one. Thickness, length,
-  // height, direction and count are set-wide too and stay — they were not asked
-  // for, and are what a fin is usually judged against.
-  forSingleFin = false,
   // Inside the focus modal, where the baffle is the whole subject. What it is
   // and which way the run lies are decisions taken before you get here, so they
   // are not offered again beside a close-up of one product.
   inFocus = false,
+  // THE FILL BUTTONS, BELOW DIRECTION, the brush's own (LeftPanel hands them
+  // in). They sat in the X × Y that was here — "the x y thing will shifted
+  // below baffle direction" — and stay where it was now it is gone: "remove x
+  // y thing from baffle altogether". Nothing elsewhere — a placed set has
+  // neither.
+  fill = null,
 }) {
   const p = params
   const bt = BAFFLE_TYPES[p.btype] ?? BAFFLE_TYPES.blade
@@ -696,36 +711,34 @@ export default function BaffleFields({
   const depthLabel = p.width == null ? '—' : (w.a === w.b ? mm(w.a) : w.a + '–' + w.b + ' mm')
   const depthRange = depthRangeOf(p)
 
-  // Which fields this copy of the panel shows, in one place. Four surfaces ask
-  // for four different subsets, and spelling the rules out here beats reading
+  // Which fields this copy of the panel shows, in one place. Three surfaces ask
+  // for three different subsets, and spelling the rules out here beats reading
   // them off a scatter of negations further down.
   //
   //                      type  shape  dims  direction  spacing  susp  pattern
   //   left defaults       yes   yes   yes     yes       yes      yes   ombre only
   //   right, whole set    yes   yes   yes     yes       yes      yes   always
-  //   a single fin         -     -     -      yes        -        -    ombre only
   //   focus, whole baffle  -     -    yes      -        yes      yes   ombre only
   //
-  // `dims` is thickness, length and height. They LEFT the single-fin column:
-  // they were shown there and edited the whole run, so changing the thickness
-  // of the fin you were looking at changed all eight. A fin carries its own
-  // thickness, length and height now — see FinEditor, which is where they are
-  // asked for while a fin is selected. Direction and count stay because they
-  // are facts about the RUN and have no per-fin meaning.
+  // A single fin selected shows none of it: the fin's own panel offers its
+  // suspension height alone (FinEditor). `dims` is thickness, length and height.
   // Which way the run LIES, which is not the same as the angle it is at: Rotate
   // steps a quarter turn at a time, so two presses leave a vertical run at 180.
   // That is the same axis, and folding it to 0 keeps a button lit rather than
   // dropping the field to "unchosen" for a set plainly lying one way.
   const lies = p.rot == null ? null : p.rot % 180
-  const showType = !forSingleFin && !inFocus
+  const showType = !inFocus
   const showShape = showType
   const showDirection = !inFocus
-  const showSpacing = !forSingleFin
-  const showDrop = !forSingleFin
-  const showDims = !forSingleFin
-  const ombreOnlyPattern = patternForOmbreOnly || forSingleFin || inFocus
+  const showSpacing = true
+  const showDrop = true
+  const showDims = true
+  const ombreOnlyPattern = patternForOmbreOnly || inFocus
   // Read from the SET's family, not the selected fin's — see the field itself.
-  const showPattern = !ombreOnlyPattern || COLOUR_FAMILIES[p.family]?.kind === 'colour-core-ombre'
+  // And always for a Flow (wave) or Tapered run, whatever its finish: there
+  // Alternate mirrored turns the SHAPE of every other fin — "needs to be
+  // activated and placed in the side bar for the wave and the tapered".
+  const showPattern = !ombreOnlyPattern || COLOUR_FAMILIES[p.family]?.kind === 'colour-core-ombre' || shapeMirrors(p)
 
   // One question at a time — see lib/gate.js. Every field stays on screen and
   // locks until the answers above it exist, in the order REQUIRED already
@@ -742,24 +755,26 @@ export default function BaffleFields({
   // has answered all of REQUIRED (that is what Place waits for), so every gate
   // reads null and the panel is exactly what it was.
   //
-  // THE SETTING-OUT FIRST, THEN THE PRODUCT — see REQUIRED in lib/catalog.js.
-  // Direction; the fin's thickness and length, which the spacing is set
-  // against; how many and how far apart; the height; then the finish; and the
+  // THE FIN FIRST — see REQUIRED in lib/catalog.js. Asked for as "type, shape,
+  // thickness, length, height, alternate direction option, and everything
+  // after that": the fin's thickness, length and height; Pattern; then, as
+  // before, direction, how many and how far apart, the finish, and the
   // suspension height last, because it is optional.
   const gate = gateOf(p, baffleRequired(p))
   const waits = {
-    rot: gate.before('rot'),
     thickness: gate.before('thickness'),
     length: gate.before('length'),
-    // not in the chain — it always has a value — so it waits on what is above it
-    count: gate('length'),
-    spacing: gate.before('spacing'),
     width: gate.before('width'),
+    // Not in the chain — it always has a value — so it waits on the field
+    // above it, the height.
+    mirror: gate('width'),
+    rot: gate.before('rot'),
+    // not in the chain either: it waits on the direction above it
+    count: gate('rot'),
+    spacing: gate.before('spacing'),
     finish: gate.before('family'),
     // inside the finish block, after Series: open only once a series is chosen
     colour: gate.before('colour'),
-    // part of the finish — it only does anything to one that fades
-    mirror: gate('colour'),
     drop: gate('colour'),
   }
   // Only the topmost locked field says what it is waiting for; the rest just
@@ -771,13 +786,12 @@ export default function BaffleFields({
   // finish that does not fade — leaves every locked field dimmed in silence
   // with nothing anywhere saying why.
   const order = [
+    ...(showDims ? ['thickness', 'length', 'width'] : []),
+    ...(showPattern ? ['mirror'] : []),
     ...(showDirection ? ['rot'] : []),
-    ...(showDims ? ['thickness', 'length'] : []),
     'count',
     ...(showSpacing ? ['spacing'] : []),
-    ...(showDims ? ['width'] : []),
     ...(finish ? ['finish', 'colour'] : []),
-    ...(showPattern ? ['mirror'] : []),
     ...(showDrop ? ['drop'] : []),
   ]
   const first = order.find((k) => waits[k])
@@ -788,9 +802,103 @@ export default function BaffleFields({
       {showType && <TypeField params={p} onChange={onChange} blank={blank} />}
       {showShape && <ShapeField params={p} onChange={onChange} />}
 
-      {/* THE SETTING-OUT FIRST: which way the run lies; the fin's thickness
-          and length, which the gap is set against; how many and how far
-          apart. Then the height, then the finish — see REQUIRED in lib/catalog. */}
+      {/* THE FIN FIRST, asked for as "type, shape, thickness, length, height,
+          alternate direction option, and everything after that": the fin's
+          thickness, length and height; Pattern; then which way the run lies,
+          how many and how far apart; the finish; the suspension height. The
+          spacing still comes after the thickness and length it is set against.
+          See REQUIRED in lib/catalog. */}
+      {showDims && (
+      <Field label="Thickness" hint={p.thickness == null ? '—' : baffleThicknessLabel(p.btype, p.thickness)} locked={lock('thickness')}>
+        {/* by the type's own names where it has them: VMT's "25 mm HD" and
+            "40 mm PET Wool", from the baffle collection sheet */}
+        <Choice
+          cols={Math.min(4, bt.thicknesses.length)}
+          value={p.thickness}
+          options={bt.thicknesses.map((t) => ({ value: t, label: bt.thicknessLabels?.[t] ?? String(t) }))}
+          onChange={(thickness) => onChange({ thickness })}
+        />
+      </Field>
+      )}
+
+      {showDims && (
+      <Field label="Baffle length" hint={mm(p.length)} help="The horizontal run of each fin."
+        locked={lock('length')}>
+        <Choice cols={4} value={p.length} options={mmOpts(bt.lengths)} onChange={(length) => onChange({ length })} />
+      </Field>
+      )}
+
+      {showDims && (
+      <Field
+        label="Baffle height"
+        hint={depthLabel}
+        locked={lock('width')}
+        help={depthRange
+          ? 'How far each fin hangs, at its deepest. This shape\'s profile varies along '
+            + 'the fin and scales with the figure you set, rather than one end of it moving '
+            + 'on its own.'
+          : p.shape === 'flow'
+            ? 'How far each fin hangs: 75 mm at its shorter end, 300 mm at its longer end.'
+            : 'How far each fin hangs. Deeper fins absorb more low-mid frequency.'}
+      >
+        {/* EVEN ONE HEIGHT IS A BUTTON: Flow's 75-300 — "the 75-300 needs to
+            be a button, actually 75 is height of shorter end 300 the height
+            of longer end". It was a sentence, then a stepper over the range. */}
+        {widths.length >= 1 && (
+          <Choice
+            // never wider than a third: Flow's one button is the size of a
+            // taper's, not a bar across the panel
+            cols={Math.min(5, Math.max(3, widths.length))}
+            value={p.width}
+            options={widths.map((v) => ({ value: v, label: String(v) }))}
+            // a height typed in between only where the shape is sold as a
+            // range (Flow); Standard and Tapered are the sheet's heights alone
+            custom={depthRange ? 'Other — typed below' : undefined}
+            onChange={(width) => onChange({ width })}
+          />
+        )}
+        {/* The sizes above are shortcuts; this is the range they are drawn
+            from. The figure is the fin at its DEEPEST — for a taper the hint
+            above shows both ends of what that gives. Nothing lights up when
+            the depth is not one of the published sizes, which is right. */}
+        {depthRange && (
+          <div className={widths.length > 1 ? 'mt-1.5' : ''}>
+            <Stepper
+              value={p.width == null ? null : Math.max(w.a, w.b)}
+              min={depthRange.min}
+              max={depthRange.max}
+              step={depthRange.step}
+              startAt={defaultDepthMm(p) ?? depthRange.max}
+              unit="mm"
+              onChange={(width) => onChange({ width })}
+            />
+          </div>
+        )}
+      </Field>
+      )}
+
+      {/* showPattern reads the SET's family, not the selected fin's: mirroring
+          alternates the whole run, so it is the run's finish that decides
+          whether there is anything to see. A single fin wearing an ombre inside
+          a plain set does not bring the control back. */}
+      {showPattern && (
+        <Field
+          label="Pattern"
+          help={shapeMirrors(p)
+            ? 'Alternate turns every second fin round, so the wave or taper runs one way, then the other.'
+            : 'Alternate mirrors every second baffle, so a directional finish reverses down the run.'}
+          locked={lock('mirror')}
+          summary={BAFFLE_SHARED.mirrors.find((m) => m.value === (p.mirror ?? 'straight'))?.label ?? null}
+        >
+          <Choice
+            cols={2}
+            value={p.mirror ?? 'straight'}
+            options={BAFFLE_SHARED.mirrors}
+            onChange={(mirror) => onChange({ mirror })}
+          />
+        </Field>
+      )}
+
       {showDirection && (
         <Field
           label="Direction"
@@ -813,72 +921,10 @@ export default function BaffleFields({
         </Field>
       )}
 
-      {showDims && (
-      <Field label="Thickness" hint={mm(p.thickness)} locked={lock('thickness')}>
-        <Choice
-          cols={Math.min(4, bt.thicknesses.length)}
-          value={p.thickness}
-          options={mmOpts(bt.thicknesses)}
-          onChange={(thickness) => onChange({ thickness })}
-        />
-      </Field>
-      )}
-
-      {showDims && (
-      <Field label="Baffle length" hint={mm(p.length)} help="The horizontal run of each fin."
-        locked={lock('length')}>
-        <Choice cols={4} value={p.length} options={mmOpts(bt.lengths)} onChange={(length) => onChange({ length })} />
-      </Field>
-      )}
+      {fill}
 
       <CountField params={p} onChange={onChange} locked={lock('count')} blank={blank} />
       {showSpacing && <SpacingField params={p} onChange={onChange} locked={lock('spacing')} blank={blank} />}
-
-      {showDims && (
-      <Field
-        label="Baffle height"
-        hint={depthLabel}
-        locked={lock('width')}
-        help={depthRange
-          ? 'How far each fin hangs, at its deepest. This shape\'s profile varies along '
-            + 'the fin and scales with the figure you set, rather than one end of it moving '
-            + 'on its own.'
-          : 'How far each fin hangs. Deeper fins absorb more low-mid frequency.'}
-      >
-        {widths.length > 1 && (
-          <Choice
-            cols={Math.min(5, widths.length)}
-            value={p.width}
-            options={widths.map((v) => ({ value: v, label: String(v) }))}
-            custom="Other — typed below"
-            onChange={(width) => onChange({ width })}
-          />
-        )}
-        {/* The sizes above are shortcuts; this is the range they are drawn
-            from. The figure is the fin at its DEEPEST — for a taper the hint
-            above shows both ends of what that gives. Nothing lights up when
-            the depth is not one of the published sizes, which is right. */}
-        {depthRange && (
-          <div className={widths.length > 1 ? 'mt-1.5' : ''}>
-            <Stepper
-              value={p.width == null ? null : Math.max(w.a, w.b)}
-              min={depthRange.min}
-              max={depthRange.max}
-              step={depthRange.step}
-              startAt={defaultDepthMm(p) ?? depthRange.max}
-              unit="mm"
-              onChange={(width) => onChange({ width })}
-            />
-          </div>
-        )}
-        {!depthRange && widths.length <= 1 && (
-          <Note>
-            {depthLabel} — this shape comes in one depth, and its profile varies along
-            the fin.
-          </Note>
-        )}
-      </Field>
-      )}
 
       {/* SetFinish brings its own Fields — family, then the swatches, then
           whatever notes apply — so the block is wrapped rather than each one
@@ -890,27 +936,7 @@ export default function BaffleFields({
         </LockedBlock>
       )}
 
-      {/* showPattern reads the SET's family, not the selected fin's: mirroring
-          alternates the whole run, so it is the run's finish that decides
-          whether there is anything to see. A single fin wearing an ombre inside
-          a plain set does not bring the control back. */}
-      {showPattern && (
-        <Field
-          label="Pattern"
-          help="Alternate mirrors every second baffle, so a directional finish reverses down the run."
-          locked={lock('mirror')}
-          summary={BAFFLE_SHARED.mirrors.find((m) => m.value === (p.mirror ?? 'straight'))?.label ?? null}
-        >
-          <Choice
-            cols={2}
-            value={p.mirror ?? 'straight'}
-            options={BAFFLE_SHARED.mirrors}
-            onChange={(mirror) => onChange({ mirror })}
-          />
-        </Field>
-      )}
-
-      {showDrop && <DropField params={p} onChange={onChange} locked={lock('drop')} />}
+      {showDrop && <DropField params={p} onChange={onChange} locked={lock('drop')} slider={inFocus} />}
 
       {Number.isFinite(extent.length) && Number.isFinite(extent.width) ? (
         <Note>

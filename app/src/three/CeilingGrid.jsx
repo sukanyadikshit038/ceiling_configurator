@@ -5,7 +5,7 @@ import {
   cellCentre, pointToCell, pointToMask, clampCorner, footprint, maskDims,
   snapCorner, snapStepOf, MASK_M, DRAW_M,
 } from '../lib/grid.js'
-import { productReady, brushBlock } from '../lib/store.js'
+import { productReady, brushBlock, pastedItems } from '../lib/store.js'
 import Marquee, { useMarquee } from './Marquee.jsx'
 import { isLeft } from './pointer.js'
 import { PLACE_COLOUR, gridLineColour } from '../lib/theme.js'
@@ -101,10 +101,12 @@ function Ghost({ g }) {
   const tool = useStore((s) => s.tool)
   const brush = useStore((s) => s.brush)
   const canPlace = useStore((s) => s.canPlace)
+  const items = useStore((s) => s.items)
   // Nothing to preview from a half-specified brush: a ghost drawn from
   // whatever the fields happen to hold would be a shape nobody chose, and
-  // clicking it places nothing.
-  if (tool !== 'place' || !hoverCell || !productReady(brush)) return null
+  // clicking it places nothing. (A tile block is judged with the ceiling's
+  // tiles counted: lib/tiles tilesOnCeiling.)
+  if (tool !== 'place' || !hoverCell || !productReady(brush, items)) return null
 
   // The whole of what a click lays down — for X × Y clouds, the block of
   // them — from the same helper placeAt uses. See brushBlock.
@@ -160,6 +162,35 @@ function Ghost({ g }) {
         side={THREE.DoubleSide}
       />
     </mesh>
+  )
+}
+
+/**
+ * THE COPY BEING PLACED (Ctrl/Cmd+C) — one patch per set, where a click would
+ * lay it: green where it all fits, red where it does not, as Place's ghost.
+ * From the same pastedItems pasteAt uses, so the ghost is the promise.
+ */
+function PasteGhost({ g }) {
+  const hoverCell = useStore((s) => s.hoverCell)
+  const tool = useStore((s) => s.tool)
+  const clip = useStore((s) => s.clipboard)
+  const canPlace = useStore((s) => s.canPlace)
+  useStore((s) => s.items) // re-judged as the ceiling changes
+  if (tool !== 'paste' || !clip || !hoverCell) return null
+  const { items } = pastedItems(clip, hoverCell[0], hoverCell[1], g)
+  const fps = items.map((m) => footprint(m, g))
+  const ok = fps.every((fp) => canPlace(fp))
+  const colour = ok ? PLACE_COLOUR.ok : PLACE_COLOUR.no
+  return (
+    <group userData={{ pasteGhost: fps.length, pasteOk: ok }}>
+      {fps.map((fp, n) => (
+        <mesh key={n} position={[g.originX + (fp.i0 + fp.ci / 2) * g.pitch, g.y - 0.008, g.originZ + (fp.j0 + fp.cj / 2) * g.pitch]}
+          rotation={[-Math.PI / 2, 0, 0]} raycast={() => {}}>
+          <planeGeometry args={[fp.ci * g.pitch * 0.96, fp.cj * g.pitch * 0.96]} />
+          <meshBasicMaterial color={colour} transparent opacity={0.42} depthWrite={false} side={THREE.DoubleSide} />
+        </mesh>
+      ))}
+    </group>
   )
 }
 
@@ -286,6 +317,7 @@ export default function CeilingGrid({ g }) {
       <ObstructionCells g={g} cells={obstructions} />
       <SelectionHalo g={g} />
       <Ghost g={g} />
+      <PasteGhost g={g} />
       <Marquee g={g} rect={marquee.rect} />
 
       <mesh
@@ -326,6 +358,8 @@ export default function CeilingGrid({ g }) {
           const c = cellFromEvent(e)
           if (!c) return
           if (tool === 'place') placeAt(c[0], c[1])
+          // a copy taken with Ctrl/Cmd+C, laid where the ghost shows it
+          else if (tool === 'paste') useStore.getState().pasteAt(c[0], c[1])
           else if (tool === 'obstruct') {
             const m = maskFromEvent(e)
             if (m) toggleObstruction(m[0], m[1])

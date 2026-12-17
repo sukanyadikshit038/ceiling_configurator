@@ -9,13 +9,13 @@ import { Field, Select, Note, SliderStepper, LockedBlock, SWATCHES, SWATCH, Step
 import { COLOUR_FAMILIES } from '../lib/catalog.js'
 import {
   CLOUD_DROP, CLOUD_MODELS, cloudShapes, sizesFor, cloudFor, subscribeCloudModel,
-  CLOUD_FAMILIES, cloudIsFabric, cloudIsSeries, CLOUD_THICKNESSES, cloudRequired,
+  CLOUD_FAMILIES, cloudIsFabric, cloudIsSeries, cloudIsColourCore, CLOUD_THICKNESSES, cloudRequired,
 } from '../lib/clouds.js'
-import XYField from './XYField.jsx'
+import ColourCorePicker from './ColourCorePicker.jsx'
 import { gateOf } from '../lib/gate.js'
 import {
-  designsFor, coloursForShape, designsForColour, seriesHex, seriesSwatchCode,
-  splitSeriesSwatch, seriesThumbUrl, cloudSeriesReady,
+  designsFor, coloursForShape, designsForColour, seriesHex, seriesChip, seriesSwatchCode,
+  splitSeriesSwatch, seriesThumbUrl, seriesPreviewUrl, cloudSeriesReady,
 } from '../lib/cloudSeries.js'
 import TextileColourPicker from './TextileColourPicker.jsx'
 import CloudSeriesViewer from './CloudSeriesViewer.jsx'
@@ -113,12 +113,10 @@ function SeriesPicker({ shape, colour, onChange }) {
     if (want) pick(want, c)
   }
 
-  // Which design the colour chips are measured from: whatever is in hand, and
-  // the first before anything is. The chip is what that design AVERAGES to,
-  // measured off the image when it was built -- so Blue reads pale under
-  // CL-01's wash and strong under CL-05's sunburst. That is the truth about the
-  // panel; a fixed blue for the row would be a colour no cloud is.
-  const from = design ?? designsFor(shape)[0] ?? null
+  // What the colour chips show: the INK each colour is printed in, not the
+  // pale average of a mostly white print — "make the thumbnails' colors
+  // not-faded in color section". The design in hand's ink once there is one;
+  // before that, the strongest ink the colour comes in. See seriesChip.
 
   return (
     <>
@@ -135,7 +133,7 @@ function SeriesPicker({ shape, colour, onChange }) {
                  chip is drawn from is not what the chip chooses. */
               title={c}
               onClick={() => pickColour(c)}
-              style={{ background: seriesHex(from, shape, c) ?? '#888' }}
+              style={{ background: seriesChip(c, design, shape) ?? '#888' }}
               className={`${SWATCH} ${
                 chosen === c ? 'ring-2 ring-accent' : 'ring-1 ring-line'
               }`}
@@ -170,8 +168,13 @@ function SeriesPicker({ shape, colour, onChange }) {
                     design === d ? 'bg-fill-2' : 'hover:bg-fill'
                   }`}
                 >
+                  {/* zoomed in on hover, at its 480 px picture, fitted — a
+                      shape on white (SwatchZoom) */}
                   <span
-                    className={`block aspect-square w-full overflow-hidden rounded bg-white ring-offset-1 ring-offset-surface transition ${
+                    data-zoom-src={seriesPreviewUrl(d, shape, chosen) ?? undefined}
+                    data-zoom-label={`${d} ${chosen}`}
+                    data-zoom-fit="contain"
+                    className={`swatch-zoom block aspect-square w-full overflow-hidden rounded bg-white ring-offset-1 ring-offset-surface transition ${
                       design === d ? 'ring-2 ring-accent' : 'ring-1 ring-line'
                     }`}
                   >
@@ -343,11 +346,11 @@ function UvTuner({ design, shape }) {
 }
 
 /**
- * `array` shows the X × Y count — on the BRUSH only. A placed cloud is one
- * cloud (the X × Y lands as separate clouds, grouped), so its editor and a
- * group's have no count to show.
+ * The clouds' fields, on the brush, a placed cloud's editor and a group's
+ * alike. There was an X × Y count on the brush's (`array`) until "remove x y
+ * thing from fly, pebble and clouds too": a click lays one cloud.
  */
-export default function CloudFields({ params: p, onChange, array = false }) {
+export default function CloudFields({ params: p, onChange }) {
   useClouds()
   const shapes = cloudShapes()
   const sizes = p.shape ? sizesFor(p.shape) : []
@@ -358,6 +361,7 @@ export default function CloudFields({ params: p, onChange, array = false }) {
   const family = p.family ?? CLOUD_FAMILIES[0]
   const fabric = cloudIsFabric(p)
   const series = cloudIsSeries(p)
+  const core = cloudIsColourCore(p)
   const swatches = COLOUR_FAMILIES[family]?.swatches ?? []
   const entry = p.shape && p.size ? cloudFor(p.shape, p.size) : null
 
@@ -402,12 +406,6 @@ export default function CloudFields({ params: p, onChange, array = false }) {
 
   return (
     <div className="space-y-3">
-      {/* "Put the x, y thing in clouds too": the tiles' X × Y, first as it is
-          there, typed as it is there. The clouds land EDGE TO EDGE — "no gap"
-          — as separate clouds in one group. The field is every product's now
-          (XYField). */}
-      {array && <XYField type="clouds" params={p} onChange={onChange} />}
-
       <Field label="Shape" summary={p.shape ? LABEL[p.shape] ?? p.shape : null}>
         <Select
           value={p.shape ?? ''}
@@ -520,6 +518,19 @@ export default function CloudFields({ params: p, onChange, array = false }) {
             <UvTuner design={splitSeriesSwatch(p.colour)?.design} shape={p.shape} />
           )}
         </>
+      ) : core ? (
+        /* Colour Core Fabric — the baffles' own picker, colour first and then
+           the weave. Cropped true to size, as the fabric is. */
+        <>
+          <ColourCorePicker colour={p.colour} onChange={onChange} />
+          {entry && (
+            <Note>
+              This cloud shows {Math.round(entry.plan.x * 1000)} ×{' '}
+              {Math.round(entry.plan.z * 1000)} mm of the 1200 × 2800 mm Colour
+              Core panel — the weave at life size, as on a baffle.
+            </Note>
+          )}
+        </>
       ) : fabric ? (
         /* 275 panels — five weaves crossed with 55 shades. Picked COLOUR
            FIRST, the same way a baffle picks it: every shade on screen under
@@ -527,7 +538,7 @@ export default function CloudFields({ params: p, onChange, array = false }) {
            just chosen. Tiles are the last product still asking for the fabric
            first. */
         <>
-          <TextileColourPicker colour={p.colour} onChange={onChange} />
+          <TextileColourPicker colour={p.colour} onChange={onChange} byFamily />
           {entry && (
             <Note>
               This cloud shows {Math.round(entry.plan.x * 1000)} ×{' '}

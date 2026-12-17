@@ -4,29 +4,37 @@
 // fabric) directly under it. The ceiling's dimensions come before all of it, in
 // the panel above this one.
 //
-// The grid and the size are MODEL choices, not finishes: Tegular 15 and 24 mm
-// and Silhouette, each at 600 x 600 and 600 x 1200. The range comes last, so a
+// The grid and the size are MODEL choices, not finishes: the 15 and 24 mm
+// Exposed T Grids and the 15 mm Shadow Line Grid, each at 600 x 600 and
+// 600 x 1200. The range comes last, so a
 // range not made in the size or board already chosen is greyed out on the list
 // rather than the answer above it being taken back.
 
 import { useContext, useEffect, useRef, useState, useSyncExternalStore } from 'react'
-import { Field, Choice, Note, Select, Stepper, LockedBlock, AxisIcon, SWATCHES, SWATCH, WIDE_SWATCHES, WIDE_SWATCH, StepsContext } from './bits.jsx'
+import { Field, Choice, Note, Select, Stepper, LockedBlock, InfoToggle, SWATCHES, SWATCH, WIDE_SWATCHES, WIDE_SWATCH, StepsContext } from './bits.jsx'
 import {
   TILE_SIZES, woodsFor, perforationsFor, drawnPanelMm,
-  tileTypeOf, tileGridsFor, tileModelFor, TILE_FIELD, gridLabel,
+  tileTypeOf, tileGridsFor, tileModelFor, TILE_FIELD, TILE_FILL_MAX, gridLabel, tileCountAllowed, tileCountRule, tileCountRuleText,
+  tileCountOk, tileCountWhy, reconcileTile, tilesOnCeiling, DEFAULT_TILE_SIZE,
+  tileQuantity, tileBatch, tileAspect, TILE_QUANTITY_MAX, TILE_COUNT_RULES, tileFirstBlock,
   tileIsFabric, tileIsPattern, tileIsPerforated, patternsFor, PATTERN_TEX, PHOTO_FAMILIES,
-  tileTypesOffered, tileRequired, tileSizesOffered, tileThicknessesOffered, tileRangeMisfit,
-  GRID_COLOURS, GRID_CAVEAT,
+  tileTypesOffered, tileRequired, tileSizesOffered, tileThicknessesOffered, tileRangeMisfit, tileRangeWithdrawn,
+  tileBrushRequired, tileCategoriesOffered, tileCategoryMisfit, tileCategoryLabel, tileCategoryOf, arteFamiliesOffered,
+  isArteFamily, ARTE,
+  GRID_COLOURS, GRID_CAVEAT, gridColoursFor,
   patternSets, patternSetOf, patternPanelName, SET_LETTERS,
   patternStyles, patternsInStyle, patternOf,
 } from '../lib/tiles.js'
 import { gateOf } from '../lib/gate.js'
-import { warmThumbs, thumbFor, subscribeThumbs, thumbVersion } from '../lib/tileThumbs.js'
+import { useStore } from '../lib/store.js'
+import { warmThumbs, thumbFor, subscribeThumbs, thumbVersion, previewUrl } from '../lib/tileThumbs.js'
 import TextileColourPicker from './TextileColourPicker.jsx'
 import TileRangeViewer from './TileRangeViewer.jsx'
 import FillButtons from './FillButtons.jsx'
+import TablePicker from './TablePicker.jsx'
+import { xyInfo, pickerSpan } from '../lib/xy.js'
 
-function useThumbs(files, dir = undefined) {
+export function useThumbs(files, dir = undefined) {
   useEffect(() => { warmThumbs(files, dir) }, [files.join('|'), dir]) // eslint-disable-line react-hooks/exhaustive-deps
   return useSyncExternalStore(subscribeThumbs, thumbVersion, thumbVersion)
 }
@@ -89,6 +97,8 @@ export function PanelGrid({ label, hint, panels, value, onChange, empty, wide, a
               key={p.code}
               type="button"
               title={p.title ?? p.code}
+              // the zoom on hover shows the built preview, sharper than this thumb
+              data-zoom-src={previewUrl(p.file, dir) ?? undefined}
               onClick={() => onChange(p.code)}
               className={`overflow-hidden rounded-md ring-offset-2 ring-offset-surface transition ${chip} ${
                 value === p.code ? 'ring-2 ring-accent' : 'ring-1 ring-line'
@@ -230,7 +240,9 @@ export function PatternSetPicker({ family, value, setValue = null, onPick, onPic
                       aria-label={`${set.name} · ${SET_LETTERS[q]}`}
                       aria-pressed={picked}
                       onClick={() => onPick(panel.code)}
-                      className={`relative aspect-square overflow-hidden transition-all duration-300 ease-out ${
+                      // zoomed in on hover, at its built preview (SwatchZoom)
+                      data-zoom-src={previewUrl(panel.file, PATTERN_TEX) ?? undefined}
+                      className={`swatch-zoom relative aspect-square overflow-hidden transition-all duration-300 ease-out ${
                         joined ? 'rounded-none' : 'rounded-[3px]'
                       } ${picked ? 'z-10 ring-2 ring-accent' : joined ? '' : 'ring-1 ring-line'}`}
                       style={src
@@ -278,6 +290,7 @@ export function PatternSetPicker({ family, value, setValue = null, onPick, onPic
                 key={t.code}
                 type="button"
                 title={t.code}
+                data-zoom-src={previewUrl(t.file, PATTERN_TEX) ?? undefined}
                 onClick={() => onPick(t.code)}
                 // Square, as the artwork is — see PanelGrid.
                 className={`${SWATCH} overflow-hidden ${
@@ -293,8 +306,87 @@ export function PatternSetPicker({ family, value, setValue = null, onPick, onPic
   )
 }
 
-/** `brush` is the sidebar's copy, where the fills are offered — see FillButtons. */
-export default function TileFields({ params: p, onChange, brush = false }) {
+/**
+ * The Range list for a spec — Wood Classic and Perforation, then the printed
+ * ranges under a caption — shared with the one-tile editor (TileEditor),
+ * which offers a single tile the same list.
+ */
+export function tileRangeOptions(p) {
+  // (the one tile's list — see TileEditor — named as the block's field is)
+  // A range not made in the size or board already chosen is greyed out with
+  // the reason beside it — "600 × 600 only" — rather than hidden: the list
+  // stays the same list, and says why a row cannot be had.
+  const rangeOption = (t) => {
+    const note = tileRangeMisfit(t.id, { size: p.size, thickness: p.thickness })
+    return { value: t.id, label: t.label, disabled: !!note, ...(note ? { note } : {}) }
+  }
+  // EVERY RANGE IN ONE LIST, UNDER THE FOUR MAIN RANGES — "all the other
+  // textures come under arte": Arte's collections under an Arte caption, then
+  // Wood Classics, Wood Perforations and Nest. One tile's own Range (TileEditor)
+  // picks the range itself in one go; the block's form asks the main range and
+  // then Arte's collection (TileFields).
+  const arte = arteFamiliesOffered()
+  const others = tileCategoriesOffered().filter((c) => c.id !== ARTE)
+  const offered = tileTypesOffered()
+  return [
+    { value: '', label: 'Choose a print series…', disabled: true },
+    ...(arte.length ? [{ value: '__arte', label: '— Arte —', disabled: true }] : []),
+    ...arte.map(rangeOption),
+    ...(arte.length && others.length ? [{ value: '__ranges', label: '— ranges —', disabled: true }] : []),
+    ...others.map((c) => rangeOption(offered.find((t) => t.id === c.id))),
+    // A block saved in a range since withdrawn (Univic Strip) still
+    // shows what it is, greyed and not pickable, rather than a list
+    // that has lost its value.
+    ...(p.ttype != null && tileRangeWithdrawn(p.ttype)
+      ? [{ value: p.ttype, label: tileTypeOf(p.ttype).label, disabled: true, note: 'no longer offered' }]
+      : []),
+  ]
+}
+
+/**
+ * The block's Range: THE FOUR MAIN RANGES — Arte, Wood Classics, Wood
+ * Perforations and Nest. Arte asks its collection next (the Arte collection
+ * field). A main range not made in the size or board chosen is greyed out with
+ * the reason, as a range is; Arte while any of its collections can be had.
+ */
+export function tileCategoryOptions(p) {
+  const fit = { size: p.size, thickness: p.thickness }
+  const category = p.category ?? tileCategoryOf(p.ttype)
+  return [
+    { value: '', label: 'Choose a print series…', disabled: true },
+    ...tileCategoriesOffered().map((c) => {
+      const note = tileCategoryMisfit(c.id, fit)
+      return { value: c.id, label: c.label, disabled: !!note, ...(note ? { note } : {}) }
+    }),
+    // a block saved in a range since withdrawn (Univic Strip) still shows what it is
+    ...(p.ttype != null && tileRangeWithdrawn(p.ttype) && category === p.ttype
+      ? [{ value: p.ttype, label: tileTypeOf(p.ttype).label, disabled: true, note: 'no longer offered' }]
+      : []),
+  ]
+}
+
+/** Arte's collections: Artwork, Arabic, Heritage, Ornamental, Floral, Embossed. */
+export function arteCollectionOptions(p) {
+  return [
+    { value: '', label: 'Choose a collection…', disabled: true },
+    ...arteFamiliesOffered().map((t) => {
+      const note = tileRangeMisfit(t.id, { size: p.size, thickness: p.thickness })
+      return { value: t.id, label: t.label, disabled: !!note, ...(note ? { note } : {}) }
+    }),
+  ]
+}
+
+/**
+ * `brush` is the sidebar's copy, where the fills are offered — see FillButtons.
+ *
+ * `printOnly`: the editor's copy — THE RANGE AND THE PRINT: first "users
+ * should only be able to edit the print in a ceiling tile, nothing else, in
+ * editing modal", then "we should be able to change the range too here". The
+ * VMT Print Series, Arte's collection and the face — the pattern, the veneer
+ * and perforation, the fabric — and not the size, quantity, X × Y, grid or
+ * thickness, which are the sidebar's to choose before placing.
+ */
+export default function TileFields({ params: p, onChange, brush = false, printOnly = false }) {
   // Asked BEFORE the range, so not the range's sizes: every size some range is
   // made in. A range that is not made in the one chosen says so on the range.
   const sizes = tileSizesOffered()
@@ -327,6 +419,54 @@ export default function TileFields({ params: p, onChange, brush = false }) {
   const field = !!model && (model.tilesInFile ?? 1) === 1
   const nx = p.cols ?? TILE_FIELD.default
   const nz = p.rows ?? TILE_FIELD.default
+  // HOW MANY, counted on the whole ceiling by size (tileCountRule): a block in
+  // fours, and the ceiling's 600 x 600 tiles 8 at least — so the first block
+  // of them is 8 or more, and a 2 x 2 comes once 8 are up; 600 x 1200 4 at
+  // least. Every range, printed too. On the brush a count that may not go up
+  // yet stands, with a note, and Place stays faded until it may
+  // (tileMissingFields). On a placed block only the fours are held — a smaller
+  // block may take the total under the minimum, and the reminder says so
+  // (TileMinimum); a count not in its multiples is refused, with a note.
+  const rule = tileCountRule(p)
+  const onCeiling = useStore((s) => tilesOnCeiling(s.items, p.size ?? DEFAULT_TILE_SIZE))
+  // THE QUANTITY, on the brush: the order's total of this size, laid in these
+  // X x Y blocks until it is reached, and no block past it (tileQuantity).
+  // ASKED, not given — "when i select a size, the quantity and tiles xy
+  // fields are coming pre filled, we dont want that": null until chosen, and
+  // so is the X x Y (tileBrushRequired)
+  // How many to place NOW — a batch, counted from the tiles up when it was
+  // set — held so the ceiling's total with it may be (tileBatch): "even if
+  // there are 40 on ceiling, u can still place lesser quantities, it should
+  // just be that the total should be eligible".
+  const batch = tileBatch(p, onCeiling)
+  const quantity = batch?.quantity ?? null
+  const left = batch?.left ?? 0
+  // the least that may go up now, and the step: 8 on an empty ceiling, 8 with
+  // 40 of 600 x 600 up, 4 with 40 of 600 x 1200, 1 with 7 of 600 x 600
+  const firstNow = tileFirstBlock(rule, onCeiling)
+  // all placed: the same number again, from here
+  const again = quantity == null ? null : tileQuantity(quantity, p.size ?? DEFAULT_TILE_SIZE, onCeiling)
+  const xyChosen = p.cols != null && p.rows != null
+  const countOk = tileCountAllowed(nx * nz, rule, onCeiling) && (!brush || nx * nz <= left)
+  const [refused, setRefused] = useState(null)
+  const setCount = (patch) => {
+    const n = (patch.cols ?? nx) * (patch.rows ?? nz)
+    if (!brush && !tileCountAllowed(n, rule, Infinity)) { setRefused(tileCountWhy({ ...p, ...patch }, Infinity)); return }
+    setRefused(null)
+    setSpecRefused(null)
+    onChange(patch)
+  }
+  // So is a SIZE OR RANGE that would leave a placed block a count not in its multiples
+  // for its new size. Judged on the spec as it would reconcile: a size can
+  // drop a range not made in it. A block already off the rule (one saved
+  // before it, or a fill's) is not held to it here.
+  const [specRefused, setSpecRefused] = useState(null)
+  const setSpec = (patch, where) => {
+    const why = !brush && tileCountOk(p, Infinity) ? tileCountWhy(reconcileTile({ ...p, ...patch }), Infinity) : null
+    if (why) { setSpecRefused({ why, where }); return false }
+    setSpecRefused(null)
+    return onChange(patch)
+  }
   const mod = p.moduleMm ?? model?.moduleMm ?? null
   const wide = p.size === '1200x600'
   // Against the tile of the CHOSEN type, not a constant: the two ranges are on
@@ -339,27 +479,43 @@ export default function TileFields({ params: p, onChange, brush = false }) {
   const over = drawn && spec ? (drawn.x / spec.panel.x - 1) * 100 : 0
   // Nothing below the range until there is one: its options are its own.
   const ranged = p.ttype != null
+  // THE MAIN RANGE, and whether it is Arte, which asks its collection next
+  const category = p.category ?? tileCategoryOf(p.ttype)
+  const arte = category === ARTE
 
-  // One question at a time, in the client's order: X x Y, grid type, grid
-  // colour, tile size, thickness, range — and the range's own face under it.
-  // Every field is on screen from the start and locks until the answers above
-  // it exist — see lib/gate.js, and tileRequired for the order itself.
+  // One question at a time, in the client's order: "size, quantity, type,
+  // color, and everything after that" — tile size, X x Y, grid type, grid
+  // colour, then thickness, range, and the range's own face under it. Every
+  // field locks until the answers above it exist — see lib/gate.js, and
+  // tileRequired for the order itself.
   //
   // `gate.before` rather than naming the key above by hand: Univic Strip has no
-  // Grid, and gating Size on a question that range never asks would leave it
-  // open with nothing above it chosen.
-  const gate = gateOf(p, tileRequired(p))
+  // Grid, and gating Thickness on a question that range never asks would leave
+  // it open with nothing above it chosen.
+  // The brush asks its quantity and X x Y in the chain, after the size; a
+  // placed block's X x Y always has a value and it has no quantity.
+  const gate = gateOf(p, brush ? tileBrushRequired(p) : tileRequired(p))
   const waits = {
+    // On the brush, each in its turn: the quantity after the size, the X x Y
+    // after the quantity. On a placed block the count waits on the size.
+    quantity: brush ? gate.before('quantity') : gate('size'),
+    xy: brush ? gate.before('cols') : gate('size'),
     grid: gate.before('grid'),
     gridColour: gate.before('gridColour'),
     size: gate.before('size'),
     thickness: gate.before('thickness'),
-    range: gate.before('ttype'),
+    range: gate.before('category'),
+    // Arte's own question, under the Range
+    collection: gate.before('ttype'),
     face: printed
       ? gate.before('pattern')
       : fabric ? gate.before('textile') : gate.before('wood'),
     perforation: gate.before('perforation'),
   }
+  // A PLACED SINGLE TILE has no X x Y to change: a block goes down as its
+  // tiles, each its own piece (store splitTileBlock). A block saved as one
+  // keeps it.
+  const showsXY = brush || nx * nz > 1
   // Whether a block is repeated into a field depends on the FILE, so it is not
   // knowable until the model resolves. Shown while that is still open, and gone
   // once the file turns out to hold a block already — the same treatment Grid
@@ -371,27 +527,18 @@ export default function TileFields({ params: p, onChange, brush = false }) {
   // Grid and a fabric one has no Perforation, and handing the explanation to a
   // field that is not rendered leaves the panel locked and silent.
   const order = [
-    ...(asksGrid ? ['grid', 'gridColour'] : []),
     'size',
+    ...(asksTiles && brush ? ['quantity'] : []),
+    ...(asksTiles && showsXY ? ['xy'] : []),
+    ...(asksGrid ? ['grid', 'gridColour'] : []),
     'thickness',
     'range',
+    ...(arte ? ['collection'] : []),
     ...(ranged ? ['face'] : []),
     ...(ranged && !(fabric || printed) && perforated ? ['perforation'] : []),
   ]
   const first = order.find((k) => waits[k])
   const lock = (k) => (waits[k] ? (k === first ? waits[k] : true) : null)
-
-  const offered = tileTypesOffered()
-  // printed ARTWORK only — a photographed family (Univic Strip) is one of the
-  // ranges, whatever machinery draws its face
-  const printedTypes = offered.filter((t) => t.range === 'pattern' && t.printed !== false)
-  // A range not made in the size or board already chosen is greyed out with
-  // the reason beside it — "600 × 600 only" — rather than hidden: the list
-  // stays the same list, and says why a row cannot be had.
-  const rangeOption = (t) => {
-    const note = tileRangeMisfit(t.id, { size: p.size, thickness: p.thickness })
-    return { value: t.id, label: t.label, disabled: !!note, ...(note ? { note } : {}) }
-  }
 
   // A family that comes in SETS (Floral) is picked a set at a time or a panel
   // at a time. Picking a single panel clears the set by NAME — reconcile holds
@@ -424,57 +571,170 @@ export default function TileFields({ params: p, onChange, brush = false }) {
   const steps = useContext(StepsContext)
   const [viewing, setViewing] = useState(false)
   const pickedInViewer = useRef(false)
-  const viewerPick = (patch) => { pickedInViewer.current = true; return onChange(patch) }
+  const viewerPick = (patch) => { pickedInViewer.current = true; return setSpec(patch, 'range') }
   const viewerPickSet = (id, ttype) => { pickedInViewer.current = true; pickSet(id, ttype) }
   const closeViewer = () => {
     setViewing(false)
-    if (pickedInViewer.current) steps?.chose('Range')
+    if (pickedInViewer.current) steps?.chose('VMT Print Series')
     pickedInViewer.current = false
   }
 
   return (
-    <div className="space-y-3">
-      {asksTiles && (
-        // Pinned open, as every product's X × Y is — see XYField.
+    <div className="space-y-3" data-tile-fields={printOnly ? 'print' : 'all'}>
+      {/* everything above the face, but in the editor — see `printOnly` */}
+      {!printOnly && (<>
+      {/* FIRST, "size, quantity, type, color, and everything after that": the
+          size the tiles come in, then how many, then the grid. */}
+      <Field label="Tile size" hint="mm" locked={lock('size')} summary={TILE_SIZES[p.size]?.label ?? null}>
+        {/* Before the finishes, because it decides which folder they come from.
+            Changing it does not clear a colour already chosen — both sizes
+            publish the same eight codes and the same twelve perforations. It
+            DOES clear a range that is not made in it: see tileRangeMisfit. */}
+        <Choice
+          cols={2}
+          value={p.size}
+          options={sizes.map((k) => ({ value: k, label: TILE_SIZES[k].label }))}
+          onChange={(size) => setSpec({ size }, 'size')}
+        />
+        {specRefused?.where === 'size' && (
+          <Note tone="warn"><span data-tiles-spec-refused>Not changed: this block is {specRefused.why}. Change its X × Y first.</span></Note>
+        )}
+        {!sizes.length && <Note tone="warn">No panel sizes found — run npm run manifest.</Note>}
+      </Field>
+
+      {asksTiles && brush && (
+        // THE QUANTITY, before the X × Y: "put in a quantity input field where
+        // the user puts in the quantity it wants, it will start from minimum 8
+        // and then increase by 4, user can also custom put but these
+        // conditions should still apply". The order's total of this size on
+        // the ceiling; the blocks below are laid until it is reached. Pinned
+        // open with the X × Y, and waiting for the size as it does.
         <Field
           pinned
-          label="Tiles X × Y"
-          hint={`${nx * nz} ${nx * nz === 1 ? 'tile' : 'tiles'}`}
-          help="How many tiles this block lays — X across, Y down. Inside a block they sit at the true module, so there is no joint between them."
+          locked={lock('quantity')}
+          label="Quantity"
+          hint={quantity == null ? '—' : `${quantity} tiles`}
+          summary={quantity == null ? null : `${quantity}`}
+          help={`How many tiles of this size to place now. Any number, so long as the ceiling's total of this size comes out ${rule.min} at least and in multiples of ${rule.step} — on an empty ceiling ${rule.min}, ${rule.min + rule.step}, ${rule.min + 2 * rule.step} …; a number between is taken up to the next. They are placed in the X × Y blocks below, and placing stops once they are all up. Set it again to place more.`}
         >
-          {/* TYPED, not stepped: a count of 6 is quicker typed than pressed
-              for. The arrow keys still nudge it. */}
-          <div className="flex items-center gap-1.5" data-tiles-xy>
-            <div className="min-w-0 flex-1">
-              <Stepper
-                arrows={false}
-                value={nx}
-                min={TILE_FIELD.min}
-                max={TILE_FIELD.max}
-                step={1}
-                prefix={<AxisIcon axis="x" />}
-                ariaLabel="Tiles across (X)"
-                onChange={(cols) => onChange({ cols })}
-              />
-            </div>
-            <span aria-hidden="true" className="text-[12px] text-txt-3">×</span>
-            <div className="min-w-0 flex-1">
-              <Stepper
-                arrows={false}
-                value={nz}
-                min={TILE_FIELD.min}
-                max={TILE_FIELD.max}
-                step={1}
-                prefix={<AxisIcon axis="y" />}
-                ariaLabel="Tiles down (Y)"
-                onChange={(rows) => onChange({ rows })}
-              />
-            </div>
+          <div data-tiles-quantity>
+            <Stepper
+              value={quantity}
+              // empty until chosen; the first nudge lands on the least that
+              // may go up now, with what is on the ceiling counted
+              startAt={firstNow}
+              min={firstNow} max={TILE_QUANTITY_MAX} step={rule.step}
+              unit="tiles"
+              ariaLabel="Quantity of tiles"
+              // held by the store, from the tiles up now (tileQuantity)
+              onChange={(n) => onChange({ quantity: n })}
+            />
           </div>
+          <Note>
+            <span data-tiles-quantity-left>
+              {quantity == null
+                ? (onCeiling
+                  ? `With the ${onCeiling} up, ${firstNow}, ${firstNow + rule.step}, ${firstNow + 2 * rule.step} … — the total stays in multiples of ${rule.step}.`
+                  : `${rule.min} at least, in multiples of ${rule.step}.`)
+                : batch.placed
+                ? (left
+                  ? `${batch.placed} of ${quantity} placed — ${left} more to place.`
+                  : `All ${quantity} placed (${onCeiling} on the ceiling).`)
+                : `Placed in the X × Y blocks below; placing stops at ${quantity}.`}
+            </span>
+            {/* all of it up: the same number again, from here — the stepper
+                would not take a number it already shows */}
+            {quantity != null && batch.placed > 0 && !left && (
+              <button
+                type="button"
+                data-tiles-quantity-again
+                onClick={() => onChange({ quantity: again })}
+                className="ml-1 font-semibold text-accent hover:underline"
+              >
+                Place {again} more
+              </button>
+            )}
+          </Note>
+        </Field>
+      )}
+
+      {asksTiles && showsXY && (
+        // Pinned open, as every product's X × Y is — see XYField. Third now,
+        // after the size and the quantity, and waiting for the size.
+        <Field
+          pinned
+          locked={lock('xy')}
+          label="Tiles X × Y"
+          hint={!xyChosen ? '—' : `${nx * nz} ${nx * nz === 1 ? 'tile' : 'tiles'}`}
+          help={`How many tiles this block lays — X across, Y down. Placed, each tile is its own piece, to edit or move alone. The ceiling's total of 600 × 600 goes in multiples of ${TILE_COUNT_RULES['600x600'].step}, and of 600 × 1200 in multiples of ${TILE_COUNT_RULES['1200x600'].step}: so the first block of 600 × 600 is ${TILE_COUNT_RULES['600x600'].min} or more, and with 7 up (one deleted) a single tile brings it back to 8. Every range counts, printed too. Inside a block they sit at the true module, so there is no joint between them.`}
+        >
+          {/* A TABLE PICKER IN A MODAL, as every product's X × Y is
+              (TablePicker): first typed, then "something like a table
+              selector? like in word?", then "make it a modal … the rows and
+              columns would be the same as the quantity … green cells, and red
+              cells if not". On the brush the grid is the quantity each way
+              ("the rows and columns will be the same as the quantity i told
+              u"; a placed block has no quantity: 16 each way, or its own size
+              if bigger), and a block is green when it can go down
+              now: no more than is left of the quantity, and the ceiling's total
+              of the size its minimum or more, in its multiples. A placed block
+              is held to the multiples only (setCount). The ⓘ beside it (xyInfo). */}
+          <InfoToggle top label="About Tiles X × Y" lines={xyInfo('tiles')}>
+            <div data-tiles-xy>
+              <TablePicker
+                // nothing chosen yet on the brush: the picker says so
+                cols={xyChosen ? nx : null} rows={xyChosen ? nz : null}
+                span={brush ? pickerSpan(quantity, TILE_FIELD.max) : Math.max(TILE_FILL_MAX, nx, nz)}
+                one="tile" many="tiles" label="Tiles X × Y"
+                eligible={brush
+                  ? (c, r) => c * r <= left && tileCountAllowed(c * r, rule, onCeiling)
+                  : (c, r) => tileCountAllowed(c * r, rule, Infinity)}
+                why={brush
+                  ? (c, r) => tileCountRuleText(p, onCeiling, c * r, batch)
+                  : (c, r) => tileCountRuleText(p, Infinity, c * r)}
+                // the Presets tab's count: on the brush, only what may go
+                // down now — the first block the rule allows, then in its
+                // multiples, up to what is left — starting at what is left
+                // ("the quantity is 16 so it will have options like 1x16,
+                // 16x1, 8x2"); a placed block, in its multiples
+                counts={brush
+                  ? { min: tileFirstBlock(rule, onCeiling), max: left, step: rule.step, start: left }
+                  : { min: rule.step, max: Math.max(TILE_FILL_MAX, nx, nz) ** 2, step: rule.step }}
+                note={brush
+                  ? (left ? `${left} of the Quantity, ${quantity}, left to place` : `All ${quantity} of the Quantity are placed`)
+                  : null}
+                // what a block measures, under its picture in the modal: off
+                // the module, as the note under this field says it
+                measure={mod && p.size ? (c, r) => `${Math.round(c * mod.x)} × ${Math.round(r * mod.z)} mm` : null}
+                // and the picture in the tile's own shape: a 600 × 1200 twice
+                // as wide as it is deep (it was drawn square, its caption
+                // saying 4800 × 600 under four squares)
+                aspect={tileAspect(p, mod)}
+                // no 1 × n or n × 1 among the Presets: "remove the 1*X variant
+                // from X Y thing in ceiling tiles"
+                lines={false}
+                onPick={setCount}
+              />
+            </div>
+          </InfoToggle>
+          {brush && xyChosen && !countOk && (
+            <Note tone="warn">
+              <span data-tiles-count-warn>
+                {nx * nz} {nx * nz === 1 ? 'tile' : 'tiles'} can&apos;t be placed: {tileCountRuleText(p, onCeiling, nx * nz, batch)}.
+              </span>
+            </Note>
+          )}
+          {!brush && refused != null && (
+            <Note tone="warn">
+              <span data-tiles-count-warn>
+                Not changed: {refused}.
+              </span>
+            </Note>
+          )}
           {/* Only once the grid and the size are chosen: the count is asked
-              first, and quoting a module before either answer exists would be
-              quoting the fallback model's. */}
-          {mod && p.size && (!asksGrid || p.grid != null) && (
+              before the grid, and quoting a module before both answers exist
+              would be quoting the fallback model's. */}
+          {mod && p.size && xyChosen && (!asksGrid || p.grid != null) && (
             <Note>
               {Math.round(nx * mod.x)} × {Math.round(nz * mod.z)} mm on a{' '}
               {Math.round(mod.x)} × {Math.round(mod.z)} mm module. Blocks snap to
@@ -509,10 +769,11 @@ export default function TileFields({ params: p, onChange, brush = false }) {
       {asksGrid && (
         <Field label="Grid colour" hint={GRID_COLOURS[p.gridColour]?.label ?? '—'}
           locked={lock('gridColour')}>
+          {/* White alone for a Silhouette grid (gridColoursFor). */}
           <Choice
-            cols={2}
+            cols={gridColoursFor(p.grid).length}
             value={p.gridColour}
-            options={Object.values(GRID_COLOURS).map((c) => ({
+            options={gridColoursFor(p.grid).map((id) => GRID_COLOURS[id]).map((c) => ({
               value: c.id,
               label: (
                 <span className="inline-flex items-center gap-1.5">
@@ -528,27 +789,17 @@ export default function TileFields({ params: p, onChange, brush = false }) {
         </Field>
       )}
 
-      <Field label="Tile size" hint="mm" locked={lock('size')} summary={TILE_SIZES[p.size]?.label ?? null}>
-        {/* Before the finishes, because it decides which folder they come from.
-            Changing it does not clear a colour already chosen — both sizes
-            publish the same eight codes and the same twelve perforations. It
-            DOES clear a range that is not made in it: see tileRangeMisfit. */}
-        <Choice
-          cols={2}
-          value={p.size}
-          options={sizes.map((k) => ({ value: k, label: TILE_SIZES[k].label }))}
-          onChange={(size) => onChange({ size })}
-        />
-        {!sizes.length && <Note tone="warn">No panel sizes found — run npm run manifest.</Note>}
-      </Field>
-
-      <Field label="Thickness" hint={p.thickness ? `${p.thickness} mm` : '—'}
+      {/* "Tile thickness": "thickness field name needs to be changed to tile
+          thickness" */}
+      <Field label="Tile thickness" hint={p.thickness ? `${p.thickness} mm` : '—'}
         locked={lock('thickness')}>
           {/* The BOARD, not the tee. It does not change the model — the supplied
               files are one thickness each — so this is specification only: it
               reaches the schedule and nothing else. */}
+          {/* Two boards now, 25 and 40 mm ("remove 12mm tile thickness
+              option"), side by side as the two sizes are. */}
           <Choice
-            cols={3}
+            cols={2}
             value={p.thickness}
             options={tileThicknessesOffered().map((t) => ({ value: t, label: `${t} mm` }))}
             onChange={(thickness) => onChange({ thickness })}
@@ -557,6 +808,12 @@ export default function TileFields({ params: p, onChange, brush = false }) {
             Specification only — the panel renders the same at every thickness.
           </Note>
       </Field>
+      </>)}
+
+      {/* THE RANGE IN THE EDITOR TOO: "we should be able to change the range
+          too here" — the VMT Print Series and Arte's collection show with the
+          print in the editor modal (`printOnly`); what is above them stays
+          the form's. */}
 
       {/* A DROPDOWN, not a grid of buttons: ten ranges do not fit two columns,
           and seven of the ten are printed families that arrived by dropping
@@ -566,20 +823,30 @@ export default function TileFields({ params: p, onChange, brush = false }) {
           kinds are told apart without the field being split in two. Only when
           both are present: a heading over the only rows there are says
           nothing. */}
-      <Field label="Range" locked={lock('range')}
-        summary={ranged ? tileTypeOf(p.ttype).label : null}>
-        <Select
-          value={p.ttype ?? ''}
-          options={[
-            { value: '', label: 'Choose a range…', disabled: true },
-            ...offered.filter((t) => !printedTypes.includes(t)).map(rangeOption),
-            ...(printedTypes.length && offered.length > printedTypes.length
-              ? [{ value: '__printed', label: '— printed —', disabled: true }]
-              : []),
-            ...printedTypes.map(rangeOption),
-          ]}
-          onChange={(ttype) => onChange({ ttype })}
-        />
+      {/* THE FOUR MAIN RANGES: Arte, Wood Classics, Wood Perforations and
+          Nest — "four main categories in ceiling tiles … all the other
+          textures come under arte". Arte asks which of its collections next,
+          in a field of its own; the other three are ranges. Choosing Arte
+          again keeps the collection already chosen. */}
+      {/* "VMT Print Series": "the input field range name's will be changed to
+          vmt print series" — the field; its four are still Arte, Wood
+          Classics, Wood Perforations and Nest */}
+      <Field label="VMT Print Series" locked={lock('range')}
+        summary={tileCategoryLabel(category)}>
+        <div data-tiles-range>
+          <Select
+            value={category ?? ''}
+            options={tileCategoryOptions(p)}
+            onChange={(c) => {
+              if (c === ARTE) {
+                if (!isArteFamily(p.ttype)) setSpec({ category: ARTE, ttype: null }, 'range')
+              } else setSpec({ category: c, ttype: c }, 'range')
+            }}
+          />
+        </div>
+        {specRefused?.where === 'range' && (
+          <Note tone="warn"><span data-tiles-spec-refused>Not changed: this block is {specRefused.why}. Change its X × Y first.</span></Note>
+        )}
         {/* The range's hint — "veneer lay-in tile" — with "View in detail"
             beside it, as asked. UNDER the list rather than in the label's
             corner: this Field is a <label>, which hands a click on its text to
@@ -588,7 +855,7 @@ export default function TileFields({ params: p, onChange, brush = false }) {
             a choice, and opening the viewer would close the step. */}
         <div className="mt-1.5 flex items-center justify-between gap-2">
           <span data-range-hint className="min-w-0 text-[11px] leading-snug text-txt-3">
-            {ranged ? tileTypeOf(p.ttype).hint : null}
+            {arte ? 'printed lay-in tile' : ranged ? tileTypeOf(p.ttype).hint : null}
           </span>
           <button
             type="button"
@@ -608,6 +875,24 @@ export default function TileFields({ params: p, onChange, brush = false }) {
       </Field>
       {viewing && (
         <TileRangeViewer params={p} onChange={viewerPick} onPickSet={viewerPickSet} onClose={closeViewer} />
+      )}
+
+      {/* ARTE'S COLLECTION, under the Range — decided with the user: a field
+          of its own. Only once Arte is the main range. */}
+      {arte && (
+        <Field label="Arte collection" locked={lock('collection')}
+          summary={ranged ? tileTypeOf(p.ttype).label : null}>
+          <div data-tiles-arte>
+            <Select
+              value={ranged ? p.ttype : ''}
+              options={arteCollectionOptions(p)}
+              onChange={(ttype) => setSpec({ ttype }, 'collection')}
+            />
+          </div>
+          {specRefused?.where === 'collection' && (
+            <Note tone="warn"><span data-tiles-spec-refused>Not changed: this block is {specRefused.why}. Change its X × Y first.</span></Note>
+          )}
+        </Field>
       )}
 
       {/* The face — the range's own options, directly under it, and only once
@@ -722,7 +1007,7 @@ export default function TileFields({ params: p, onChange, brush = false }) {
           the delivered model's tiles are 1265 x 1289 mm, which is neither
           module, so a panel renders a few per cent oversize until the geometry
           is rebuilt from the module. */}
-      {spec && drawn && (
+      {!printOnly && spec && drawn && (
         <Note tone={Math.abs(over) > 4 ? 'warn' : 'dim'}>
           {spec.panel.x} × {spec.panel.z} mm panels, drawn at{' '}
           {drawn.x.toFixed(0)} × {drawn.z.toFixed(0)} mm on this model&apos;s{' '}

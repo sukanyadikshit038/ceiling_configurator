@@ -49,8 +49,9 @@ export const CLAMP_FINISH = {
  */
 /**
  * The finish every part of a cloud that is NOT the panel is drawn in: the
- * suspension wire, the backing disc behind the circle and square panels, and
- * the ceiling fixture at the top of the triangle's cable.
+ * suspension wire and the ceiling fixture at the top of the triangle's cable.
+ * The backing disc behind the circle and square panels was in it too, until
+ * the edges were asked for in soft white (EDGE_FINISH, below).
  *
  * The four cloud files disagree about this and there is no reading of them under
  * which that is deliberate: circle and square hang on #808080, triangle on
@@ -71,6 +72,30 @@ export const CLOUD_HARDWARE_FINISH = {
   hex: '#808080',
   roughness: 0.5,
   metalness: 0.3,
+}
+
+/**
+ * THE EDGES, in soft white. Asked for: "the edge lining and edges of all the
+ * clouds and pebble are to be soft white".
+ *
+ * On a cloud that is everything round the face and its rim — the rim (the
+ * cushion's roll, the hexagon's and triangle's bevel) wears the panel's finish
+ * since "a should be filled with pattern, c should be white":
+ *   - the flat lip at its top (hexagon and triangle);
+ *   - the backing board's sides;
+ *   - the backing disc that overhangs the circle and square (the grey outline
+ *     they had from below, when the disc was steel with the wire).
+ * See CLOUD_EDGE_TILT_DEG in lib/clouds.js. On a Pebble it is the 5 mm band
+ * round each pebble's middle, which was pure white (PEBBLE_EDGE_COLOUR).
+ *
+ * A warm white, not #ffffff: under the room's light pure white reads as a
+ * glare round every panel, where the ask was for a soft one.
+ */
+export const EDGE_FINISH = {
+  label: 'Soft white',
+  hex: '#f1eee8',
+  roughness: 0.9,
+  metalness: 0,
 }
 
 /**
@@ -96,7 +121,10 @@ export const TILE_BACK_FINISH = {
   metalness: 0,
 }
 
-export const OPENING_LENGTH = 1800
+// 2400, the Blade's own: it was 1800 until the baffle collection sheet left
+// 1800 out of every length (1200, 2400 and 2780 mm), and a model still opens
+// at a length a catalogue run comes in, so the two compare on the ceiling.
+export const OPENING_LENGTH = 2400
 
 // ---------------------------------------------------------------------------
 // colour families
@@ -466,37 +494,40 @@ export const PF_PATTERNS = [
 
 // Blade's shapes, named once because VMT borrows two of them whole — see
 // BAFFLE_TYPES.vmt.
+//
+// THE HEIGHTS ARE THE SHEET'S, AND ONLY THOSE: "see this photo, and map baffle
+// fields according to it" (the baffle collection sheet), and asked: only the
+// listed heights, no height typed in between. Standard 100, 150, 200, 250 mm;
+// Tapered 100-200, 125-225, 150-300 mm — buttons, nothing else. And Flow,
+// 75-300 mm, ONE button like a taper's: "the 75-300 needs to be a button,
+// actually 75 is height of shorter end 300 the height of longer end". It was
+// read as a range to type a depth in, with a stepper over it (depthRange);
+// it is one profile, 75 mm at its shallow end and 300 mm at its deep end.
+//
+// A TAPER KEEPS TWO ENDS, written "100-200": parseWidth answers both, so the
+// extruded profile tapers. It used to take a typed deepest point too, its
+// shallow end at half; with only the listed profiles there is nothing typed.
 const BLADE_SHAPES = {
-      // THE LIST IS SHORTCUTS, NOT THE RANGE. Every blade shape is made
-      // between 75 and 300 mm deep — Flow says so in its own entry and is the
-      // same product on the same tooling — so the published sizes are the ones
-      // worth a button, not the only ones that exist.
       standard: {
         label: 'Standard',
-        widths: [75, 100, 150, 175, 200],
-        depthRange: { min: 75, max: 300, step: 5 },
+        widths: [100, 150, 200, 250],
       },
-      // A TAPER KEEPS TWO ENDS. A typed figure is the DEEPEST point, and the
-      // shallow end follows at half of it — which reproduces 100-200 and
-      // 150-300 exactly, two of the three profiles the workbook publishes.
-      // Storing the one number instead would make parseWidth answer the same
-      // depth at both ends and the extruded profile would come out straight,
-      // so a Tapered blade would stop tapering.
       tapered: {
         label: 'Tapered',
         widths: ['100-200', '125-225', '150-300'],
-        depthRange: { min: 100, max: 300, step: 5, taper: 0.5 },
       },
-      // Flow is sold as one range rather than a list of depths, so there is
-      // nothing to pick from and the panel used to show a sentence where every
-      // other shape has buttons — which read as the option being missing. It
-      // gets a stepper over the range instead: see depthRangeOf.
-      flow: { label: 'Flow', widths: ['75-300'], depthRange: { min: 75, max: 300, step: 5 } },
+      // Flow's ONE profile, 75 mm at its shorter end and 300 mm at its longer
+      // — a button, as a taper's are. No depthRange: nothing to type.
+      flow: { label: 'Flow', widths: ['75-300'] },
 }
 
 export const BAFFLE_TYPES = {
   vmt: {
-    label: 'VMT Baffles (all sides VMT)',
+    // "VMT Baffles (with edge band)", as the baffle collection sheet names it —
+    // a rename only: it is drawn as it was, plain on every side.
+    label: 'VMT Baffles (with edge band)',
+    // on the type's button, where the whole name doesn't fit
+    short: 'VMT',
     // VMT IS DRAWN ON BLADE'S MODELS, PLAIN. Asked for as "for VMT baffles, we
     // want to re-use the blade baffles, with just a little visual difference,
     // the top edge would be white" — and then put the right way round: "the
@@ -515,14 +546,34 @@ export const BAFFLE_TYPES = {
       tapered: BLADE_SHAPES.tapered,
       flow: BLADE_SHAPES.flow,
     },
-    thicknesses: [25, 50, 80],
-    widthsByThickness: { 25: [100, 150, 200], 50: [150, 200, 250], 80: [200, 250, 300] },
-    lengths: [1200, 1800, 2400, 2780],
-    families: ['wood-classic', 'designer-textiles', 'concrete', 'signature-ombre'],
+    // THE SHEET'S: 25 mm HD, 100 / 150 / 200 mm high, and 40 mm PET Wool,
+    // 150 / 200 / 250 mm (Standard; Tapered and Flow take Blade's profiles at
+    // either). It was 25, 50 and 80 mm. The material is in the name the field
+    // shows (thicknessLabels).
+    thicknesses: [25, 40],
+    thicknessLabels: { 25: '25 mm HD', 40: '40 mm PET Wool' },
+    widthsByThickness: { 25: [100, 150, 200], 40: [150, 200, 250] },
+    // 1200, 2400 and 2780 mm, for both collections; 1800 is gone
+    lengths: [1200, 2400, 2780],
+    // ITS WOOD CLASSIC IS THE SHEET'S EIGHT, in the sheet's order:
+    // WD-NC-12, 34, 36, 21, 13, 07, 22, 33 — not the family's 37. See
+    // baffleSwatches.
+    swatchCodes: { 'wood-classic': ['WD-NC-12', 'WD-NC-34', 'WD-NC-36', 'WD-NC-21', 'WD-NC-13', 'WD-NC-07', 'WD-NC-22', 'WD-NC-33'] },
+    // WOOD CLASSIC ALONE, those eight: "vmt will only have the wood finished
+    // in the series like in the excel". Designer Textiles and Concrete were
+    // kept as extras at first; not any more. Signature Ombré went before them
+    // ("remove signature ombre finish from baffles"). Every family stays
+    // defined in COLOUR_FAMILIES, so the code that draws them is untouched,
+    // but nothing here offers them: a saved VMT in one opens in Wood Classic,
+    // in the first of the eight (reconcile), and a fin's own finish in one is
+    // taken off it.
+    families: ['wood-classic'],
     defaults: { shape: 'standard', thickness: 25, width: 150, length: 2400, family: 'wood-classic', colour: 'WD-NC-13' },
   },
   blade: {
-    label: 'Blade',
+    // "Coloured PET Blade", as the baffle collection sheet names it
+    label: 'Coloured PET Blade',
+    short: 'PET Blade',
     // THE WHITE TOP EDGE: the colour of the fin's top edge, the narrow face
     // along its length that meets the clamps. "The ones with white on top are
     // normal ones" — Blade. On its model files and on a fin built from the
@@ -530,12 +581,24 @@ export const BAFFLE_TYPES = {
     topEdge: '#f4f4f1',
     shapes: BLADE_SHAPES,
     thicknesses: [12, 25],
-    lengths: [1200, 1800, 2400, 2780],
-    families: ['pet-solid', 'colour-core-fabric', 'colour-core-ombre'],
+    lengths: [1200, 2400, 2780],
+    // COLOURED PET ALONE: "the colored blade will have only colored pet
+    // panels". The sheet's finish for it is "Coloured HD PET": Solid Coloured
+    // PET, under the sheet's name here only — Pebble wears the same family
+    // and keeps its own. Colour Core Fabric and Ombre were kept as extras at
+    // first; not any more (a saved Blade in either opens in Coloured PET).
+    families: ['pet-solid'],
+    familyLabels: { 'pet-solid': 'Coloured HD PET' },
     defaults: { shape: 'standard', thickness: 25, width: 150, length: 2400, family: 'pet-solid', colour: 'StarGaze' },
   },
+  // BOX AND EMBOSSED ARE OFF: "remove box and embossed baffles option".
+  // Defined here still, as they were, and one flag away from coming back
+  // (`withdrawn`), but not offered: the type field lists only the two the
+  // baffle collection sheet does (baffleTypesOffered), and a saved set of
+  // either opens as a Coloured PET Blade (reconcile).
   box: {
     label: 'Box',
+    withdrawn: true,
     // DRAWN ON ITS OWN MODEL FILE, as a catalogue product — the same footing
     // as VMT on Blade's: Box's sizes, finishes, run and order line, with only
     // the shape from the file (baffles/Box/simplified/box.glb, built from the
@@ -550,6 +613,7 @@ export const BAFFLE_TYPES = {
   },
   embossed: {
     label: 'Embossed',
+    withdrawn: true,
     thicknesses: [40],
     lengths: [1200, 1500],
     widths: [200, 300],
@@ -629,9 +693,10 @@ export const TILE_TYPES = {
 
 export const TILE_SHARED = {
   grids: [
-    { value: '15', label: '15 mm' },
-    { value: '24', label: '24 mm' },
-    { value: '15sil', label: '15 mm silhouette' },
+    // named as gridLabel names them (lib/tiles.js)
+    { value: '15', label: '15 mm Exposed T Grid' },
+    { value: '24', label: '24 mm Exposed T Grid' },
+    { value: '15sil', label: '15 mm Shadow Line Grid' },
   ],
   gridColours: [
     { value: 'black', label: 'Black', hex: '#26262a' },
@@ -833,6 +898,9 @@ export function baffleWidths(p) {
 /**
  * The depth a shape may be set to freely, or null where it comes in fixed sizes.
  *
+ * NO SHAPE HAS ONE NOW: Flow, the last, became its one 75-300 profile (see
+ * BLADE_SHAPES). Kept for a shape sold as a range again. When Flow had one:
+ *
  * A shape with a range is measured at its DEEPEST point. Flow's profile
  * undulates along the fin and that profile belongs to the model, so setting a
  * depth scales the whole thing: at 200 its shallow end lands proportionally
@@ -874,8 +942,8 @@ export function defaultDepthMm(p) {
  * A SIZE THE WORKBOOK PUBLISHES, nearest a twelfth of the fin's length — the
  * same proportion the stepper already starts from: 1200 -> 100, 1800 -> 150,
  * 2400 -> 200, and 2780 -> 200 rather than an unlisted 230. On a tapered blade
- * that is the profile whose deep end is nearest. Flow publishes its range as
- * its only size, so it gets the length-suited depth inside that range. A type
+ * that is the profile whose deep end is nearest; on a Flow, its one profile,
+ * 75-300. A type
  * with no depth range (VMT, Box, Embossed) uses the same proportion against
  * its own list, so an 80 mm VMT fin still lands on a face it is made in.
  *
@@ -899,6 +967,31 @@ export function defaultBaffleHeight(p) {
 
 /** Colour families a baffle type may be finished in. */
 export const baffleFamilies = (btype) => BAFFLE_TYPES[btype]?.families ?? ['pet-solid']
+
+/** The baffle types offered — not Box and Embossed, which are `withdrawn`. */
+export const baffleTypesOffered = () => Object.keys(BAFFLE_TYPES).filter((k) => !BAFFLE_TYPES[k].withdrawn)
+
+/**
+ * A colour family as a baffle type names it: its own name where the type has
+ * one (the Coloured PET Blade's "Coloured HD PET"), else the family's.
+ */
+export const baffleFamilyLabel = (btype, family) =>
+  BAFFLE_TYPES[btype]?.familyLabels?.[family] ?? COLOUR_FAMILIES[family]?.label ?? family
+
+/**
+ * The swatches a baffle type offers in a family: the family's whole list, or
+ * the type's own short list of it, in that list's order — VMT's eight Wood
+ * Classic codes, from the baffle collection sheet.
+ */
+export function baffleSwatches(btype, family, userFabrics = []) {
+  const all = familySwatches(family, userFabrics)
+  const only = BAFFLE_TYPES[btype]?.swatchCodes?.[family]
+  if (!only) return all
+  return only.map((code) => all.find((s) => s.code === code)).filter(Boolean)
+}
+
+/** A baffle thickness as its type names it: "25 mm HD", or just "25 mm". */
+export const baffleThicknessLabel = (btype, t) => BAFFLE_TYPES[btype]?.thicknessLabels?.[t] ?? `${t} mm`
 
 /**
  * A tapered or flow width is written "100-200" (mm at each end).
@@ -1212,14 +1305,23 @@ export const MODEL_SPACING = { min: 0, max: 2000, step: 50 }
  * on both — so the spacing is asked once the fin it separates is known. The
  * count sits between them and the spacing on the panel, beside the spacing it
  * is worked out with; it is not in this list because it always has a value.
+ *
+ * THEN THE FIN ITSELF CAME FIRST. Asked for as "the order of fields for
+ * baffles will be — type, shape, thickness, length, height, alternate
+ * direction option, and everything after that": the whole fin — thickness,
+ * length, height — straight after what it is, then Pattern (all straight or
+ * alternate mirrored, which is not in this list: it always has a value), and
+ * after it what was there before, in the order it was: direction, how many,
+ * how far apart, the finish. The spacing is still asked after the thickness
+ * and length, so the rule above holds.
  */
 const REQUIRED = [
   ['shape', 'Shape'],
-  ['rot', 'Direction'],
   ['thickness', 'Thickness'],
   ['length', 'Baffle length'],
-  ['spacing', 'Baffle spacing'],
   ['width', 'Baffle height'],
+  ['rot', 'Direction'],
+  ['spacing', 'Baffle spacing'],
   ['family', 'Series'],
   ['colour', 'Colour'],
 ]
@@ -1333,7 +1435,16 @@ export const MODEL_SIZE_LIMITS = {
 }
 
 /**
- * Finishes offered on an imported model.
+ * Finishes offered on a model of NO catalogue type — a fallback, now.
+ *
+ * A MODEL WEARS ITS OWN TYPE'S FINISHES (modelFinFamilies). Every baffle model
+ * here is a type's own file — assets/models/baffles/Blade, and Box's, which
+ * its type borrows — so a Blade drawn on its file is offered the Blade's
+ * finishes, Solid Coloured PET alone: "the blade baffle will only have solid
+ * coloured pet as its range". This list had been offered on it instead, and
+ * showed Wood Classic, Designer Textiles and both Colour Cores on a Blade
+ * after the Blade's own list had been cut to the sheet's. What follows is the
+ * list's history, from when a model was thought to have no type.
  *
  * A model has no catalogue type of its own, so this used to be EVERY family —
  * all eight — on the reasoning that a shortlist belongs to a type and a model
@@ -1354,6 +1465,9 @@ export const MODEL_FIN_FAMILIES = [
   'pet-solid', 'wood-classic', 'designer-textiles',
   'colour-core-fabric', 'colour-core-ombre',
 ]
+
+/** The finishes a model set may wear: its type's, or the fallback above for one with no type. */
+export const modelFinFamilies = (p) => BAFFLE_TYPES[p?.btype]?.families ?? MODEL_FIN_FAMILIES
 
 /**
  * The finish one fin actually renders in, as a family/colour PAIR.
@@ -1398,6 +1512,20 @@ export function baffleSizeMm(p) {
  */
 export const borrowsModel = (p) => !!BAFFLE_TYPES[p?.btype]?.modelsFrom
 
+/**
+ * Does Alternate mirrored turn this run's SHAPE, not just its finish?
+ *
+ * Asked for: "Alternate Mirrored Option needs to be activated and placed in
+ * the side bar for the wave and the tapered" — after a meeting where it was
+ * picked on a wave and nothing changed. Flow (the wave) and Tapered vary along
+ * their length, so mirroring every other fin is a half turn of its SHAPE: one
+ * wave flows one way and the next the other, "so I can see the waves from the
+ * center". A Standard fin looks the same either way round, so for it — and for
+ * an imported model, whose own profile may be curved — only the finish is
+ * mirrored, as before.
+ */
+export const shapeMirrors = (p) => p?.shape === 'tapered' || p?.shape === 'flow'
+
 /** Whose model files draw this type: its own, or the type it borrows from. */
 export const modelTypeOf = (btype) => BAFFLE_TYPES[btype]?.modelsFrom ?? btype
 
@@ -1407,7 +1535,7 @@ export function finFinish(p, index) {
   const fileFinish = !!p.model && !borrowsModel(p)
   if (ov.family !== undefined || ov.colour !== undefined) {
     return {
-      family: ov.family ?? (fileFinish ? MODEL_FIN_FAMILIES[0] : p.family),
+      family: ov.family ?? (fileFinish ? modelFinFamilies(p)[0] : p.family),
       colour: ov.colour ?? null,
     }
   }

@@ -74,7 +74,7 @@ import {
 } from '../src/lib/cloudSeries.js'
 import {
   applyTileFinishes, TILE_FINISHES, woodOf, perforationOf, classifyTileMeshes, tileSize, TILE_PX,
-  tileIsFabric, tileTypesOffered, TILE_THICKNESSES,
+  tileIsFabric, tileTypesOffered, tileRangeWithdrawn, TILE_THICKNESSES,
   GRID_SUPPORT_FILE, GRID_SUPPORT_PLATE_UP,
   TILE_SIZES, tileSizeKeys, woodsFor, perforationsFor, tileRepeat, drawnPanelMm, DEFAULT_TILE_SIZE,
 } from '../src/lib/tiles.js'
@@ -201,6 +201,11 @@ const codeOf = (src) => src
   .replace(/\/\*[\s\S]*?\*\//g, '')
 
 const S = () => useStore.getState()
+// A TILE BRUSH IS ASKED ITS QUANTITY AND X x Y now — "when i select a size,
+// the quantity and tiles xy fields are coming pre filled, we dont want that"
+// (tileBrushRequired). The sections that place tiles answer them as a person
+// would, with what the brush used to open at: 16, in a 4 x 4.
+const askTiles = (quantity = 16, cols = 4, rows = 4) => S().setBrush({ quantity, cols, rows })
 
 // ---------------------------------------------------------------------------
 
@@ -331,11 +336,12 @@ section('CATALOGUE')
   const d = defaultBaffleParams()
   ok('default params are already legal', JSON.stringify(reconcile(d)) === JSON.stringify(d))
 
-  // A VMT fin at 25 mm allows 100/150/200; at 80 mm it allows 200/250/300.
+  // A VMT fin at 25 mm (HD) allows 100/150/200; at 40 mm (PET Wool)
+  // 150/200/250 — the baffle collection sheet's (it was 25, 50 and 80 mm).
   // Named explicitly: the brush opens on Blade, which is the type that has a
   // model behind it, so `d` is no longer a VMT set.
-  const wide = reconcile({ ...d, btype: 'vmt', shape: null, model: null, thickness: 80, width: 300 })
-  ok('80 mm VMT keeps a 300 mm face', wide.width === 300)
+  const wide = reconcile({ ...d, btype: 'vmt', shape: null, model: null, thickness: 40, width: 250 })
+  ok('40 mm VMT keeps a 250 mm face', wide.width === 250)
   const narrowed = reconcile({ ...wide, thickness: 25 })
   ok('dropping to 25 mm corrects an illegal 300 mm face',
     baffleWidths(narrowed).includes(narrowed.width), `width=${narrowed.width}`)
@@ -375,16 +381,20 @@ section('CATALOGUE')
 section('OPENING DEFAULTS')
 {
   const d = defaultBaffleParams()
-  ok('a new set opens at about two metres',
-    d.length === OPENING_LENGTH && Math.abs(d.length / 1000 - 2) <= 0.25, `${d.length} mm`)
+  // 2400 now: 1800, which it was, is in no baffle's lengths since the
+  // collection sheet (1200, 2400, 2780 mm)
+  ok('a new set opens at the Blade\'s own length, 2400 mm',
+    d.length === OPENING_LENGTH && OPENING_LENGTH === BAFFLE_TYPES.blade.defaults.length && d.length === 2400, `${d.length} mm`)
   ok('the opening length is a real catalogue length',
     BAFFLE_TYPES.vmt.lengths.includes(OPENING_LENGTH), String(OPENING_LENGTH))
 
   // switching type must keep the set roughly the size it was, not jump to the
   // longest product in the range
-  const emb = reconcile({ ...d, btype: 'embossed' })
-  ok('switching to Embossed picks the nearest length, not the longest',
-    emb.length === 1500, `${emb.length} mm of ${BAFFLE_TYPES.embossed.lengths}`)
+  // Embossed is withdrawn ("remove box and embossed baffles option"): a set
+  // of it opens as a Coloured PET Blade, at the nearest length that comes in
+  const emb = reconcile({ ...d, btype: 'embossed', length: 2780 })
+  ok('a withdrawn Embossed opens as a Coloured PET Blade, keeping a length it comes in',
+    emb.btype === 'blade' && emb.length === 2780, `${emb.btype} ${emb.length} mm`)
   const short = reconcile({ ...d, length: 1200, btype: 'embossed' })
   ok('a short run stays short across the switch', short.length === 1200, `${short.length} mm`)
 
@@ -405,9 +415,11 @@ section('PLACEMENT')
 reset()
 {
   const g = S().grid()
-  const cells = Math.round(OPENING_LENGTH / 1000 / g.pitch) // 1800 mm of run
+  const cells = Math.round(OPENING_LENGTH / 1000 / g.pitch) // 2400 mm of run
   const deep = spanCells(baffleExtent(S().brush.params).width, g.pitch)
-  const a = S().placeAt(...at(10, 10))
+  // 1.4 m in, not 1 m: a 2400 mm run centred at 1 m would be clamped to the
+  // wall (it was 1800 mm, which fitted)
+  const a = S().placeAt(...at(14, 10))
   ok('places a set', !!a && S().items.length === 1)
   const fp = footprint(S().items[0], g)
   ok(`footprint is ${cells} x ${deep} cells`, fp.ci === cells && fp.cj === deep,
@@ -415,7 +427,7 @@ reset()
   // Centred on the click, then SNAPPED to what a baffle run lands on. At a
   // millimetre pitch an unsnapped drop would sit wherever the pointer was.
   const snapCells = Math.round(SNAP_M / g.pitch)
-  const want = at(10, 10)
+  const want = at(14, 10)
   ok('centres on the clicked cell, snapped to the 100 mm step',
     S().items[0].cell[0] === Math.round((want[0] - Math.floor(cells / 2)) / snapCells) * snapCells
       && S().items[0].cell[1] === Math.round((want[1] - Math.floor(deep / 2)) / snapCells) * snapCells,
@@ -454,7 +466,9 @@ section('ROTATE')
 reset()
 {
   const g = S().grid()
-  S().placeAt(...at(15, 11))
+  // 1.4 m down, not 1.1: turned, a 2400 mm run reaches 1.2 m either side of
+  // its centre, and at 1.1 it would be clamped to the wall
+  S().placeAt(...at(15, 14))
   const id = S().items[0].id
   const before = footprint(S().items[0], g)
   S().rotate(id)
@@ -592,10 +606,16 @@ section('LAYOUT PRESETS')
   S().undo()
   ok('one Ctrl+Z restores what was there', S().items.length === before)
 
-  // it adopts the preset's product so hand-placing continues the look
+  // "when we click on some layout preset, the fields get filled right, we
+  // dont want that": the brush — the sidebar's fields — is left as it was
   reset()
-  S().applyPreset('ombre-run')
-  ok('the brush adopts the preset', S().brush.params.family === 'signature-ombre',
+  const brushBefore = JSON.stringify(S().brush)
+  const ombre = S().applyPreset('ombre-run')
+  // a Coloured PET Flow run now ("the colored blade will have only colored
+  // pet panels"): it was Colour Core Ombre, and Signature Ombré before that
+  ok('a preset places its own sets', ombre.placed > 0 && S().items.every((it) => it.params.family === 'pet-solid'
+    && it.params.btype === 'blade' && it.params.shape === 'flow' && it.params.mirror === 'alternate'), JSON.stringify(ombre))
+  ok('and leaves the sidebar\'s fields as they were', JSON.stringify(S().brush) === brushBefore,
     S().brush.params.family)
 
   // presets respect the obstruction mask
@@ -645,7 +665,7 @@ reset()
   const e4 = baffleExtent(four)
   ok('a run of four spreads to 4.60 m',
     Math.abs(e4.width - 4.6) < 1e-9, String(e4.width))
-  ok('and its length is unchanged', Math.abs(e4.length - 1.8) < 1e-9)
+  ok('and its length is unchanged', Math.abs(e4.length - OPENING_LENGTH / 1000) < 1e-9)
 
   const offs = baffleOffsets(four)
   ok('four copies get four offsets', offs.length === 4)
@@ -668,7 +688,7 @@ reset()
   const sched = buildSchedule([{ type: 'baffles', params: four }])
   ok('a run of four is four units', sched.totalQty === 4, String(sched.totalQty))
   ok('and four times the run length',
-    Math.abs(sched.totalRunM - 4 * 1.8) < 1e-9, String(sched.totalRunM))
+    Math.abs(sched.totalRunM - 4 * OPENING_LENGTH / 1000) < 1e-9, String(sched.totalRunM))
   ok('identical copies stay one schedule row', sched.rows.length === 1)
 
   // placement respects the whole run
@@ -761,9 +781,11 @@ reset()
     ok('the schedule counts its fins', buildSchedule(S().items).totalQty === 6)
 
     S().select(id)
-    S().updateFin(2, { colour: 'WD-NC-05', family: 'wood-classic' })
+    // in Solid Coloured PET: a Blade on its own file wears the Blade's
+    // finishes alone now, and a fin's own Wood Classic would be taken off it
+    S().updateFin(2, { colour: 'Emerald', family: 'pet-solid' })
     ok('one fin takes a catalogue finish',
-      S().selected().params.finOverrides[2].colour === 'WD-NC-05')
+      S().selected().params.finOverrides[2].colour === 'Emerald')
     const withFinish = buildSchedule(S().items)
     ok('a finished fin becomes its own schedule row', withFinish.rows.length === 2,
       String(withFinish.rows.length))
@@ -791,7 +813,7 @@ reset()
     reset()
     S().fromJSON(JSON.parse(JSON.stringify(doc)))
     ok('fin edits survive a round-trip',
-      S().items[0].params.finOverrides[2].colour === 'WD-NC-05')
+      S().items[0].params.finOverrides[2].colour === 'Emerald')
     ok('and the schedule comes back identical',
       JSON.stringify(buildSchedule(S().items).rows) === JSON.stringify(before.rows))
   }
@@ -1260,14 +1282,17 @@ section('DESIGNER TEXTILE ON TILES — the same cloth, cropped')
     tileTypesOffered().map((t) => t.id).join(','))
   // Wood Classic and Perforation are two ranges since the split — see the
   // PERFORATION section — and both are offered, first, in that order.
+  // Univic Strip stood third until "Vic Strip is no longer an option for
+  // ceiling tiles" — see UNIVIC STRIP WITHDRAWN.
   ok('and the ranges that remain are still offered, in order and first',
-    tileTypesOffered().map((t) => t.id).slice(0, 3).join(',') === 'wood-classic,perforated,univicstrip',
+    tileTypesOffered().map((t) => t.id).slice(0, 2).join(',') === 'wood-classic,perforated'
+      && !tileTypesOffered().some((t) => t.id === 'univicstrip'),
     tileTypesOffered().map((t) => t.id).join(','))
   // The printed families come after them and are DERIVED, so this counts them
   // rather than naming them: the day CT6's artwork lands it is one more range,
   // not a broken guard.
-  ok('with a Type for each printed family on disk',
-    tileTypesOffered().filter((t) => t.range === 'pattern').length === PATTERNS.order.length,
+  ok('with a Type for each printed family on disk (less any withdrawn)',
+    tileTypesOffered().filter((t) => t.range === 'pattern').length === PATTERNS.order.filter((f) => !tileRangeWithdrawn(f)).length,
     tileTypesOffered().filter((t) => t.range === 'pattern').map((t) => t.id).join(','))
   ok('while a saved layout naming it still loads',
     reconcileTile({ ttype: 'designer-textile' }).ttype === 'designer-textile',
@@ -1288,7 +1313,7 @@ section('DESIGNER TEXTILE ON TILES — the same cloth, cropped')
 
   // It still asks for size and grid: same lay-in file, same tee.
   ok('it is the same lay-in tile, so it still chooses a grid and a size',
-    tileMissingFields({ ttype: 'designer-textile' }).join(', ') === 'Grid type, Grid colour, Tile size, Thickness, Fabric',
+    tileMissingFields({ ttype: 'designer-textile' }).join(', ') === 'Tile size, Grid type, Grid colour, Tile thickness, Fabric',
     tileMissingFields({ ttype: 'designer-textile' }).join(', '))
 
   // A fabric alone completes it — nothing else is outstanding.
@@ -1487,7 +1512,9 @@ section('DESIGNER TEXTILE ON CLOUDS — the third product in one cloth')
 
   // The ORDER is the panel's, not the alphabet's: the printed range, then the
   // 275-panel fabric picker.
+  // Colour Core Fabric third, since the Sunburst cluster's picture asked for it.
   ok('a cloud chooses a finish FAMILY now, not just a colour',
+    // (Colour Core Fabric off since: "we have to remove it")
     CLOUD_FAMILIES.join(',') === 'cloud-series,designer-textiles',
     CLOUD_FAMILIES.join(','))
 
@@ -1524,11 +1551,13 @@ section('DESIGNER TEXTILE ON CLOUDS — the third product in one cloth')
   // lists — a swatch is not a sheet.
   ok('a fabric key survives on the fabric family',
     cloth.colour === key, String(cloth.colour))
-  ok('and a key the panel map has never heard of is dropped',
+  // (dropped, and the series' default in its place: a cloud has a colour
+  // whenever none is chosen — see A CLOUD'S COLOUR, CHOSEN FOR IT)
+  ok('and a key the panel map has never heard of is dropped, for the series\' default',
     reconcileCloud({ shape: 'square', size: 1200, family: 'designer-textiles', colour: 'FBX_Nope_9' })
-      .colour === null)
-  ok('while a code no range publishes is dropped whatever the family',
-    reconcileCloud({ shape: 'square', size: 1200, colour: 'NotAColour' }).colour === null)
+      .colour === (TEXTILE_PANELS[0]?.key ?? null))
+  ok('while a code no range publishes is dropped whatever the family, for the default',
+    reconcileCloud({ shape: 'square', size: 1200, colour: 'NotAColour' }).colour === 'CL-01_Blue')
   ok('and a family nobody sells falls back to the first one that is offered',
     reconcileCloud({ shape: 'square', size: 1200, family: 'nonesuch' }).family
       === CLOUD_FAMILIES[0])
@@ -1597,27 +1626,36 @@ section('TILE THICKNESS — on the order, not on the model')
   // model, just for info". So the whole of this is: it is a real field on the
   // specification and the schedule, and it reaches the geometry NOWHERE.
 
-  ok('the range is 12, 25 and 40 mm',
-    TILE_THICKNESSES.join(',') === '12,25,40', TILE_THICKNESSES.join(','))
+  ok('the range is 25 and 40 mm — 12 withdrawn ("remove 12mm tile thickness option")',
+    TILE_THICKNESSES.join(',') === '25,40', TILE_THICKNESSES.join(','))
+  ok('  a block saved at 12 mm comes back with its thickness to be chosen again; 25 and 40 are kept',
+    reconcileTile({ ...{ ttype: 'wood-classic', size: '600x600', grid: 24, gridColour: 'black', wood: 'WD-NC-05' }, thickness: 12 }).thickness === null
+    && reconcileTile({ ttype: 'wood-classic', size: '600x600', grid: 24, gridColour: 'black', wood: 'WD-NC-05', thickness: 12 }).thickness === null
+    && tileMissingFields(reconcileTile({ ttype: 'wood-classic', size: '600x600', grid: 24, gridColour: 'black', wood: 'WD-NC-05', thickness: 12 })).includes('Tile thickness')
+    && reconcileTile({ ttype: 'wood-classic', size: '600x600', thickness: 25 }).thickness === 25
+    && reconcileTile({ ttype: 'wood-classic', size: '600x600', thickness: 40 }).thickness === 40)
 
   const spec = { ttype: 'wood-classic', size: '600x600', grid: 24, gridColour: 'black', wood: 'WD-NC-05', perforation: 'PF-NC-08' }
 
   // It is asked for, like every other thing a tile is made of.
   ok('a tile is asked for a thickness before it can be placed',
-    tileMissingFields(spec).join(',') === 'Thickness', tileMissingFields(spec).join(','))
+    tileMissingFields(spec).join(',') === 'Tile thickness', tileMissingFields(spec).join(','))
   ok('and with one it is complete',
     tileReadyToPlace(reconcileTile({ ...spec, thickness: 25 })),
     tileMissingFields({ ...spec, thickness: 25 }).join(','))
   // In the order the panel asks: what the tile IS, then what it looks like.
   const asks = tileMissingFields(emptyTileParams())
-  ok('asked after the size and before the range',
-    asks.indexOf('Thickness') === asks.indexOf('Tile size') + 1
-      && asks.indexOf('Thickness') < asks.indexOf('Range'),
+  // Then "size, quantity, type, color, and everything after that": the
+  // thickness follows the grid's colour now, the size having moved to the top.
+  ok('asked after the size and the grid, and before the range',
+    asks.indexOf('Tile thickness') === asks.indexOf('Grid colour') + 1
+      && asks.indexOf('Tile size') < asks.indexOf('Tile thickness')
+      && asks.indexOf('Tile thickness') < asks.indexOf('VMT Print Series'),
     asks.join(' > '))
   // And NOT confused with the grid, which is the exposed tee and a different
   // file. Both exist, and they are different fields.
   ok('and the grid is still its own field, because THAT one changes the model',
-    asks.includes('Grid type') && asks.includes('Thickness')
+    asks.includes('Grid type') && asks.includes('Tile thickness')
       && reconcileTile({ ...spec, thickness: 40, grid: 15, gridColour: 'black' }).grid === 15,
     asks.join(' > '))
 
@@ -1636,11 +1674,11 @@ section('TILE THICKNESS — on the order, not on the model')
   // The point of the whole thing: it changes NOTHING that is drawn.
   {
     const g = S().grid()
-    const thin = reconcileTile({ ...spec, thickness: 12 })
+    const thin = reconcileTile({ ...spec, thickness: 25 })
     const thick = reconcileTile({ ...spec, thickness: 40 })
     const a = tileCells(thin, g.pitch)
     const b = tileCells(thick, g.pitch)
-    ok('a 40 mm tile reserves exactly what a 12 mm one does',
+    ok('a 40 mm tile reserves exactly what a 25 mm one does',
       a.ci === b.ci && a.cj === b.cj, `${a.ci}x${a.cj} vs ${b.ci}x${b.cj}`)
     ok('and measures the same block',
       JSON.stringify(tileBlockExtent(thin)) === JSON.stringify(tileBlockExtent(thick)),
@@ -1655,18 +1693,20 @@ section('TILE THICKNESS — on the order, not on the model')
   {
     reset()
     S().setProduct('tiles')
-    S().setBrush({ ...spec, thickness: 40, cols: 1, rows: 1 })
+    askTiles()
+    // 2 x 4: a block is 8 tiles or more, in fours (TILE COUNT below)
+    S().setBrush({ ...spec, thickness: 40, cols: 2, rows: 4 })
     const id = S().placeAt(...at(20, 20))
     const sched = buildSchedule(S().items)
     ok('a placed tile reaches the schedule carrying its thickness',
       !!id && sched.rows[0]?.thickness === 40, JSON.stringify(sched.rows[0]?.thickness))
     // Two thicknesses are two lines, the way two colours are — you cannot order
     // them as one.
-    S().setBrush({ thickness: 12 })
+    S().setBrush({ thickness: 25 })
     S().placeAt(...at(40, 20))
     const two = buildSchedule(S().items)
     ok('and two thicknesses are two lines on it, not one',
-      two.rows.length === 2 && two.rows.every((r) => r.qty === 1),
+      two.rows.length === 2 && two.rows[0].qty === two.rows[1].qty,
       two.rows.map((r) => `${r.thickness}mm x${r.qty}`).join(', '))
     reset()
   }
@@ -1856,6 +1896,30 @@ section('GROUPS — one name, many items')
     S().selectedIds.length === 2, S().selectedIds.join(','))
   ok('and the selection IS the group, so the group panel knows it',
     S().selectedGroup()?.id === gid)
+  // The member CLICKED is the anchor, whichever it is: "suppose there are some
+  // models in a group and i click on a model among them, the distance shown is
+  // still from the first one". Measure measures from the anchor.
+  const anchorA = S().selectedId
+  S().select(b)
+  const anchorB = S().selectedId
+  S().select(null)
+  S().select(b, { additive: true })
+  const anchorShift = S().selectedId
+  ok('the member clicked is the anchor (what Measure measures from), the whole group still selected — by click or shift-click',
+    anchorA === a && anchorB === b && anchorShift === b && S().selectedIds.length === 2,
+    JSON.stringify({ anchorA, anchorB, anchorShift, a, b }))
+  {
+    const { neighbourGaps } = await import('../src/lib/measure.js')
+    const from = S().items.find((i) => i.id === S().selectedId)
+    const gapsB = neighbourGaps(from, S().items, S().grid())
+    S().select(a)
+    const gapsA = neighbourGaps(S().items.find((i) => i.id === S().selectedId), S().items, S().grid())
+    ok('  so the distances shown follow the click',
+      gapsA.length > 0 && gapsB.length > 0 && JSON.stringify(gapsA) !== JSON.stringify(gapsB))
+    const dims = codeOf(fs.readFileSync('src/three/Dimensions.jsx', 'utf8'))
+    ok('  and Measure draws them from the anchor', /const selected = items\.find\(\(i\) => i\.id === selectedId\) \?\? null/.test(dims)
+      && /neighbourGaps\(selected, items, g\)/.test(dims))
+  }
   // A marquee catching one member widens to the group for the same reason.
   S().selectMany([b, c])
   ok('and catching one member in a marquee widens to the whole group',
@@ -2187,6 +2251,79 @@ section('LEAVING A GROUP — one tile out, the rest still grouped')
       `${before2.join('|')} -> ${cells().join('|')}`)
   }
   reset()
+
+  // SEVERAL SELECTED, NOT GROUPED: "if multiple are selected, they will move
+  // together". A press on one of them keeps the selection (select's `press`,
+  // as the sets' pointer-down asks it), the drag moves the lot by one delta,
+  // and a press let go without moving narrows to the one pressed.
+  {
+    useStore.setState({ undoStack: [], redoStack: [], redoFrom: null })
+    const a = put(10, 10); const b = put(10, 30); const c = put(30, 50)
+    const cellOf = (id) => S().items.find((i) => i.id === id).cell.join(',')
+    S().selectMany([a, b])
+    S().select(a, { press: true })
+    ok('a press on one of several selected keeps them all, the one pressed the anchor',
+      S().selectedIds.length === 2 && S().selectedIds.includes(b) && S().selectedId === a && S().pressHeld === true,
+      JSON.stringify({ sel: S().selectedIds, anchor: S().selectedId }))
+    const was = { a: S().items.find((i) => i.id === a).cell, b: S().items.find((i) => i.id === b).cell, c: cellOf(c) }
+    const undo0 = S().undoStack.length
+    S().beginDrag(a)
+    const to = at(14, 12)
+    S().dragTo(a, ...to)
+    const na = S().items.find((i) => i.id === a).cell
+    const nb = S().items.find((i) => i.id === b).cell
+    const da = [na[0] - was.a[0], na[1] - was.a[1]]
+    const db = [nb[0] - was.b[0], nb[1] - was.b[1]]
+    S().endDrag()
+    ok('  dragged, the lot moves by one delta, and nothing else does',
+      (da[0] || da[1]) && da.join() === db.join() && cellOf(c) === was.c,
+      JSON.stringify({ da, db }))
+    ok('  as one undo step, which puts them both back; the selection stays',
+      S().undoStack.length === undo0 + 1 && S().selectedIds.length === 2
+      && (S().undo(), cellOf(a) === was.a.join(',') && cellOf(b) === was.b.join(',')))
+    S().selectMany([a, b])
+    S().select(b, { press: true })
+    S().beginDrag(b)
+    S().endDrag()
+    ok('  a press let go without moving is a click: it narrows to the one pressed, nothing moved, no undo step',
+      JSON.stringify(S().selectedIds) === JSON.stringify([b]) && S().pressHeld === false
+      && cellOf(a) === was.a.join(',') && S().undoStack.length === undo0)
+    S().selectMany([a, b])
+    S().select(c, { press: true })
+    ok('  a press on a set NOT selected picks it alone, as before',
+      JSON.stringify(S().selectedIds) === JSON.stringify([c]) && S().pressHeld === false)
+    S().selectMany([a, b])
+    S().select(a, { press: true, only: true })
+    ok('  alt-press singles it out at once, as before', JSON.stringify(S().selectedIds) === JSON.stringify([a]))
+    S().selectMany([a, b])
+    S().select(a)
+    ok('  and select() without `press` (any other caller) narrows as it always did', JSON.stringify(S().selectedIds) === JSON.stringify([a]))
+    // A group and a loose set selected together: the drag takes all of them.
+    S().selectMany([a, b]); const gid = S().groupSelected('Pair')
+    S().selectMany([a, b, c])
+    S().select(c, { press: true })
+    const before3 = [a, b, c].map(cellOf)
+    S().beginDrag(c); S().dragTo(c, ...at(32, 52)); S().endDrag()
+    const after3 = [a, b, c].map(cellOf)
+    ok('  a group and a loose set selected together drag together too',
+      !!gid && after3.every((cc, k) => cc !== before3[k]), `${before3.join('|')} -> ${after3.join('|')}`)
+    // Onto something NOT selected: snapped back, the lot together.
+    const d = put(50, 10)
+    S().selectMany([a, b])
+    S().select(a, { press: true })
+    const before4 = [a, b].map(cellOf)
+    const dCell = S().items.find((i) => i.id === d).cell
+    const aCell = S().items.find((i) => i.id === a).cell
+    S().beginDrag(a); S().dragTo(a, dCell[0], dCell[1])
+    const blocked = S().dragBlocked
+    S().endDrag()
+    ok('  dragged onto a set not selected, it shows blocked and the lot goes back together',
+      blocked === a && [a, b].map(cellOf).join('|') === before4.join('|'), JSON.stringify({ blocked, aCell, dCell }))
+    const sets = ['BaffleSet', 'CloudSet', 'FlySet', 'PebbleSet', 'TileSet']
+    ok('  every product\'s set presses with `press`, so the selection is kept for the drag',
+      sets.every((f) => /only: !!\(e\.nativeEvent\?\.altKey \?\? e\.altKey\),[\s\S]{0,200}press: true,\s*\}\)/.test(fs.readFileSync(`src/three/${f}.jsx`, 'utf8'))))
+  }
+  reset()
 }
 
 // ---------------------------------------------------------------------------
@@ -2475,16 +2612,18 @@ section('CLOUD SERIES — a picture needs a mapping the files do not have')
     ok('a real design on a shape it is drawn for survives',
       rc({ shape: 'square', size: 1200, family: 'cloud-series', colour: 'CL-01_Blue' })
         .colour === 'CL-01_Blue')
-    ok('a design that does not exist is dropped',
+    // (each replaced by the default, CL-01 Blue — a cloud is never left
+    // without a colour now)
+    ok('a design that does not exist is dropped, for the default',
       rc({ shape: 'square', size: 1200, family: 'cloud-series', colour: 'CL-99_Blue' })
-        .colour === null)
+        .colour === 'CL-01_Blue')
     ok('and so is a colour it is not drawn in',
       rc({ shape: 'square', size: 1200, family: 'cloud-series', colour: 'CL-01_Purple' })
-        .colour === null)
+        .colour === 'CL-01_Blue')
     // A textile key is not a series code and must not survive the family change.
     ok('a fabric key does not survive being called a Cloud Series code',
       rc({ shape: 'square', size: 1200, family: 'cloud-series', colour: 'FB1_Blue_2' })
-        .colour === null)
+        .colour === 'CL-01_Blue')
 
     // The same artwork on all three sizes — asked for that way, and it is what
     // makes one image per design/shape enough.
@@ -2708,9 +2847,11 @@ section('CLOUD SERIES — a picture needs a mapping the files do not have')
     const opened = S().brush
     ok('opening the app puts a cloud brush in hand', opened.type === 'clouds',
       opened.type)
-    ok('and it is BLANK -- the type, and nothing else decided',
+    // (its colour chosen for it since — "add a default colour for clouds when
+    // none is selected")
+    ok('and it is BLANK -- the type, and nothing else decided but its colour',
       opened.params.shape === null && opened.params.size === null
-      && opened.params.colour === null,
+      && opened.params.colour === 'CL-01_Blue',
       JSON.stringify(opened.params))
     ok('so nothing places until it is specified',
       cloudMissingFields(opened.params).length > 0,
@@ -2933,8 +3074,10 @@ section('CLOUD SERIES — a picture needs a mapping the files do not have')
         strays.push(`${f.split('/').pop()}:${m[0]}`)
       }
     }
-    ok('no component names a raw colour, bar the four that must',
-      strays.length === 4
+    // (five since the swatch zoom: a Cloud Series picture is drawn on white
+    // there too, as in its picker and its viewer — see SwatchZoom)
+    ok('no component names a raw colour, bar the five that must',
+      strays.length === 5 && strays.some((x) => x.startsWith('SwatchZoom.jsx:bg-white'))
       && strays.some((x) => x.startsWith('bits.jsx:text-ink-900'))
       && strays.some((x) => x.startsWith('CloudFields.jsx:bg-white'))
       && strays.some((x) => x.startsWith('CloudSeriesViewer.jsx:bg-white'))
@@ -3322,8 +3465,9 @@ section('LAYOUT PRESETS NAME THEIR PRODUCT — baffles and clouds')
     // Filtered, not just gated. Without this a cloud would be shown the baffle
     // presets, which is the old fault with an extra step.
     ok('and it lists only the presets of the product on the brush',
-      /const mine = presetsFor\(product\)/.test(src)
-      && /export const presetsFor = \(type\) => PRESETS\.filter\(\(p\) => \(p\.type \?\? 'baffles'\) === type\)/.test(fs.readFileSync('src/lib/presets.js', 'utf8')),
+      /const mine = presetsShownFor\(product\)/.test(src)
+      && /export const presetsFor = \(type\) => PRESETS\.filter\(\(p\) => \(p\.type \?\? 'baffles'\) === type\)/.test(fs.readFileSync('src/lib/presets.js', 'utf8'))
+      && /export const presetsShownFor = \(type\) => \(PRESET_BARS_HIDDEN\.includes\(type\) \? \[\] : presetsFor\(type\)\)/.test(fs.readFileSync('src/lib/presets.js', 'utf8')),
       'the carousel shows every preset whatever the product')
 
     // ONE CARD EACH, a picture and a name, where it was one dropdown. A card
@@ -3357,12 +3501,14 @@ section('LAYOUT PRESETS NAME THEIR PRODUCT — baffles and clouds')
     const pr = PRESETS.find((x) => x.type === kind)
     reset()
     S().setProduct(kind)
+    const kindBrush = JSON.stringify(S().brush)
     const { placed } = S().applyPreset(pr.key)
     ok(`a ${kind} preset places ${kind}`,
       placed > 0 && S().items.every((it) => it.type === kind),
       `${placed} placed, types ${[...new Set(S().items.map((it) => it.type))].join(',')}`)
-    ok('and the brush adopts it, so placing more by hand continues the look',
-      S().brush.type === kind, S().brush.type)
+    ok('and the brush stays on that product, its fields not filled in by the preset',
+      S().brush.type === kind && JSON.stringify(S().brush) === kindBrush,
+      JSON.stringify(S().brush))
     reset()
   }
 
@@ -3373,7 +3519,10 @@ section('LAYOUT PRESETS NAME THEIR PRODUCT — baffles and clouds')
   // what makes each one the layout it claims to be.
   {
     const cloudPresets = PRESETS.filter((pr) => pr.type === 'clouds')
-    ok('there are five cloud layouts', cloudPresets.length === 5,
+    // Thirteen from pictures (the Sunburst cluster to the Moss circles): the
+    // five plain layouts before them went ("remove cloud presets until
+    // perimeter ring").
+    ok('there are thirteen cloud layouts', cloudPresets.length === 13,
       cloudPresets.map((pr) => pr.key).join(', '))
 
     const run = (key) => {
@@ -3392,86 +3541,13 @@ section('LAYOUT PRESETS NAME THEIR PRODUCT — baffles and clouds')
         items.map((it) => cloudMissingFields(it.params).join('/')).filter(Boolean).join(' '))
     }
 
-    // Each one's own claim, taken from its hint.
-    const drift = run('cloud-circle-drift').items
-    ok('the drift really is at three heights',
-      new Set(drift.map((it) => it.params.drop)).size === 3,
-      [...new Set(drift.map((it) => it.params.drop))].join(','))
-
-    const chequer = run('cloud-chequer').items
-    ok('the chequer really alternates two colours',
-      new Set(chequer.map((it) => it.params.colour)).size === 2,
-      [...new Set(chequer.map((it) => it.params.colour))].join(','))
-    // A CHEQUER, not stripes. Neighbours along a row must differ, which is the
-    // thing that goes wrong when the pattern is keyed on the flat index and a
-    // row happens to hold an even number.
-    {
-      const byRow = new Map()
-      for (const it of chequer) {
-        const row = byRow.get(it.cell[1]) ?? []
-        row.push(it)
-        byRow.set(it.cell[1], row)
-      }
-      const striped = [...byRow.values()].some((row) =>
-        row.length > 1 && new Set(row.map((it) => it.params.colour)).size === 1)
-      ok('and alternates ACROSS each row too, rather than banding', !striped,
-        [...byRow.values()].map((r) => r.length).join(','))
-    }
-
-    // THE PATTERN ITSELF, not the ceiling it happened to land on.
-    //
-    // The check above cannot see the bug it is aimed at. Keying the colour on
-    // the flat index gives stripes only when a row holds an EVEN number of
-    // panels, and this ceiling fits five across -- so an index-keyed chequer
-    // still alternates here, by luck, and the end-to-end test passes. Verified
-    // by making exactly that change and watching nothing fail.
-    //
-    // So `vary` is asked directly: two panels side by side must differ, and two
-    // stacked must differ. That is what a chequer IS, and it holds whatever the
-    // room does.
-    {
-      const pr = PRESETS.find((x) => x.key === 'cloud-chequer')
-      const g = S().grid()
-      const params = pr.product(g)
-      const { ci, cj } = cloudCells(params, g.pitch)
-      const gap = Math.max(0, Math.round((250 / 1000) / g.pitch))
-      // ONE FIXED INDEX for every call. That is the whole discrimination: a
-      // cell-keyed pattern still alternates, an index-keyed one cannot tell
-      // these cells apart at all. Passing a different i per cell let the index
-      // version imitate a chequer and the test passed for nothing -- checked by
-      // making the change and watching it keep passing.
-      const at = (c, r) => pr.vary(params, [100 + c * (ci + gap), 100 + r * (cj + gap)], 0, g).colour
-      ok('neighbours across a row are different colours',
-        at(0, 0) !== at(1, 0), `${at(0, 0)} / ${at(1, 0)}`)
-      ok('and neighbours down a column are too',
-        at(0, 0) !== at(0, 1), `${at(0, 0)} / ${at(0, 1)}`)
-      // The diagonal repeats, which is what makes it a chequer rather than
-      // three colours pretending to be two.
-      ok('while the diagonal comes back to the same one',
-        at(0, 0) === at(1, 1), `${at(0, 0)} / ${at(1, 1)}`)
-    }
-
-    const cluster = run('cloud-cluster').items
-    ok('the cluster is five panels and no more', cluster.length === 5, String(cluster.length))
-    ok('with the centre one hanging lowest',
-      Math.min(...cluster.map((it) => it.params.drop)) < Math.max(...cluster.map((it) => it.params.drop)),
-      cluster.map((it) => it.params.drop).join(','))
-
-    const ring = run('cloud-ring')
-    {
-      const g = S().grid()
-      // Nothing in the middle third in both axes -- which is what "centre left
-      // clear" means and what separates a ring from a field.
-      const inside = ring.items.filter((it) =>
-        it.cell[0] > g.cols / 3 && it.cell[0] < (g.cols * 2) / 3
-        && it.cell[1] > g.rows / 3 && it.cell[1] < (g.rows * 2) / 3)
-      ok('the ring leaves the centre clear', inside.length === 0, `${inside.length} in the middle`)
-      ok('and walks all four edges, not just two',
-        new Set(ring.items.map((it) => it.cell[0])).size > 2
-        && new Set(ring.items.map((it) => it.cell[1])).size > 2,
-        `${new Set(ring.items.map((it) => it.cell[0])).size} columns, `
-        + `${new Set(ring.items.map((it) => it.cell[1])).size} rows`)
-    }
+    // THE FIVE PLAIN ONES ARE GONE — Hexagon field, Circle drift, Chequer,
+    // Centre cluster, Perimeter ring: "remove cloud presets until perimeter
+    // ring". (Their own claims — three heights, a true chequer, a clear centre —
+    // went with them.)
+    ok('the five plain layouts are gone; the bar opens on the Sunburst cluster',
+      ['cloud-hex-field', 'cloud-circle-drift', 'cloud-chequer', 'cloud-cluster', 'cloud-ring'].every((k) => !PRESETS.some((x) => x.key === k))
+      && cloudPresets[0]?.key === 'cloud-sunburst', cloudPresets.map((pr) => pr.key).join(', '))
     reset()
   }
 }
@@ -3496,8 +3572,10 @@ section('FLY — a pinwheel, and 97% of it was hardware nobody can see')
   // modelled. The script still exists; nothing calls it, and this holds that
   // down, because a stray corrected/ folder silently changing what loads is
   // exactly the kind of thing that goes unnoticed.
-  ok('both sizes are there', FLY_MODELS.length === 2, String(FLY_MODELS.length))
-  ok('and they are Fly 4 and Fly 8', flySizes().join(',') === '4,8', flySizes().join(','))
+  // And the single fly since — "1 single fly.fbx" built as Fly-1.glb (SINGLE
+  // FLIES, IN SIXES).
+  ok('all three sizes are there, and the single fly\'s mirrored model beside them', FLY_MODELS.length === 4 && FLY_MODELS.filter((f) => f.mirrored).map((f) => f.id).join() === 'fly-1-mirrored', String(FLY_MODELS.length))
+  ok('and they are the single fly, Fly 4 and Fly 8', flySizes().join(',') === '1,4,8', flySizes().join(','))
 
   for (const f of FLY_MODELS) {
     ok(`${f.id}: the file it names is there`,
@@ -3518,8 +3596,9 @@ section('FLY — a pinwheel, and 97% of it was hardware nobody can see')
       FLY_MODELS.map((f) => f.file).join(', '))
     // Roughly 4.6x and 4.1x on the two models. A number that has moved a lot
     // means the simplifier or the source has changed, and somebody should look.
+    // The two sets; the single fly is not simplified (0.12 M triangles, nothing to save).
     ok('and it is between three and ten times lighter than what was supplied',
-      FLY_MODELS.every((f) => f.tris > 150e3 && f.tris < 1e6),
+      FLY_MODELS.filter((f) => f.size !== 1).every((f) => f.tris > 150e3 && f.tris < 1e6),
       FLY_MODELS.map((f) => `${f.id} ${f.tris.toLocaleString()}`).join(', '))
     // Smaller than what it was built FROM, which is the property that means
     // something. An absolute megabyte limit was a guess and tripped on the
@@ -3705,11 +3784,14 @@ section('FLY — a pinwheel, and 97% of it was hardware nobody can see')
       'two rods in one hole would z-fight')
 
     const scene = fs.readFileSync('src/three/FlySet.jsx', 'utf8')
+    // The run is the drop, plus — for a single fly, which hangs from a ceiling
+    // plate — the gap from the slab down to the top of what hangs (hangGap, 0
+    // for a set).
     ok('the rod is drawn from the slab down to the assembly',
-      /boxGeometry args=\{\[h\.w, drop, h\.d\]\}/.test(scene),
+      /const run = drop \+ \(model\.hangGap \?\? 0\)/.test(scene) && /boxGeometry args=\{\[h\.w, run, h\.d\]\}/.test(scene),
       'the extension is not the length of the drop')
-    ok('positioned at half the drop, so it spans slab to model exactly',
-      /position=\{\[h\.x, -drop \/ 2, h\.z\]\}/.test(scene),
+    ok('positioned at half its run, so it spans slab to model exactly',
+      /position=\{\[h\.x, -run \/ 2, h\.z\]\}/.test(scene),
       'the rod does not meet the ceiling')
     ok('and nothing is drawn at a drop of zero, where the model already touches',
       /drop > 0\.001 && model\?\.hangers/.test(scene),
@@ -3755,8 +3837,8 @@ section('A CLOUD IS 40 MM, AND HANGS WHERE A SLIDER OR A KEYBOARD SAYS')
     const blank = defaultCloudParams()
     ok('a blank cloud already knows its thickness', blank.thickness === 40,
       String(blank.thickness))
-    ok('while everything that IS a question is still unanswered',
-      blank.shape === null && blank.size === null && blank.colour === null,
+    ok('while everything that IS a question is still unanswered — the colour chosen for it',
+      blank.shape === null && blank.size === null && blank.colour === 'CL-01_Blue',
       JSON.stringify([blank.shape, blank.size, blank.colour]))
     ok('and it is not on the list of things still to choose',
       !cloudMissingFields(blank).includes('Thickness'),
@@ -3830,8 +3912,10 @@ section('FOCUS ON A CLOUD — nothing to pick out of it, and that is fine')
     ok('with the cloud panel beside it, not a baffle editor',
       /isCloud \?[\s\S]{0,200}<CloudFields/.test(modal),
       'a cloud in focus gets the wrong editor')
+    // Since "remove single fin edit functionality altogether in baffles", only
+    // a tile block has the switch.
     ok('and no solo toggle, because there is nothing to solo',
-      /const isRun = !isCloud &&/.test(modal),
+      /const isRun = isTile$/m.test(modal),
       'a cloud is offered a Whole/Single switch over one panel')
 
     // In the editor modal now, which is where a set's own buttons went when the
@@ -3853,8 +3937,10 @@ section('FOCUS ON A CLOUD — nothing to pick out of it, and that is fine')
       && !/Focus on what/.test(fs.readFileSync('src/ui/FocusChooser.jsx', 'utf8')))
     // A Fly has one since "we want isolate option for fly too" — see its own
     // section. A Pebble still has none.
+    // (and the whole button hidden for now behind ISOLATE_OFFERED — see
+    // ISOLATE HIDDEN)
     ok('and still not on a Pebble, eight pebbles in one colour',
-      /\{!isPebble && \(/.test(right) && !/\{!isFly && !isPebble && \(/.test(right), 'a Pebble was given a focus view too')
+      /\{ISOLATE_OFFERED && !isPebble && \(/.test(right) && !/!isFly && !isPebble && \(/.test(right), 'a Pebble was given a focus view too')
   }
 
   // The bug this shipped with for one build: isFinRun is a BAFFLE predicate.
@@ -3866,8 +3952,10 @@ section('FOCUS ON A CLOUD — nothing to pick out of it, and that is fine')
       isFinRun({ shape: 'hexagon', size: 1200 }) === true,
       'if this is ever false, the guard below can be relaxed')
     const chooser = fs.readFileSync('src/ui/FocusChooser.jsx', 'utf8')
+    // Tiles alone now: a baffle has no Single fin to ask about ("remove
+    // single fin edit functionality altogether in baffles").
     ok('so the chooser gates on the product TYPE first',
-      /const hasParts = item\?\.type === 'tiles' \|\| item\?\.type === 'baffles'/.test(chooser),
+      /const hasParts = item\?\.type === 'tiles'$/m.test(chooser),
       'the chooser asks isFinRun about products it knows nothing about')
     ok('and a cloud therefore opens straight into focus without being asked',
       /hasParts && \(isTile \|\| isFinRun/.test(chooser))
@@ -3981,13 +4069,13 @@ section("AN EMPTY BRUSH — nothing is chosen for you")
       && empty.colour === null && empty.rot === null && empty.spacing === null,
     JSON.stringify({ ...empty, finOverrides: undefined }))
   ok('and it cannot be placed', !readyToPlace(empty), missingFields(empty).join(', '))
-  // The setting-out first — the direction, then the fin's thickness and
-  // length the spacing is set against, then the spacing — then the height,
-  // then the finish: the order the 6 September meeting gave the tiles, applied
-  // to baffles with the user, with the spacing after the fin as asked.
+  // The fin first — "type, shape, thickness, length, height, alternate
+  // direction option, and everything after that" — then the direction and the
+  // spacing, which still comes after the fin it is set against, then the
+  // finish.
   ok('the fields it wants are named in the order the panel asks them',
     missingFields(empty).join(', ')
-      === 'Shape, Direction, Thickness, Baffle length, Baffle spacing, Baffle height, Series, Colour',
+      === 'Shape, Thickness, Baffle length, Baffle height, Direction, Baffle spacing, Series, Colour',
     missingFields(empty).join(', '))
 
   // Read off the panel's SOURCE, because this one cannot be caught from the
@@ -4040,10 +4128,11 @@ section("AN EMPTY BRUSH — nothing is chosen for you")
   const before = useStore.getState().brush.params
   ok('a fully answered brush is placeable', readyToPlace(before), missingFields(before).join(', '))
 
-  useStore.getState().setBrush({ btype: 'box' })
+  // to VMT: Box, which this used, is withdrawn
+  useStore.getState().setBrush({ btype: 'vmt' })
   const after = useStore.getState().brush.params
   ok('changing the baffle type asks the questions again',
-    !readyToPlace(after) && after.btype === 'box', missingFields(after).join(', '))
+    !readyToPlace(after) && after.btype === 'vmt', missingFields(after).join(', '))
   ok('and nothing is carried over from the product before it',
     after.thickness === null && after.length === null && after.spacing === null,
     JSON.stringify({ t: after.thickness, l: after.length, s: after.spacing }))
@@ -4067,81 +4156,76 @@ section("AN EMPTY BRUSH — nothing is chosen for you")
 }
 
 // ---------------------------------------------------------------------------
-section("A SHAPE SOLD AS A RANGE — Flow's depth")
+const PR_FLOW = await import('../src/lib/presets.js')
+section("FLOW'S HEIGHT — one profile, 75 at the shorter end and 300 at the longer")
 {
-  // Flow comes as one range, 75-300 mm, where Standard and Tapered come as
-  // lists. With one entry there was nothing to pick, so the panel showed a
-  // sentence where every other shape has buttons — which reads as the control
-  // being missing rather than as there being nothing to choose. It gets a
-  // stepper over the range instead.
+  // Flow was read as a range, 75-300 mm, with a stepper to type a depth in
+  // over it. Asked for: "in flow baffle in blade, the 75-300 needs to be a
+  // button, actually 75 is height of shorter end 300 the height of longer
+  // end". One profile, as a taper's are, and a button like theirs.
   const flow = { ...defaultBaffleParams(), btype: 'blade', shape: 'flow' }
   const standard = { ...defaultBaffleParams(), btype: 'blade', shape: 'standard' }
   const tapered = { ...defaultBaffleParams(), btype: 'blade', shape: 'tapered' }
+  const vflow = { ...defaultBaffleParams(), btype: 'vmt', shape: 'flow', thickness: 25 }
 
-  ok('Flow has a free depth range', depthRangeOf(flow)?.min === 75 && depthRangeOf(flow)?.max === 300,
-    JSON.stringify(depthRangeOf(flow)))
-  // EVERY BLADE SHAPE HAS ONE NOW. The published sizes became shortcuts
-  // rather than the whole offer: same product, same tooling, and Flow's own
-  // entry is the evidence that 75-300 is what the process makes. Tapered
-  // starts at 100 because that is where its published profiles start.
-  ok('and so do the shapes with published sizes',
-    depthRangeOf(standard)?.min === 75 && depthRangeOf(standard)?.max === 300
-      && depthRangeOf(tapered)?.min === 100 && depthRangeOf(tapered)?.max === 300,
+  ok('Flow has no range to type in any more — its height is its one profile, 75-300',
+    depthRangeOf(flow) === null && baffleWidths(flow).join() === '75-300',
+    `${JSON.stringify(depthRangeOf(flow))} | ${baffleWidths(flow).join()}`)
+  ok('  75 at the shorter end, 300 at the longer',
+    parseWidth(baffleWidths(flow)[0]).a === 75 && parseWidth(baffleWidths(flow)[0]).b === 300)
+  ok('  and on a VMT, which borrows Blade\'s Flow, the same',
+    depthRangeOf(vflow) === null && baffleWidths(vflow).join() === '75-300')
+  ok('no shape of either collection has a range now',
+    ['vmt', 'blade'].every((bt) => Object.keys(BAFFLE_TYPES[bt].shapes).every((sh) => depthRangeOf({ btype: bt, shape: sh }) === null)))
+  ok('Standard and Tapered have NO range — the sheet\'s heights only',
+    depthRangeOf(standard) === null && depthRangeOf(tapered) === null,
     `${JSON.stringify(depthRangeOf(standard))} | ${JSON.stringify(depthRangeOf(tapered))}`)
-  ok('and only a taper carries a second end',
-    depthRangeOf(tapered).taper === 0.5 && depthRangeOf(standard).taper === undefined
-      && depthRangeOf(flow).taper === undefined)
-  // Blade only — nothing was assumed about the other three types.
   ok('a type sold in fixed sizes still has no range',
     depthRangeOf({ ...defaultBaffleParams(), btype: 'vmt' }) === null
       && depthRangeOf({ ...defaultBaffleParams(), btype: 'box' }) === null
       && depthRangeOf({ ...defaultBaffleParams(), btype: 'embossed' }) === null)
-  ok('the ones sold in fixed sizes still list exactly what the workbook lists',
-    baffleWidths(standard).join(',') === '75,100,150,175,200'
+  ok('the heights are the sheet\'s: Standard 100, 150, 200, 250; Tapered 100-200, 125-225, 150-300',
+    baffleWidths(standard).join(',') === '100,150,200,250'
       && baffleWidths(tapered).join(',') === '100-200,125-225,150-300',
     `${baffleWidths(standard).join(',')} | ${baffleWidths(tapered).join(',')}`)
 
-  // ---- what reconcile does with a free value ------------------------------
-  // It used to snap anything not in the list back to the list's first entry,
-  // which would have made a stepper impossible: every nudge sprang back.
+  // ---- a Flow saved with a typed depth opens at its one profile -------------
   const at = (width) => reconcile({ ...flow, width }).width
-  ok('a depth inside the range is kept', at(200) === 200, String(at(200)))
-  ok('a depth below the range is brought up to it', at(10) === 75, String(at(10)))
-  ok('and one above it is brought down', at(9999) === 300, String(at(9999)))
-  ok('a value between steps lands on one', at(203) === 205, String(at(203)))
-  ok("the range's own text form is read as its deepest point",
-    at('75-300') === 300, String(at('75-300')))
-  ok('so a set saved before this still opens at the depth it had',
-    at('75-300') === 300 && baffleSizeMm({ ...flow, width: at('75-300') }).h === 300,
-    String(baffleSizeMm({ ...flow, width: at('75-300') }).h))
+  ok('a Flow saved at a typed depth (200, 10, 9999, 300, 203) opens at 75-300',
+    [200, 10, 9999, 300, 203].every((w) => at(w) === '75-300'), [200, 10, 9999, 300, 203].map(at).join(','))
+  ok('  its profile, written 75-300, is kept as it is',
+    at('75-300') === '75-300', String(at('75-300')))
+  ok('  the height it is given in its turn is that profile',
+    defaultBaffleHeight({ ...flow, length: 2400 }) === '75-300' && defaultBaffleHeight({ ...flow, length: 1200 }) === '75-300')
+  ok('  and the model is built to its deep end, 300 — as a Flow at 300 always was',
+    baffleSizeMm({ ...flow, width: '75-300' }).h === 300, String(baffleSizeMm({ ...flow, width: '75-300' }).h))
 
-  // ---- a published size is no longer the only answer ----------------------
-  ok('a standard blade takes a depth that is on no list',
-    reconcile({ ...standard, width: 137 }).width === 135,
-    String(reconcile({ ...standard, width: 137 }).width))
-  ok('and is held to the same 75-300',
-    reconcile({ ...standard, width: 9999 }).width === 300
-      && reconcile({ ...standard, width: 1 }).width === 75)
-
-  // A TAPER KEEPS TWO ENDS. One number would make parseWidth answer the same
-  // depth at both, and the extruded profile would come out straight.
+  // ---- Standard and Tapered: a height not listed opens at the NEAREST listed --
+  const std = (width) => reconcile({ ...standard, width }).width
+  ok('a standard blade saved at a typed 137 opens at the nearest listed height, 150',
+    std(137) === 150 && std(175) === 150 && std(9999) === 250 && std(1) === 100 && std(75) === 100,
+    [std(137), std(175), std(9999), std(1), std(75)].join(','))
+  ok('  a listed one is kept', [100, 150, 200, 250].every((w) => std(w) === w))
+  // A TAPER KEEPS TWO ENDS, and the three published profiles are the only ones
   const tap = (width) => reconcile({ ...tapered, width }).width
-  ok('a tapered blade takes a custom depth as a taper, not a flat fin',
-    tap(137) === '100-135', String(tap(137)))
-  ok('the figure is its DEEPEST point', parseWidth(tap(250)).b === 250, tap(250))
-  ok('and the shallow end follows at half of it', tap(250) === '125-250', tap(250))
-  ok('both ends stay inside the range', parseWidth(tap(110)).a >= 100, tap(110))
-  // The half rule reproduces two of the three published profiles exactly; the
-  // third does not sit on it, so it is left alone rather than rewritten.
+  ok('a tapered blade saved at a typed profile opens at the nearest published one, by its deep end',
+    tap('100-135') === '100-200' && tap('125-250') === '125-225' && tap('150-280') === '150-300' && tap(137) === '100-200',
+    [tap('100-135'), tap('125-250'), tap('150-280'), tap(137)].join(' | '))
   ok('a published profile survives verbatim',
     tap('125-225') === '125-225' && tap('100-200') === '100-200'
       && tap('150-300') === '150-300',
     `${tap('125-225')} | ${tap('100-200')} | ${tap('150-300')}`)
 
-  // ---- and the model is sized from it --------------------------------------
-  ok('the depth chosen is the height the model is built to',
-    baffleSizeMm({ ...flow, width: 180 }).h === 180,
-    String(baffleSizeMm({ ...flow, width: 180 }).h))
+  // ---- the form: a button, even alone ---------------------------------------
+  const bf = codeOf(fs.readFileSync('src/ui/BaffleFields.jsx', 'utf8'))
+  ok('the form shows the heights as buttons even when there is one — Flow\'s 75-300 — no sentence in its place',
+    /\{widths\.length >= 1 && \(\s*<Choice/.test(bf) && !/this shape comes in one depth/.test(bf))
+  ok('  at most three across, so the one button is a taper\'s size, not a bar',
+    /cols=\{Math\.min\(5, Math\.max\(3, widths\.length\)\)\}/.test(bf))
+  ok('  and its help says what the two ends are',
+    /p\.shape === 'flow'\s*\? 'How far each fin hangs: 75 mm at its shorter end, 300 mm at its longer end\.'/.test(bf))
+  ok('the Flow run preset is written at the profile',
+    (() => { const fr = PR_FLOW.getPreset('ombre-run').product(S().grid()); return fr.width === '75-300' && reconcile(fr).width === '75-300' })())
 }
 
 // ---------------------------------------------------------------------------
@@ -4372,22 +4456,25 @@ section("COLOUR CORE — 19 colours across 3 weaves, on a CDN we do not own")
   // reconcile has to accept a key as a colour, or picking one snaps back.
   // Blade and Box are the types the workbook offers this family on; VMT is not
   // one of them, which is why this names a blade rather than the default.
-  ok('the workbook offers Colour Core on Blade', BAFFLE_TYPES.blade.families.includes('colour-core-fabric'))
-  ok('and not on VMT', !BAFFLE_TYPES.vmt.families.includes('colour-core-fabric'))
+  // Then "the colored blade will have only colored pet panels": Colour Core
+  // is offered on no baffle now (Box, which had it too, is withdrawn)
+  ok('Colour Core is offered on no baffle type now — the Blade is Coloured PET alone',
+    !BAFFLE_TYPES.blade.families.includes('colour-core-fabric') && !BAFFLE_TYPES.vmt.families.includes('colour-core-fabric'))
 
   const onBlade = reconcile({
     ...defaultBaffleParams(), btype: 'blade', family: 'colour-core-fabric', colour: first.code,
   })
-  ok('a panel key survives reconcile on a blade',
-    onBlade.family === 'colour-core-fabric' && onBlade.colour === first.code,
+  ok('a Blade saved in a Colour Core panel opens in Coloured PET',
+    onBlade.family === 'pet-solid' && COLOUR_FAMILIES['pet-solid'].swatches.some((sw) => sw.code === onBlade.colour),
     `${onBlade.family}/${onBlade.colour}`)
 
-  // and on an imported model, which is held to MODEL_FIN_FAMILIES instead
+  // and on a Blade drawn on its own model file, which wears the Blade's
+  // finishes too now (modelFinFamilies) — it had a longer list of its own
   const onModel = reconcile({
-    ...defaultBaffleParams(), model: 'blade-flow', sizeMm: { l: 1800, w: 16, h: 194 },
+    ...defaultBaffleParams(), model: 'blade-flow', sizeMm: { l: 2400, w: 16, h: 194 },
     family: 'colour-core-fabric', colour: first.code,
   })
-  ok('and on a model', onModel.family === 'colour-core-fabric' && onModel.colour === first.code,
+  ok('and on a Blade on its own model file too', onModel.family === 'pet-solid',
     `${onModel.family}/${onModel.colour}`)
 
   // the crop: the panel's long axis runs along the fin, so nothing ever wraps
@@ -4552,7 +4639,7 @@ section("MODEL SIZE — a model is scaled to the product, not to a slider")
   const sized = (patch) => reconcile({ ...model, ...patch }).sizeMm
 
   ok('length along the fin comes from the catalogue length',
-    sized({ length: 1800 }).l === 1800, JSON.stringify(sized({ length: 1800 })))
+    sized({ length: 2780 }).l === 2780, JSON.stringify(sized({ length: 2780 })))
   ok('thickness across the run comes from the catalogue thickness',
     sized({ thickness: 12 }).w === 12, String(sized({ thickness: 12 }).w))
   ok('face depth comes from the chosen height',
@@ -4566,9 +4653,9 @@ section("MODEL SIZE — a model is scaled to the product, not to a slider")
   ok('a Flow fin is scaled to its deepest point', flow.sizeMm.h === 300, String(flow.sizeMm.h))
 
   // an illegal size cannot be asked for, because it is not stored
-  const absurd = reconcile({ ...model, length: 1800, sizeMm: { l: 99999, w: 0, h: -5 } })
+  const absurd = reconcile({ ...model, length: 2400, sizeMm: { l: 99999, w: 0, h: -5 } })
   ok('a size written by hand is overwritten by the catalogue',
-    absurd.sizeMm.l === 1800 && absurd.sizeMm.w === absurd.thickness,
+    absurd.sizeMm.l === 2400 && absurd.sizeMm.w === absurd.thickness,
     JSON.stringify(absurd.sizeMm))
 
   // the derived value still passes through the store's own bounds
@@ -4612,9 +4699,13 @@ section("FINISH FAMILIES — what an imported model is allowed to wear")
     ok(`${gone} is off the model list`, !MODEL_FIN_FAMILIES.includes(gone))
     ok(`  but still a family in its own right`, !!COLOUR_FAMILIES[gone])
   }
-  ok('a VMT baffle still offers Concrete and Signature Ombre',
-    BAFFLE_TYPES.vmt.families.includes('concrete')
-    && BAFFLE_TYPES.vmt.families.includes('signature-ombre'),
+  // Then "remove signature ombre finish from baffles": VMT, which alone
+  // offered it, does not any more. The family is still defined (above).
+  // ...and then "vmt will only have the wood finished in the series like in
+  // the excel": Concrete is off VMT too
+  ok('a VMT baffle offers Wood Classic alone now — no Concrete, and Signature Ombre on no baffle',
+    JSON.stringify(BAFFLE_TYPES.vmt.families) === '["wood-classic"]'
+    && Object.values(BAFFLE_TYPES).every((bt) => !(bt.families ?? []).includes('signature-ombre')),
     BAFFLE_TYPES.vmt.families.join(','))
   ok('and an Embossed one still offers Solid Colour VMT, which is half its range',
     BAFFLE_TYPES.embossed.families.includes('vmt-solid'),
@@ -4631,11 +4722,25 @@ section("FINISH FAMILIES — what an imported model is allowed to wear")
       String(out.colour))
   }
 
+  // Then "the blade baffle will only have solid coloured pet as its range" —
+  // asked on a picture of a Blade's Series offering all five of this list. A
+  // model wears its TYPE's finishes (modelFinFamilies): every model here is a
+  // type's own file, the Blade's, so a Blade on its file is Solid Coloured PET
+  // alone, and the rest of the old list opens in it.
+  const { modelFinFamilies } = await import('../src/lib/catalog.js')
+  ok('a model set wears its type\'s finishes: a Blade on its own file, Solid Coloured PET alone; the old list only for a model of no type',
+    JSON.stringify(modelFinFamilies(model)) === '["pet-solid"]' && modelFinFamilies({ btype: 'nope' }) === MODEL_FIN_FAMILIES,
+    JSON.stringify(modelFinFamilies(model)))
   for (const family of MODEL_FIN_FAMILIES) {
     const swatch = COLOUR_FAMILIES[family].swatches[0].code
     const out = reconcile({ ...model, family, colour: swatch })
-    ok(`a model set may wear ${family}`, out.family === family, `became ${out.family}`)
-    ok(`  and keeps the colour that came with it`, out.colour === swatch, `became ${out.colour}`)
+    if (family === 'pet-solid') {
+      ok(`a Blade model set may wear ${family}`, out.family === family, `became ${out.family}`)
+      ok(`  and keeps the colour that came with it`, out.colour === swatch, `became ${out.colour}`)
+    } else {
+      ok(`a Blade model set in ${family} opens in Solid Coloured PET, at a colour it publishes`,
+        out.family === 'pet-solid' && COLOUR_FAMILIES['pet-solid'].swatches.some((sw) => sw.code === out.colour), `became ${out.family}/${out.colour}`)
+    }
   }
 
   // the catalogue shortlist still binds a catalogue product
@@ -4742,7 +4847,9 @@ section('PRESETS WITH AN IMPORTED MODEL')
   const MODEL = {
     model: 'blade-flow',
     modelName: 'Baffle Curve 1',
-    sizeMm: { l: 1800, w: 1554, h: 319 },
+    // opened at OPENING_LENGTH, as the picker opens one (2400 now; 1800 before
+    // the baffle collection sheet left 1800 out of every length)
+    sizeMm: { l: OPENING_LENGTH, w: 1554, h: 319 },
     count: 1,
     spacing: 200,
   }
@@ -4790,7 +4897,7 @@ section('PRESETS WITH AN IMPORTED MODEL')
   // them: a cloud preset with a baffle model on the brush lays its own clouds.
   {
     asModel()
-    const { placed } = S().applyPreset('cloud-hex-field')
+    const { placed } = S().applyPreset('cloud-green-hive')
     ok('a cloud preset ignores an imported baffle model and lays clouds',
       placed > 0 && S().items.every((it) => it.type === 'clouds' && !it.params.model),
       `${placed} placed, ${S().items.filter((it) => it.params.model).length} carrying a model`)
@@ -4831,8 +4938,8 @@ section('PRESETS WITH AN IMPORTED MODEL')
   const ownVmt = (q) => q.btype === 'vmt' && (!q.model || BAFFLE_TYPES.vmt.modelsFrom === 'blade')
   ok('with no model chosen a preset still places its own product',
     cat.placed > 0 && S().items.every((it) => ownVmt(it.params) && it.params.family === 'wood-classic'))
-  ok('and still adopts that product as the brush',
-    S().brush.params.family === 'wood-classic' && ownVmt(S().brush.params))
+  ok('and leaves the brush as it was, not that product',
+    S().brush.params.family !== 'wood-classic' || !ownVmt(S().brush.params))
 }
 
 // ---------------------------------------------------------------------------
@@ -5232,10 +5339,10 @@ section('CLOUDS - eleven files, four shapes')
 
   // ---- the specification --------------------------------------------------
   const blank = emptyCloudParams()
-  ok('a cloud brush opens with nothing chosen',
-    blank.shape === null && blank.size === null && blank.colour === null, 'all null')
-  ok('and names all three in the order they are asked',
-    cloudMissingFields(blank).join(' > ') === 'Shape > Size > Design',
+  ok('a cloud brush opens with nothing chosen but its colour, CL-01 Blue',
+    blank.shape === null && blank.size === null && blank.colour === 'CL-01_Blue', JSON.stringify(blank))
+  ok('and names the two still to answer, in the order they are asked',
+    cloudMissingFields(blank).join(' > ') === 'Shape > Size',
     cloudMissingFields(blank).join(' > '))
   // A real artwork code, taken from the manifest rather than written down. It
   // used to be a PET colour; a cloud has no flat range any more, so a spec
@@ -5265,10 +5372,10 @@ section('CLOUDS - eleven files, four shapes')
   // not.
   for (const family of ['cloud-solid', 'pet-solid']) {
     const out = reconcileCloud({ shape: 'square', size: 600, family, colour: 'Red' })
-    ok(`a cloud saved on ${family} comes back on the printed range, unfinished`,
-      out.family === 'cloud-series' && out.colour === null, `${out.family} / ${out.colour}`)
-    ok(`and says so, rather than looking complete`,
-      cloudMissingFields(out).includes('Design'), cloudMissingFields(out).join(','))
+    ok(`a cloud saved on ${family} comes back on the printed range, in its default colour`,
+      out.family === 'cloud-series' && out.colour === 'CL-01_Blue', `${out.family} / ${out.colour}`)
+    ok(`and is complete: nothing left to answer`,
+      cloudMissingFields(out).length === 0, cloudMissingFields(out).join(','))
   }
   ok('the legacy map still names colours PET actually publishes',
     Object.values(LEGACY_CLOUD_COLOURS).every((c) => SW.some((x) => x.code === c)),
@@ -5278,8 +5385,8 @@ section('CLOUDS - eleven files, four shapes')
     reconcileCloud({ shape: 'triangle', size: 600 }).size === null, 'dropped')
   ok('while one it is made in survives',
     reconcileCloud({ shape: 'triangle', size: 900 }).size === 900, '900')
-  ok('and a colour outside the family is dropped',
-    reconcileCloud({ shape: 'square', size: 600, colour: 'Puce' }).colour === null, 'dropped')
+  ok('and a colour outside the family is dropped, for the default',
+    reconcileCloud({ shape: 'square', size: 600, colour: 'Puce' }).colour === 'CL-01_Blue', 'dropped')
   ok('the drop is clamped rather than refused',
     reconcileCloud({ drop: 99 }).drop === CLOUD_DROP.max
       && reconcileCloud({ drop: -1 }).drop === CLOUD_DROP.min, 'clamped')
@@ -5520,6 +5627,7 @@ reset()
   S().setBrush({ count: 4, spacing: 100, thickness: 25 })
   const run = S().placeAt(...at(70, 30))
   S().setProduct('tiles')
+  askTiles()
   S().setBrush({
     ttype: 'wood-classic', size: '600x600', grid: 24, gridColour: 'black', thickness: 25,
     wood: 'WD-NC-05', perforation: 'PF-NC-08',
@@ -5735,22 +5843,24 @@ section("CEILING TILES — choosing one, and placing it")
     blank.size === null && blank.grid === null && blank.thickness === null
       && blank.wood === null && blank.perforation === null, 'all null')
   ok('so nothing can be placed from it yet', !tileReadyToPlace(blank), 'not ready')
-  // THE CLIENT'S ORDER: grid type, grid colour, tile size, thickness, range —
-  // and nothing below the range until there is one, because the face is the
-  // range's own.
+  // THE CLIENT'S ORDER: "size, quantity, type, color, and everything after
+  // that" — tile size, (the count, never outstanding), grid type, grid colour,
+  // thickness, range — and nothing below the range until there is one,
+  // because the face is the range's own.
   ok('and it says the five are outstanding, in the client\'s order, with the range last',
     tileMissingFields(blank).join(' > ')
-      === 'Grid type > Grid colour > Tile size > Thickness > Range',
+      === 'Tile size > Grid type > Grid colour > Tile thickness > VMT Print Series',
     tileMissingFields(blank).join(' > '))
   ok('while a chosen Perforation range adds its own two after them',
     tileMissingFields({ ...blank, ttype: 'perforated' }).join(' > ')
-      === 'Grid type > Grid colour > Tile size > Thickness > Base colour > Perforation',
+      === 'Tile size > Grid type > Grid colour > Tile thickness > Base colour > Perforation',
     tileMissingFields({ ...blank, ttype: 'perforated' }).join(' > '))
-  // Grid is a MODEL choice and asked first now, with its colour straight after.
-  ok('the grid type and its colour are asked first, before the size',
-    tileMissingFields(blank).indexOf('Grid type') === 0
-      && tileMissingFields(blank).indexOf('Grid colour') === 1
-      && tileMissingFields(blank).indexOf('Tile size') === 2,
+  // The size first now, the grid type and its colour straight after it (the
+  // count, between them on screen, always has a value).
+  ok('the size is asked first, then the grid type and its colour',
+    tileMissingFields(blank).indexOf('Tile size') === 0
+      && tileMissingFields(blank).indexOf('Grid type') === 1
+      && tileMissingFields(blank).indexOf('Grid colour') === 2,
     tileMissingFields(blank).join(' > '))
   ok('size is asked BEFORE the finishes, because it picks their folder',
     tileMissingFields({ ...blank, ttype: 'perforated' }).indexOf('Tile size')
@@ -5787,9 +5897,12 @@ section("CEILING TILES — choosing one, and placing it")
     'size' in emptyParamsFor('tiles'), 'present')
   ok('and for anything else it is the baffle brush',
     emptyParamsFor('baffles').btype === 'blade', String(emptyParamsFor('baffles').btype))
-  ok('productMissing asks the tile question of a tile brush',
-    productMissing({ type: 'tiles', params: blank }).length === 5,
-    String(productMissing({ type: 'tiles', params: blank }).length))
+  // the brush is asked its quantity and X × Y too, after the size: nothing
+  // is given ("when i select a size, the quantity and tiles xy fields are
+  // coming pre filled, we dont want that")
+  ok('productMissing asks the tile question of a tile brush — its quantity and X × Y among them',
+    productMissing({ type: 'tiles', params: blank }).join(' > ') === 'Tile size > Quantity > Tiles X × Y > Grid type > Grid colour > Tile thickness > VMT Print Series',
+    productMissing({ type: 'tiles', params: blank }).join(' > '))
   // Grid is asked of the range that has four files, and NOT of the one that has
   // one. Requiring it of both made Univic Strip unplaceable.
   // ---- one side is finished, and it is the one the room sees ---------------
@@ -6005,8 +6118,9 @@ section("CEILING TILES — choosing one, and placing it")
     tileReadyToPlace({
       ttype: 'univicstrip-block', size: '600x600', thickness: 25, wood: 'WD-NC-05', perforation: 'PF-NC-08',
     }), 'ready')
-  ok('and productReady agrees with tileReadyToPlace',
-    productReady({ type: 'tiles', params: full }) === tileReadyToPlace(full)
+  ok('and productReady agrees with tileReadyToPlace, once the brush\'s quantity and X × Y are answered — not before',
+    productReady({ type: 'tiles', params: { ...full, quantity: 16, cols: 4, rows: 4 } }) === tileReadyToPlace(full)
+      && productReady({ type: 'tiles', params: full }) === false
       && productReady({ type: 'tiles', params: blank }) === tileReadyToPlace(blank),
     'agrees')
 
@@ -6087,6 +6201,7 @@ section("CEILING TILES — choosing one, and placing it")
   // exactly like the tile path being broken.
   reset()
   useStore.getState().setProduct('tiles')
+  askTiles()
   ok('switching product switches the brush wholesale',
     useStore.getState().brush.type === 'tiles'
       && useStore.getState().brush.params.btype === undefined,
@@ -6122,13 +6237,32 @@ section("CEILING TILES — choosing one, and placing it")
   })
   // Leaving a range whose FILE is a block drops that file's 4 x 3 rather than
   // laying it out as a field nobody asked for.
-  ok('switching range does not inherit the other range tile count',
-    useStore.getState().brush.params.cols === 1
-      && useStore.getState().brush.params.rows === 1,
+  // (it opened at a 4 x 4 — "keep the x y default as 4 by 4" — and is ASKED
+  // now: "when i select a size, the quantity and tiles xy fields are coming
+  // pre filled, we dont want that")
+  ok('switching range does not inherit the other range tile count: the X × Y is asked again',
+    useStore.getState().brush.params.cols === null
+      && useStore.getState().brush.params.rows === null
+      && productMissing(useStore.getState().brush).includes('Tiles X × Y'),
     `${useStore.getState().brush.params.cols} x ${useStore.getState().brush.params.rows}`)
+  // A block of 2 x 4, the fewest a block may be (8) — a single tile is not a
+  // block any more ("minimum 8 tiles plus multiples of 4").
+  useStore.getState().setBrush({ cols: 2, rows: 4 })
   const oneId = useStore.getState().placeAt(...at(70, 60))
-  const one = useStore.getState().items.find((i) => i.id === oneId)
-  ok('a single Wood Classic tile places on its own', !!oneId, String(oneId))
+  // A placed block goes down as its tiles, each its own piece, all selected
+  // (splitTileBlock): measured here as the block they make together.
+  const blockOf = (ids) => {
+    const its = ids.map((id) => useStore.getState().items.find((i) => i.id === id)).filter(Boolean)
+    if (!its.length) return null
+    const gb = useStore.getState().grid()
+    const fps = its.map((it) => footprint(it, gb))
+    const i0 = Math.min(...fps.map((f) => f.i0)); const j0 = Math.min(...fps.map((f) => f.j0))
+    const ci = Math.max(...fps.map((f) => f.i0 + f.ci)) - i0; const cj = Math.max(...fps.map((f) => f.j0 + f.cj)) - j0
+    return { ...its[0], cell: [i0, j0], ci, cj, rot: 0 }
+  }
+  const oneIds = [...useStore.getState().selectedIds]
+  const one = blockOf(oneIds)
+  ok('a 2 x 4 Wood Classic block places', !!oneId, String(oneId))
   // The module is 632 mm — a 606 mm tile with the rails OUTSIDE it rather than
   // under its edges — and at a millimetre pitch the block reserves exactly
   // that. At the 100 mm cell this used to be, 632 needed SEVEN cells, so two
@@ -6136,27 +6270,29 @@ section("CEILING TILES — choosing one, and placing it")
   // them. That joint is what the pitch was made fine for.
   const wcModel = tileModelFor({ ttype: 'wood-classic', size: '600x600', grid: 24, gridColour: 'black' })
   const gg0 = useStore.getState().grid()
-  ok('a block reserves its MEASURED module, to the millimetre',
-    Math.abs(one.ci * gg0.pitch * 1000 - wcModel.moduleMm.x) < 1
-      && Math.abs(one.cj * gg0.pitch * 1000 - wcModel.moduleMm.z) < 1,
+  ok('a block reserves its MEASURED module, to the millimetre — two across, four down',
+    !!one && Math.abs(one.ci * gg0.pitch * 1000 - 2 * wcModel.moduleMm.x) < 1
+      && Math.abs(one.cj * gg0.pitch * 1000 - 4 * wcModel.moduleMm.z) < 1,
     `${one?.ci} x ${one?.cj} cells vs ${wcModel.moduleMm.x} x ${wcModel.moduleMm.z} mm`)
   ok('and that module is now a round 600, so it lands on any sane grid',
     Math.abs(wcModel.moduleMm.x - 600) < 0.5, wcModel.moduleMm.x.toFixed(1) + ' mm')
   ok('which is six whole cells even at the 100 mm one this used to have',
     Math.abs(wcModel.moduleMm.x / 100 - 6) < 0.01, '6 cells of 100 mm = 600 mm')
 
-  const secondId = useStore.getState().placeAt(...at(77, 60))
-  const second = useStore.getState().items.find((i) => i.id === secondId)
+  // dropped a little past its neighbour's width: it snaps to touch it
+  const secondId = useStore.getState().placeAt(...at(83, 60))
+  const secondIds = [...useStore.getState().selectedIds]
+  const second = blockOf(secondIds)
   if (one && second) {
     const gg = useStore.getState().grid()
     const a = footprintCentre(footprint(one, gg), gg)
     const b = footprintCentre(footprint(second, gg), gg)
     const apart = Math.round(Math.hypot(b[0] - a[0], b[2] - a[2]) * 1000)
-    ok('two tiles side by side sit ONE MODULE apart, not one cell-count apart',
-      Math.abs(apart - wcModel.moduleMm.x) < 1, `${apart} mm`)
+    ok('two blocks side by side sit their width apart — two modules — not a cell-count apart',
+      Math.abs(apart - 2 * wcModel.moduleMm.x) < 1, `${apart} mm`)
     // The joint, which is now the thing a real ceiling has: none. The tee on
     // the seam belongs to both tiles, exactly as it does in the product.
-    const joint = Math.abs(apart - wcModel.moduleMm.x)
+    const joint = Math.abs(apart - 2 * wcModel.moduleMm.x)
     ok('which leaves no joint at all, where it left 68 mm at the 100 mm cell',
       joint < 1, `${joint.toFixed(2)} mm`)
     // And they land on the module LATTICE, not merely near it: a drop anywhere
@@ -6192,7 +6328,7 @@ section("CEILING TILES — choosing one, and placing it")
       e43.length < oneUp.length * 4 * 1.0001 && e43.length < 4 * 0.7,
       `${e43.length.toFixed(3)} m vs ${(4 * 0.7).toFixed(3)} m of cells`)
     ok('the field size is clamped rather than refused',
-      clampField(0) === TILE_FIELD.min && clampField(999) === TILE_FIELD.max
+      clampField(0) === TILE_FIELD.min && clampField(99999) === TILE_FIELD.max
         && clampField(null) === TILE_FIELD.default,
       `${clampField(0)} / ${clampField(999)} / ${clampField(null)}`)
 
@@ -6207,8 +6343,8 @@ section("CEILING TILES — choosing one, and placing it")
     ok('and the schedule counts every tile in the field',
       f43.cols * f43.rows === 12, String(f43.cols * f43.rows))
   }
-  if (secondId) useStore.getState().remove(secondId)
-  if (oneId) useStore.getState().remove(oneId)
+  if (secondId) useStore.getState().removeMany(secondIds)
+  if (oneId) useStore.getState().removeMany(oneIds)
   useStore.getState().setBrush({
     ttype: 'univicstrip-block', size: '600x600', wood: 'WD-NC-05', perforation: 'PF-NC-08',
   })
@@ -7740,7 +7876,8 @@ section('THE VIEW CUBE — instead of the four view buttons, with Home beside it
     /<group onPointerDown=\{stop\} onPointerUp=\{stop\} onPointerMove=\{stop\}>\s*<GizmoViewcube/.test(scene))
   ok('the camera swings round the ceiling to a picked direction, not straight through it',
     // a quarter turn from the arrows is the same swing — see THE VIEW CUBE'S TURN ARROWS
-    /swingStep\(offset\.toArray\(\), to\.toArray\(\), g\.distance\)/.test(scene) && /const g = w\.turn \?\? cubeGoal\(w\.dir, room, lens\)/.test(scene))
+    // at its own distance, or an orthographic camera's standoff (CABLES NEVER CUT SHORT)
+    /swingStep\(offset\.toArray\(\), to\.toArray\(\), swingTo\)/.test(scene) && /const g = w\.turn \?\? cubeGoal\(w\.dir, room, lens\)/.test(scene))
   // Home is the eye-level preset, slid onto the sets since — see HOME, ON THE SETS.
   ok('asking twice still moves it, and Home is the eye-level preset',
     /setGoal\(\(was\) => \(\{ n: was\.n \+ 1, dir \}\)\)/.test(scene)
@@ -7823,8 +7960,9 @@ section('THE NEW GRIDS — 15 mm, 24 mm and Silhouette, re-cut onto a true 600')
 
   // --- offered as a third grid -------------------------------------------------------
   ok('Silhouette is offered as its own grid, after the widths',
-    tileGridsFor('600x600').join() === '15,24,silhouette' && gridLabel('silhouette') === 'Silhouette 15 mm'
-    && gridLabel(24) === 'Tegular 24 mm' && gridLabel(15) === 'Tegular 15 mm')
+    // (renamed since: "15 mm Shadow Line Grid", "24 / 15 mm Exposed T Grid")
+    tileGridsFor('600x600').join() === '15,24,silhouette' && gridLabel('silhouette') === '15 mm Shadow Line Grid'
+    && gridLabel(24) === '24 mm Exposed T Grid' && gridLabel(15) === '15 mm Exposed T Grid')
   const sil = tileModelFor({ ttype: 'wood-classic', size: '600x600', grid: 'silhouette', gridColour: 'black' })
   const fifteen = tileModelFor({ ttype: 'wood-classic', size: '600x600', grid: 15, gridColour: 'black' })
   ok('and picking it picks the Silhouette file, while 15 mm stays the plain 15 mm tee',
@@ -8155,7 +8293,7 @@ section('ONE QUESTION AT A TIME — every field unlocks once the answers above i
 
   // Box, not VMT: VMT has Blade's three shapes now.
   ok('a baffle type with no shapes is never asked for a Shape',
-    keys(baffleRequired({ btype: 'box' })).startsWith('rot'),
+    keys(baffleRequired({ btype: 'box' })).startsWith('thickness'),
     keys(baffleRequired({ btype: 'box' })))
   ok('and one that has them is asked first of all',
     keys(baffleRequired({ btype: 'blade' })).startsWith('shape'),
@@ -8167,13 +8305,13 @@ section('ONE QUESTION AT A TIME — every field unlocks once the answers above i
   ok('a range with a choice of grids is',
     keys(tileRequired({ ttype: 'wood-classic' })).includes('grid'))
   ok('a fabric-faced tile is asked for a Fabric and no Perforation',
-    keys(tileRequired({ ttype: 'designer-textile' })) === 'grid,gridColour,size,thickness,ttype,textile',
+    keys(tileRequired({ ttype: 'designer-textile' })) === 'size,grid,gridColour,thickness,category,textile',
     keys(tileRequired({ ttype: 'designer-textile' })))
   ok('and a veneer one the other way round — the perforated one with its perforation',
-    keys(tileRequired({ ttype: 'perforated' })) === 'grid,gridColour,size,thickness,ttype,wood,perforation',
+    keys(tileRequired({ ttype: 'perforated' })) === 'size,grid,gridColour,thickness,category,wood,perforation',
     keys(tileRequired({ ttype: 'perforated' })))
   ok('and Wood Classic with the veneer alone',
-    keys(tileRequired({ ttype: 'wood-classic' })) === 'grid,gridColour,size,thickness,ttype,wood',
+    keys(tileRequired({ ttype: 'wood-classic' })) === 'size,grid,gridColour,thickness,category,wood',
     keys(tileRequired({ ttype: 'wood-classic' })))
 
   // The same field under the name its range gives it, because the lock says
@@ -8201,10 +8339,13 @@ section('ONE QUESTION AT A TIME — every field unlocks once the answers above i
     ok(`cloud staircase and "still to choose" agree: ${JSON.stringify(spec)}`,
       agrees(cloudRequired, cloudMissingFields, spec))
   }
+  // (a tile's main range, `category`, as reconcileTile writes it off the range)
+  const tcat = (await import('../src/lib/tiles.js')).tileCategoryOf
   for (const spec of [{ ttype: 'wood-classic' }, { ttype: 'univicstrip-block', size: '600x600' },
-    { ttype: 'designer-textile', size: '600x600', grid: 24, gridColour: 'black' }]) {
-    ok(`tile staircase and "still to choose" agree: ${JSON.stringify(spec)}`,
-      agrees(tileRequired, tileMissingFields, spec))
+    { ttype: 'designer-textile', size: '600x600', grid: 24, gridColour: 'black' }, { category: 'arte', size: '600x600' }]) {
+    const withCat = { ...spec, category: spec.category ?? tcat(spec.ttype) }
+    ok(`tile staircase and "still to choose" agree: ${JSON.stringify(withCat)}`,
+      agrees(tileRequired, tileMissingFields, withCat))
   }
   for (const spec of [{ btype: 'blade' }, { btype: 'vmt', thickness: 25 }]) {
     ok(`baffle staircase and "still to choose" agree: ${JSON.stringify(spec)}`,
@@ -8245,7 +8386,8 @@ section('ONE QUESTION AT A TIME — every field unlocks once the answers above i
   for (const [file, chain] of [
     ['src/ui/CloudFields.jsx', 'cloudRequired'],
     ['src/ui/BaffleFields.jsx', 'baffleRequired'],
-    ['src/ui/TileFields.jsx', 'tileRequired'],
+    // the brush's chain (its quantity and X × Y) or a placed block's
+    ['src/ui/TileFields.jsx', 'brush \\? tileBrushRequired\\(p\\) : tileRequired'],
     ['src/ui/FlyFields.jsx', 'flyRequired'],
   ]) {
     const src = fs.readFileSync(file, 'utf8')
@@ -8340,7 +8482,8 @@ section('THE PLACEMENT GHOST — green means it fits, and it has to MEAN it')
 
   {
     const grid = fs.readFileSync('src/three/CeilingGrid.jsx', 'utf8')
-    const ghost = grid.slice(grid.indexOf('function Ghost('), grid.indexOf('function SelectionHalo('))
+    // up to the copy's own ghost (PasteGhost), which is checked with Ctrl/Cmd+C
+    const ghost = grid.slice(grid.indexOf('function Ghost('), grid.indexOf('function PasteGhost('))
     // Through one `colour`, since the X × Y clouds' ghost is a patch per cloud
     // and they all take the same answer.
     ok('the ghost takes its colour from PLACE_COLOUR',
@@ -9170,15 +9313,31 @@ section('ONE FIN, ITS OWN SIZE')
   const fields = codeOf(fs.readFileSync('src/ui/BaffleFields.jsx', 'utf8'))
   const fin = codeOf(fs.readFileSync('src/ui/FinEditor.jsx', 'utf8'))
 
-  ok('the set panel stops offering dimensions while one fin is selected',
-    /const showDims = !forSingleFin/.test(fields)
-    && /\{showDims && \(/.test(fields),
-    'the set panel edits the whole run from under a selected fin again')
-  for (const label of ['Thickness', 'Baffle length', 'Baffle height']) {
-    ok(`and the fin panel asks for ${label} instead`,
-      new RegExp('label="' + label + '"').test(fin),
-      'the fin cannot be given its own')
+  // Then: "when editing baffles, we shouldn't be allowed to change anything
+  // other than the suspension of a single fin". The set's panel is not shown
+  // at all while a fin is picked, and the fin's own offers its height alone.
+  const setEd = codeOf(fs.readFileSync('src/ui/SetEditor.jsx', 'utf8'))
+  // Then "remove single fin edit functionality altogether in baffles": no fin
+  // is picked at all, so the set's panel is always there and no fin panel is.
+  ok('no fin is picked in the editor: the set\'s panels always, no fin picker, no fin panel',
+    /<Panel title="Dimensions & run"( tour="edit-dimensions")?>/.test(setEd) && !/finOpen|FinPicker|FinEditor|selectedFin/.test(setEd)
+    && !/forSingleFin/.test(setEd) && !/forSingleFin/.test(fields),
+    'a single fin can be picked in the set editor again')
+  for (const label of ['Thickness', 'Baffle length', 'Baffle height', 'Show this fin', 'Facing']) {
+    ok(`and the fin panel does not ask for ${label}`,
+      !new RegExp('label="' + label + '"').test(fin),
+      'a single fin can be given its own again')
   }
+  // Then: "make the suspension height in the modal a slider". The fin's panel
+  // is only ever in a modal, so its height is always a slider over the box;
+  // Isolate's whole-set height asks for one too (the editor's already was).
+  ok('the fin\'s suspension height is a slider over the box, and Isolate\'s whole-set one is too',
+    /<SliderStepper\s+value=\{Math\.max\(Math\.round\(\(ov\.drop \?\? p\.drop\) \* 1000\), drop\.min\)\}/.test(fin) && !/<Stepper\b/.test(fin)
+    && /const Control = slider \? SliderStepper : HeightStepper/.test(fields)
+    && /<DropField params=\{p\} onChange=\{onChange\} locked=\{lock\('drop'\)\} slider=\{inFocus\} \/>/.test(fields))
+  ok('  nor for a finish — no picker, nothing it writes but its drop',
+    !/FinishPicker/.test(fin) && (fin.match(/updateFinOf\(/g) ?? []).length === 1
+    && /onChange=\{\(v\) => updateFinOf\(item\.id, index, \{ drop: v \/ 1000 \}\)\}/.test(fin))
   // One thing, one name — it was "Face depth" here and "Baffle height" there.
   ok('under the same name the set uses', !/Face depth/.test(fin))
 
@@ -9397,9 +9556,12 @@ section('ONE FIN, TURNED ROUND')
   const par = codeOf(fs.readFileSync('src/lib/baffle.js', 'utf8'))
   const mf = codeOf(fs.readFileSync('src/lib/modelFins.js', 'utf8'))
 
-  ok('a fin can be turned round', /label="Facing"/.test(fin)
-    && /rotDeg: v \? 180 : 0/.test(fin),
-    'the control is gone')
+  // Then the control went: a single fin's suspension height is all it may
+  // change. A fin turned before that still renders turned — the builders
+  // below still read rotDeg — and Reset to set clears it.
+  ok('a fin is no longer turned round from its panel (its only setting is its height)',
+    !/label="Facing"/.test(fin) && !/rotDeg/.test(fin),
+    'the Facing control is back')
 
   // NOT "Direction": at set level that is which way the RUN lies. Two things
   // under one name in one panel is the fault that had Baffle height calling
@@ -9410,7 +9572,10 @@ section('ONE FIN, TURNED ROUND')
   // BOTH BUILDERS. The model one rotates the instance; the parametric one goes
   // through the same mirror machinery the run's Pattern uses, so a turned fin
   // looks exactly like an alternated one rather than nearly like it.
-  ok('the model builder turns the fin', /fin\.rotation\.y = \(ov\.rotDeg \* Math\.PI\) \/ 180/.test(mf))
+  // The fin's own turn, now added to Alternate mirrored's on a wave or taper
+  // (see ALTERNATE MIRRORED TURNS A WAVE OR A TAPER).
+  ok('the model builder turns the fin',
+    /const yaw = \(ov\.rotDeg \?\? 0\) \+ /.test(mf) && /if \(yaw % 360\) fin\.rotation\.y = \(yaw \* Math\.PI\) \/ 180/.test(mf))
   ok('and the parametric builder reverses it',
     /const turned = Math\.abs\(\(ov\?\.rotDeg \?\? 0\) % 360\) === 180/.test(par),
     'rotDeg is ignored again outside the model path')
@@ -9541,33 +9706,32 @@ section('BAFFLE SPACING — the four on the list, and anything between them')
   }
 }
 
-section('EDGE TO EDGE, CENTRE TO CENTRE — one gap under two names')
+section('EDGE TO EDGE ONLY — the centre-to-centre box taken out')
 {
-  // Asked for: the spacing input branched into two sub-fields.
-  //
-  // They are the same decision one object's width apart: the workbook quotes
-  // the clear gap, a setting-out drawing quotes the pitch.
+  // Asked for first: the spacing input branched into two sub-fields, edge to
+  // edge and centre to centre. Then: "Remove centre to centre spacing input
+  // field in baffles". Edge to edge stays — the workbook's measure, and the
+  // one number stored. The pitch is still worked out where the geometry
+  // needs it, so its sums are still checked below.
   const fields = codeOf(fs.readFileSync('src/ui/BaffleFields.jsx', 'utf8'))
   const bits = codeOf(fs.readFileSync('src/ui/bits.jsx', 'utf8'))
   const cat = codeOf(fs.readFileSync('src/lib/catalog.js', 'utf8'))
 
-  ok('the field names both measures',
-    /<SubLabel>Edge to edge<\/SubLabel>/.test(fields)
-    && /Centre to centre<\/SubLabel>/.test(fields),
-    'one of the two sub-fields is gone')
   const spacingSrc = (fields.split('function SpacingField(')[1] ?? '').split(/\nfunction /)[0]
-  ok('and each has a box of its own',
-    (spacingSrc.match(/<Stepper/g) ?? []).length === 2,
+  ok('the spacing field asks edge to edge, and only that',
+    /<SubLabel>Edge to edge<\/SubLabel>/.test(spacingSrc)
+    && !/Centre to centre/i.test(spacingSrc) && !/pitchOf|gapOf/.test(spacingSrc),
+    'a centre-to-centre box is still there')
+  ok('  one box, for the gap',
+    (spacingSrc.match(/<Stepper/g) ?? []).length === 1
+    && /<Stepper\s+value=\{p\.spacing\}/.test(spacingSrc),
     `${(spacingSrc.match(/<Stepper/g) ?? []).length} steppers in SpacingField`)
+  ok('  and neither its help nor the ceiling\'s limit speaks of centre to centre',
+    /help="The clear gap between fins, edge to edge\."/.test(spacingSrc)
+    && /Limited by the ceiling: this run allows up to \{max\} mm edge to edge\./.test(spacingSrc))
 
-  // ONE STORED NUMBER. Two would eventually disagree, and then nothing on
-  // screen would say which one the run was built to.
-  ok('the pitch is derived, not stored',
-    /value=\{pitchKnown \? pitchOf\(p\) : null\}/.test(fields), 'the pitch is not read from the gap')
-  ok('and writing it writes the gap back',
-    /onChange=\{\(pitch\) => onChange\(\{ spacing: Math\.round\(gapOf\(p, pitch\)\) \}\)\}/.test(fields),
-    'setting the pitch stores something other than the gap')
-  ok('so the brush still carries only a gap',
+  // ONE STORED NUMBER.
+  ok('the brush still carries only a gap',
     !Object.prototype.hasOwnProperty.call(emptyBrushParams(), 'pitch'),
     'a second stored number appeared')
 
@@ -9639,7 +9803,7 @@ section('WHAT ONE SET TAKES ON THE CEILING')
   ok('the face total is gone from the schedule',
     !/totalFaceM2|unitFaceM2|modelQty/.test(store), 'the face is still being computed')
   ok('and from the panel', !/totalFaceM2|absorptive/.test(panel), 'the panel still shows a face')
-  ok('the headline stat is the ceiling instead', /label="Ceiling"/.test(panel))
+  ok('the headline stat is the ceiling instead (a module\'s own area, in the editor)', /label=\{only \? 'Area' : 'Ceiling'\}/.test(panel))
   ok('the schedule says what the selection takes',
     /selected sets take|The selected set takes/.test(panel)
     && /itemArea\(i\)/.test(panel),
@@ -9734,28 +9898,20 @@ section('BAFFLE HEIGHT — the published sizes, and anything between them')
   // They used to be alternatives — a shape had buttons OR a stepper, never
   // both, so a size off the list could not be reached at all.
   ok('both at once rather than one or the other',
-    /\{widths\.length > 1 && \([\s\S]{0,400}\{depthRange && \(/.test(fields),
+    /\{widths\.length >= 1 && \([\s\S]{0,700}\{depthRange && \(/.test(fields),
     'the list and the range are still exclusive')
   ok('and a typed depth starts where the length suggests',
     /startAt=\{defaultDepthMm\(p\) \?\? depthRange\.max\}/.test(fields))
 
   // --- where the first nudge lands ----------------------------------------
   const blade = (shape, length) => ({ ...defaultBaffleParams(), btype: 'blade', shape, length })
-  ok('a twelfth of the fin, snapped to the step',
-    defaultDepthMm(blade('standard', 1200)) === 100
-      && defaultDepthMm(blade('standard', 1800)) === 150
-      && defaultDepthMm(blade('standard', 2400)) === 200
-      && defaultDepthMm(blade('standard', 2780)) === 230,
-    [1200, 1800, 2400, 2780].map((l) => defaultDepthMm(blade('standard', l))).join(','))
-  // Three of the four land exactly on sizes the workbook publishes, which is
-  // what makes it a defensible starting point rather than an arbitrary one.
-  ok('and three of the four are sizes the workbook lists',
-    [1200, 1800, 2400, 2780]
-      .map((l) => defaultDepthMm(blade('standard', l)))
-      .filter((d) => baffleWidths(blade('standard', 1200)).includes(d)).length === 3)
-  ok('a taper never starts below its own minimum',
-    defaultDepthMm(blade('tapered', 1200)) >= 100,
-    String(defaultDepthMm(blade('tapered', 1200))))
+  // No shape has a range now: Flow, the last, is its one 75-300 profile
+  // ("the 75-300 needs to be a button") — see FLOW'S HEIGHT
+  ok('no typed depth to start from on Flow either: its one profile',
+    [1200, 2400, 2780].every((l) => defaultDepthMm(blade('flow', l)) === null),
+    [1200, 2400, 2780].map((l) => defaultDepthMm(blade('flow', l))).join(','))
+  ok('Standard and Tapered have no typed depth to start from: their listed heights only',
+    defaultDepthMm(blade('standard', 2400)) === null && defaultDepthMm(blade('tapered', 1200)) === null)
   ok('and a shape sold in fixed sizes has no starting point to offer',
     defaultDepthMm({ ...defaultBaffleParams(), btype: 'vmt' }) === null)
 
@@ -9771,16 +9927,16 @@ section('BAFFLE HEIGHT — the published sizes, and anything between them')
   S().setBrush({ btype: 'blade' })
   S().setBrush({ shape: 'standard' })
   S().setBrush({ width: 240 })
-  ok('a standard blade keeps a depth that is on no list',
-    S().brush.params.width === 240, String(S().brush.params.width))
+  ok('a standard blade given a height on no list takes the nearest listed one, 250',
+    S().brush.params.width === 250, String(S().brush.params.width))
   ok('and the set is built to it',
-    baffleSizeMm(S().brush.params).h === 240, String(baffleSizeMm(S().brush.params).h))
+    baffleSizeMm(S().brush.params).h === 250, String(baffleSizeMm(S().brush.params).h))
 
   S().setBrush({ shape: 'tapered' })
   S().setBrush({ width: 250 })
   const tp = S().brush.params
-  ok('a tapered one keeps two ends', tp.width === '125-250', String(tp.width))
-  ok('and is measured at its deepest', baffleSizeMm(tp).h === 250, String(baffleSizeMm(tp).h))
+  ok('a tapered one given 250 takes the nearest published profile, two ends kept', tp.width === '125-225', String(tp.width))
+  ok('and is measured at its deepest', baffleSizeMm(tp).h === 225, String(baffleSizeMm(tp).h))
   // The geometry is built from the two ends, so a taper stored as one number
   // would come out of the extruder straight.
   const pw = parseWidth(tp.width)
@@ -9912,7 +10068,7 @@ section('LAYOUTS YOU SAVED YOURSELF')
   // is one it HOLDS — so a ceiling of baffles and clouds appears under both
   // rather than being filed under one and lost from the other.
   ok('the built-in list is filtered by the product it places',
-    /const mine = presetsFor\(product\)/.test(panel))
+    /const mine = presetsShownFor\(product\)/.test(panel))
   ok('and a saved layout by the products it holds',
     /allLayouts\.filter\(\(l\) => layoutProducts\(l\)\.includes\(product\)\)/.test(panel),
     'saved layouts are offered whatever the product')
@@ -10107,7 +10263,7 @@ section('PRINTED TILE FAMILIES — CT1, CT2, …')
   // --- read, not listed ----------------------------------------------------
   ok('the families come off the folders', /function listPatternFamilies/.test(scan))
   ok('and a Type is derived from each', /export function patternType/.test(lib)
-    && /PATTERNS\.order\.map\(patternType\)/.test(lib),
+    && /PATTERNS\.order\.filter\(\(f\) => !tileRangeWithdrawn\(f\)\)\.map\(patternType\)/.test(lib),
     'the ranges are a hardcoded list again')
   // The folder is called CT2; it does not know it is the Arabic range.
   ok('their selling names are catalogue knowledge, not folder names',
@@ -10126,18 +10282,20 @@ section('PRINTED TILE FAMILIES — CT1, CT2, …')
   // grows again every time artwork does. A control that gets taller with the
   // catalogue is one that stops fitting.
   ok('the range is chosen from a dropdown',
-    /<Field label="Range"[\s\S]{0,200}<Select/.test(ui)
-    && !/<Field label="Range"[^>]*>\s*<Choice/.test(ui),
+    /<Field label="VMT Print Series"[\s\S]{0,200}<Select/.test(ui)
+    && !/<Field label="VMT Print Series"[^>]*>\s*<Choice/.test(ui),
     'the Range field is a grid of buttons again')
-  ok('with the printed families captioned inside the list',
-    /label: '— printed —', disabled: true/.test(ui)
-    && /printedTypes\.length && offered\.length > printedTypes\.length/.test(ui),
+  // (the one tile's own list: under the four main ranges now, Arte's
+  // collections captioned "— Arte —" — see THE FOUR MAIN RANGES)
+  ok('with the printed families captioned inside the list, as Arte',
+    /label: '— Arte —', disabled: true/.test(ui)
+    && /\.\.\.\(arte\.length && others\.length \? \[\{ value: '__ranges', label: '— ranges —', disabled: true \}\] : \[\]\)/.test(ui),
     'the caption is shown even when there is nothing to tell apart')
   // Said under the list now, beside the range viewer's button — see THE RANGE
   // VIEWER — rather than in the field's corner.
   ok('and the chosen range says what it is',
     /const ranged = p\.ttype != null/.test(ui)
-    && /<span data-range-hint[^>]*>\s*\{ranged \? tileTypeOf\(p\.ttype\)\.hint : null\}/.test(ui),
+    && /<span data-range-hint[^>]*>\s*\{arte \? 'printed lay-in tile' : ranged \? tileTypeOf\(p\.ttype\)\.hint : null\}/.test(ui),
     'the hint shows a range nobody has chosen')
   ok('the face is one image, not two multiplied',
     /export async function tilePatternTexture/.test(lib)
@@ -10218,21 +10376,17 @@ section('PRINTED TILE FAMILIES — CT1, CT2, …')
         String(reconcileTile({ ttype: fam, size: '600x600', pattern: wrong }).pattern))
     }
     // --- the boards a range is made in ------------------------------------
-    // Embossed is a moulded 40 mm board and comes in nothing else, the same as
-    // the Embossed BAFFLE — which is what makes it a property of the product
-    // rather than a rule about tiles.
+    // Embossed was held to 40 mm, as the Embossed BAFFLE is, until "embossed
+    // tiles are not only for 40mm its for every thickness".
     if (PATTERNS.families.CT6) {
-      ok('Embossed is made in one board only',
-        JSON.stringify(thicknessesForType('CT6')) === '[40]',
+      ok('Embossed tiles are made in every board the range sells',
+        JSON.stringify(thicknessesForType('CT6')) === JSON.stringify(TILE_THICKNESSES),
         JSON.stringify(thicknessesForType('CT6')))
-      // A BOARD IT IS NOT MADE IN DROPS THE RANGE, not the board: the board is
-      // asked first now. Either way there is no 12 mm Embossed tile to order.
-      ok('and a board it is not made in drops the range, not the board',
-        reconcileTile({ ttype: 'CT6', size: '600x600', thickness: 12 }).ttype === null
-          && reconcileTile({ ttype: 'CT6', size: '600x600', thickness: 12 }).thickness === 12,
-        JSON.stringify(reconcileTile({ ttype: 'CT6', size: '600x600', thickness: 12 })))
-      ok('while the one it is made in does',
-        reconcileTile({ ttype: 'CT6', size: '600x600', thickness: 40 }).thickness === 40)
+      ok('and keep the range at 25 mm as at 40',
+        reconcileTile({ ttype: 'CT6', size: '600x600', thickness: 25 }).ttype === 'CT6'
+          && reconcileTile({ ttype: 'CT6', size: '600x600', thickness: 25 }).thickness === 25
+          && reconcileTile({ ttype: 'CT6', size: '600x600', thickness: 40 }).ttype === 'CT6',
+        JSON.stringify(reconcileTile({ ttype: 'CT6', size: '600x600', thickness: 25 })))
     }
     // --- the panels a range is pressed in ---------------------------------
     // Embossed is also made as a 600 x 1200 board, which this catalogue calls
@@ -10389,15 +10543,19 @@ section('ACCOUNTS — sign up, sign in, and which of the two roles')
     /MAX_TRIES/.test(server) && /if \(throttled\(key\)\)/.test(server),
     'the throttle is defined and never consulted')
 
-  // --- the app is behind it ------------------------------------------------
+  // --- the app is NOT behind it, any more ----------------------------------
+  // It was a door in front of the whole app. "lets go with no password login
+  // for now", decided as OPEN, SIGN IN TO SAVE: the configurator opens for
+  // anybody and an account is asked for only to keep a draft.
   const app = codeOf(fs.readFileSync('src/App.jsx', 'utf8'))
-  ok('the configurator is behind the door',
-    /if \(session\.status !== 'in'\) return <SignIn \/>/.test(app),
-    'the app renders whether or not anybody is signed in')
-  // 'unknown' is not 'signed out': /me has not answered yet, and flashing a
-  // login form at somebody already signed in reads as being logged out.
-  ok('and waiting is not the same as being out',
-    /session\.status === 'unknown'/.test(app))
+  ok('the configurator opens for anybody — no door in front of it',
+    !/return <SignIn \/>/.test(app) && !/session\.status/.test(app),
+    'the app is behind a sign-in again')
+  // 'unknown' is still not 'signed out': the bar shows nothing in the account's
+  // place until /me answers, rather than a Sign in that becomes an avatar.
+  const whoSrc = codeOf(fs.readFileSync('src/ui/TopBar.jsx', 'utf8'))
+  ok('and waiting is not the same as being out: nothing in the account\'s place until /me answers',
+    /export function Who\(\{ session \}\) \{\s*if \(session\.user\) return <Account me=\{session\.user\} \/>\s*return session\.status === 'out' \? <SignInButton \/> : null/.test(whoSrc))
 }
 
 // ---------------------------------------------------------------------------
@@ -10413,7 +10571,7 @@ section('THE ACCOUNT IS ONE BUTTON — the bar had started scrolling sideways')
   const bar = codeOf(fs.readFileSync('src/ui/TopBar.jsx', 'utf8'))
 
   ok('the account is one button, not a strip of text',
-    /\{me && <Account me=\{me\} \/>\}/.test(bar)
+    /<Who session=\{session\} \/>\s*<\/div>\s*<\/header>/.test(bar) && /if \(session\.user\) return <Account me=\{session\.user\} \/>/.test(bar)
     && /aria-haspopup="menu"/.test(bar)
     && /h-8 w-8 items-center justify-center rounded-full/.test(bar),
     'the account is spelled out in the bar again')
@@ -10593,7 +10751,7 @@ section('ONE COMMAND STARTS THE APP — and a dead API says so')
   // reading once — not once for /api and again for /assets.
   ok('said once, not per request — or per prefix',
     /let saidDown = false/.test(vite) && /if \(down && !saidDown\)/.test(vite)
-    && /proxy: \{ '\/api': toApi\(\), '\/assets': toApi\(\) \}/.test(vite),
+    && /proxy: \{ '\/ceiling\/api': toApi\(\), '\/api': toApi\(\), '\/assets': toApi\(\) \}/.test(vite),
     'each proxied prefix announces the same dead API again')
   ok('and answers with JSON rather than a body the form cannot read',
     /writeHead\(503, \{ 'content-type': 'application\/json' \}\)/.test(vite))
@@ -10646,7 +10804,9 @@ section('THE ASSETS LIVE OUTSIDE THE FRONTEND — and the API owns their catalog
   const libDir = 'src/lib'
   const lib = Object.fromEntries(fs.readdirSync(libDir).filter((f) => f.endsWith('.js'))
     .map((f) => [f, codeOf(fs.readFileSync(path.join(libDir, f), 'utf8'))]))
-  const readsBase = Object.keys(lib).filter((f) => /import\.meta\.env\??\.BASE_URL/.test(lib[f]))
+  // Bar api.js: the API IS under the app's path (/ceiling/api), so that is the
+  // one module whose answer the app's path is.
+  const readsBase = Object.keys(lib).filter((f) => f !== 'api.js' && /import\.meta\.env\??\.BASE_URL/.test(lib[f]))
   ok('no asset module reads the app\'s own path', readsBase.length === 0, readsBase.join(', '))
   const assetsJs = lib['assets.js']
   ok('the asset base is defined once, and the bucket can move it',
@@ -10711,7 +10871,7 @@ section('THE ASSETS LIVE OUTSIDE THE FRONTEND — and the API owns their catalog
     // lands on a texture that exists, so containment would allow it and the
     // file is really there. The .cache case above proves nothing on its own —
     // there is no .cache yet, so it 404s for being missing.
-    ['a .. that stays inside, onto a real file', 'models/../textures/ceiling-tiles/CT2/CT2-NC-01_595x595.jpg'],
+    ['a .. that stays inside, onto a real file', 'models/../textures/ceiling-tiles/CT1/CT1-NC-01_595x595.jpg'],
     ['Thumbs.db', 'textures/ceiling-tiles/CT2/Thumbs.db'],
     ['a source file by traversal', '..%2F..%2Fapp%2Fpackage.json'],
     ['a malformed escape', '%E0%A4%A.jpg'],
@@ -10729,11 +10889,13 @@ section('THE ASSETS LIVE OUTSIDE THE FRONTEND — and the API owns their catalog
   ok('an asset is served, whole', small.status === 200
     && small.bytes === fs.statSync(`${ASSETS}/textures/baffles/wood-classic/manifest.json`).size,
     `${small.status}, ${small.bytes} bytes`)
-  const head = await ask('textures/ceiling-tiles/CT2/CT2-NC-01_595x595.jpg', { method: 'HEAD' })
+  // Any texture the server holds as a JPEG. It was CT2's, until CT2's prints
+  // were supplied as PNGs (15 Dec); CT1's is still a JPEG.
+  const head = await ask('textures/ceiling-tiles/CT1/CT1-NC-01_595x595.jpg', { method: 'HEAD' })
   ok('with its real type, and HEAD sends no body',
     head.status === 200 && head.head['content-type'] === 'image/jpeg' && head.bytes === 0,
     `${head.status} ${head.head['content-type']} ${head.bytes}`)
-  const again = await ask('textures/ceiling-tiles/CT2/CT2-NC-01_595x595.jpg',
+  const again = await ask('textures/ceiling-tiles/CT1/CT1-NC-01_595x595.jpg',
     { headers: { 'if-none-match': head.head.etag } })
   // `no-cache` means "check first", and the check is this: no body, for a 6 MB texture.
   ok('and an unchanged file is a 304 with nothing in it', again.status === 304 && again.bytes === 0,
@@ -10801,11 +10963,13 @@ section('BAFFLE HEIGHT HAS A DEFAULT — given in its turn')
   ok('a fresh brush still has no height', b({}).width === null)
   ok('nor once shape and thickness are in but length is not',
     b({ shape: 'standard', thickness: 25 }).width === null)
-  // The setting-out is asked above the fin now, so it is part of "its turn".
+  // The fin is asked first now — "type, shape, thickness, length, height" —
+  // so its turn comes as soon as the length is in; the direction and the
+  // spacing are asked after it.
   const out = { rot: 0, spacing: 100 }
-  ok('nor while the direction and spacing above it are still to come',
-    b({ shape: 'standard', thickness: 25, length: 2400 }).width === null
-    && b({ shape: 'standard', rot: 0, thickness: 25, length: 2400 }).width === null)
+  ok('and it comes as soon as the length is in — the direction and spacing are asked after it now',
+    b({ shape: 'standard', thickness: 25, length: 2400 }).width === 200,
+    JSON.stringify(b({ shape: 'standard', thickness: 25, length: 2400 }).width))
   // The order is the panel's own: read off REQUIRED, the list the locks are.
   const storeSrc = codeOf(fs.readFileSync('src/lib/store.js', 'utf8'))
   ok('its turn is read off the same list the panel locks by',
@@ -10814,12 +10978,15 @@ section('BAFFLE HEIGHT HAS A DEFAULT — given in its turn')
 
   // --- in its turn: a published size suited to the length -------------------
   for (const [shape, L, want] of [
-    ['standard', 1200, 100], ['standard', 1800, 150], ['standard', 2400, 200],
-    // a twelfth of 2780 is 230, which nobody sells: the nearest published size
-    ['standard', 2780, 200],
+    // (1800 is no length any more: the baffle collection sheet's are 1200,
+    // 2400 and 2780)
+    ['standard', 1200, 100], ['standard', 2400, 200],
+    // a twelfth of 2780 is 230, which nobody sells: the nearest the sheet
+    // lists, 250 (200 and 250 are 30 and 20 away)
+    ['standard', 2780, 250],
     ['tapered', 2400, '100-200'], ['tapered', 2780, '125-225'],
-    // Flow publishes its range as its one "size", so it gets the depth itself
-    ['flow', 2400, 200],
+    // Flow is its one profile, 75 at the shorter end and 300 at the longer
+    ['flow', 2400, '75-300'],
   ]) {
     ok(`${shape} at ${L} mm opens at ${want}`,
       b({ ...out, shape, thickness: 25, length: L }).width === want, JSON.stringify(b({ ...out, shape, thickness: 25, length: L }).width))
@@ -10830,8 +10997,10 @@ section('BAFFLE HEIGHT HAS A DEFAULT — given in its turn')
     missingFields(b({ ...out, shape: 'standard', thickness: 25, length: 2400 })).join(', '))
 
   // --- the user's answer always wins -------------------------------------------
-  ok('a height you chose is kept', b({ shape: 'standard', thickness: 25, length: 2400, width: 75 }).width === 75)
-  ok('and a custom one too', b({ shape: 'standard', thickness: 25, length: 2400, width: 240 }).width === 240)
+  ok('a height you chose is kept', b({ shape: 'standard', thickness: 25, length: 2400, width: 100 }).width === 100)
+  // no custom one anywhere now: a Flow given a typed depth from before opens
+  // at its one profile
+  ok('and a Flow given a typed depth from before opens at its profile', b({ shape: 'flow', thickness: 25, length: 2400, width: 240 }).width === '75-300')
 
   // --- always a legal answer, on every type a set can be -----------------------
   //
@@ -10947,7 +11116,7 @@ section('THE SERIES SAYS WHEN IT IS NOT CHOSEN — and Colour waits for it')
     (ui.match(/\{ value: '', label: 'Choose a series…' \}/g) ?? []).length === 2,
     'a Series with nothing chosen shows a family as if it were')
   ok('and the brush shows the series it actually has',
-    /family=\{blank \? p\.family : \(chosen \? p\.family : MODEL_FIN_FAMILIES\[0\]\)\}/.test(ui))
+    /family=\{blank \? p\.family : \(chosen \? p\.family : modelFinFamilies\(p\)\[0\]\)\}/.test(ui))
   // Colour is a gated field like the rest, so only the topmost locked field
   // says what it is waiting on — one explanation, never two.
   ok('Colour waits on the Series, through the panel\'s own locks',
@@ -11022,8 +11191,10 @@ section('UNIVIC STRIP IS A CEILING-TILE RANGE — one photo per lay-in tile')
   ok('made in the sizes its folder holds', JSON.stringify(t?.sizes) === '["600x600"]', JSON.stringify(t?.sizes))
   const offered = tileTypesOffered().map((x) => x.id)
   const firstPrinted = offered.findIndex((id) => /^CT\d+$/.test(id))
-  ok('offered among the ranges, ahead of the printed families',
-    offered.indexOf('univicstrip') > 0 && offered.indexOf('univicstrip') < firstPrinted, offered.join(','))
+  // Then withdrawn: "Vic Strip is no longer an option for ceiling tiles". The
+  // range is still known — a saved block draws as it did — but not offered.
+  ok('no longer offered among the ranges (withdrawn), though still a known range',
+    !offered.includes('univicstrip') && firstPrinted > 0 && tileRangeWithdrawn('univicstrip') && !!t, offered.join(','))
   // The block model is set aside, not lost — and a layout naming the range
   // gets the lay-in tile, because `univicstrip` is the family's name now.
   ok('the old block model is hidden, but still there',
@@ -11053,8 +11224,10 @@ section('UNIVIC STRIP IS A CEILING-TILE RANGE — one photo per lay-in tile')
     && /d\.isDirectory\(\) && SIZE_DIR_RE\.test\(d\.name\)/.test(builderSrc2),
     'Univic Strip vanishes from ceiling tiles at the next rebuild')
   const tileUi = codeOf(fs.readFileSync('src/ui/TileFields.jsx', 'utf8'))
+  // (Arte is the printed families but Nest; a photographed one is not Arte's)
   ok('the panel lists it with the ranges and asks for a Colour',
-    /t\.range === 'pattern' && t\.printed !== false/.test(tileUi)
+    /return t \? t\.printed !== false : \/\^CT\\d\+\$\/\.test\(String\(id\)\)/.test(codeOf(fs.readFileSync('src/lib/tiles.js', 'utf8')))
+    && !(await import('../src/lib/tiles.js')).isArteFamily('univicstrip')
     && /label=\{PHOTO_FAMILIES\[family\]\?\.field \?\? 'Pattern'\}/.test(tileUi),
     'Univic Strip is filed under "printed", or asks for a Pattern')
 
@@ -11174,10 +11347,13 @@ section('A PENCIL ON HOVER — and the editor is a modal, not the right panel')
   // With no right panel the pencil is the only way into a selection's tools,
   // so on a set that is one of SEVERAL selected it keeps them all.
   S().select('c1')
-  ok('clicking a grouped set selects its group', JSON.stringify(S().selectedIds) === '["c1","f1"]',
-    JSON.stringify(S().selectedIds))
+  // (In any order: the one clicked goes last, as the anchor.)
+  const members = () => JSON.stringify([...S().selectedIds].sort())
+  ok('clicking a grouped set selects its group, the one clicked its anchor',
+    members() === '["c1","f1"]' && S().selectedId === 'c1',
+    JSON.stringify({ sel: S().selectedIds, anchor: S().selectedId }))
   ok('and the pencil on one of them edits the whole selection',
-    S().openEditor('f1') === true && S().editId === 'f1' && JSON.stringify(S().selectedIds) === '["c1","f1"]',
+    S().openEditor('f1') === true && S().editId === 'f1' && members() === '["c1","f1"]',
     JSON.stringify(S().selectedIds))
   S().closeEditor()
   ok('while the pencil on a set outside it narrows to that set',
@@ -11209,54 +11385,48 @@ section('A PENCIL ON HOVER — and the editor is a modal, not the right panel')
     && /const stop = \(e\) => e\.stopPropagation\(\)/.test(chip),
     'a press on the chip selects, drags or orbits whatever is behind it')
   // Asked for: "only when you click the pencil icon will it open the edit
-  // modal, else not". The pencil is the one button; the label lets every
-  // event through to the model behind it, because it sits over the middle of
-  // the set — where a click selects it and a press grabs it to drag.
+  // modal, else not"; and since, "only edit should be seen when hovering over
+  // model" — the button is the whole chip, and nothing around it takes a click.
   const pencilBtn = chip.slice(chip.indexOf('<button'), chip.indexOf('</button>'))
-  const label = chip.slice(chip.indexOf('</button>'))
+  const after = chip.slice(chip.indexOf('</button>'), chip.indexOf('</Html>'))
   const wrapper = chip.slice(chip.indexOf('<Html'), chip.indexOf('<button'))
-  ok('only the pencil opens the editor',
+  ok('only the button opens the editor',
     /data-edit-pencil=\{item\.id\}/.test(pencilBtn) && /openEditor\(item\.id,/.test(pencilBtn)
-    && !/onClick|openEditor/.test(wrapper) && !/onClick|openEditor|<button/.test(label)
-    // and the name and code are OUTSIDE it — a button closed after the label
-    // would carry every check above and make the whole chip clickable again
-    // (the visible text, not the aria-label, whose template says `${name}`)
-    && />\{name\}<\/span>/.test(label) && !/>\{name\}<\/span>|\{code\}\{code &&/.test(pencilBtn),
-    'the label or the chip around the pencil opens the editor too')
-  ok('and the rest of the chip passes the pointer through to the model',
+    && !/onClick|openEditor/.test(wrapper) && !/onClick|openEditor|<button/.test(after),
+    'the chip around the button opens the editor too')
+  ok('and the wrapper passes the pointer through to the model',
     /<Html [^>]*style=\{\{ pointerEvents: 'none' \}\}/.test(wrapper)
-    && /data-edit-chip=\{item\.id\}[\s\S]*'pointer-events-none /.test(wrapper)
+    && /data-edit-chip=\{item\.id\}[\s\S]*"pointer-events-none select-none"/.test(wrapper)
     && /'pointer-events-auto /.test(pencilBtn),
-    'the label swallows clicks meant for the set under it, or the pencil cannot be clicked')
+    'the wrapper swallows clicks meant for the set under it, or the button cannot be clicked')
   ok('holds the hover while the pointer is on it',
     /onPointerEnter=\{\(\) => hover\(item\.id, \{ hold: true \}\)\}/.test(chip)
     && /onPointerLeave=\{\(\) => unhover\(item\.id, \{ release: true \}\)\}/.test(chip))
-  ok('says the name and the design code, and opens the editor from where it was clicked',
-    /const \{ name, code, more \} = itemLabel\(item\)/.test(chip) && /\{name\}<\/span>/.test(chip)
-    && /\{code\}\{code && more > 0/.test(chip)
-    && /openEditor\(item\.id, \{ x: e\.clientX, y: e\.clientY \}\)/.test(chip))
-  ok('on one of several selected it says the pencil edits them all',
-    /s\.selectedIds\.length > 1 && s\.selectedIds\.includes\(item\.id\) \? s\.selectedIds\.length : 0/.test(chip)
-    // The words a sighted user reads, not the aria-label, which says it too.
-    && /\{together > 0 && `\$\{code \? ' · ' : ''\}\$\{together\} selected`\}/.test(chip))
-  // Asked for: "make the hover text and div a little smaller over all."
+  // "only edit should be seen": no name, no code, no "N selected" on screen —
+  // they are still READ OUT (aria-label), and the editor says them
+  ok('says nothing but "Edit" — the name, code and count are spoken, not shown',
+    !/>\{name\}<|\{code\}\{code &&|\{together > 0 &&/.test(chip)
+    && /aria-label=\{together \? `Edit the \$\{together\} selected` : `Edit \$\{name\}\$\{code \? `, \$\{code\}` : ''\}`\}/.test(pencilBtn)
+    && /const \{ name, code \} = itemLabel\(item\)/.test(chip)
+    && !/\btitle=/.test(pencilBtn),
+    'the label is back, or the button lost its spoken name')
+  ok('on one of several selected its spoken name says it edits them all',
+    /s\.selectedIds\.length > 1 && s\.selectedIds\.includes\(item\.id\) \? s\.selectedIds\.length : 0/.test(chip))
+  // "make that button a lil bigger": 28 px high, 12 px type, a 14 px pencil —
+  // it was 20, 10 and 12
   const sizes = (chip.match(/text-\[(\d+)px\]/g) ?? []).map((t) => +t.match(/\d+/)[0])
-  ok('and it is small: 10 px and 9 px type, a 20 px pencil, no wider than 200 px',
-    JSON.stringify(sizes) === '[10,9]' && /h-5 w-5 shrink-0/.test(chip) && /max-w-\[200px\]/.test(chip),
+  ok('and a little bigger than it was: 28 px high, 12 px type, a 14 px pencil',
+    JSON.stringify(sizes) === '[12]' && /'pointer-events-auto flex h-7 /.test(pencilBtn)
+    && /<PencilIcon className="h-3\.5 w-3\.5 shrink-0" \/>/.test(pencilBtn) && !/\bh-5\b/.test(chip),
     JSON.stringify(sizes))
   // Asked for: "if the pencil icon is out of edge of model, when I try to bring
-  // my mouse over the pencil button ... the hover div disappears". The chip was
-  // centred on the set, which left the pencil up to 100 px off-centre — off a
-  // narrow or distant model. The PENCIL is what lands on the set's middle now,
-  // and the middle of a set always projects inside its outline.
-  ok('the pencil, not the chip, sits on the middle of the set',
+  // my mouse over the pencil button ... the hover div disappears". The button
+  // is the whole chip now, so it is CENTRED on the middle of the set, which
+  // always projects inside its outline.
+  ok('the button is centred on the middle of the set',
     !/<Html [^>]*\bcenter\b/.test(wrapper)
-    && /style=\{\{ transform: `translate\(-\$\{PENCIL_CENTRE_PX\}px, -50%\)` \}\}/.test(wrapper),
-    'the chip is centred on the set again, and the pencil can sit off the model')
-  ok('shifted by exactly the border, the padding and half the pencil',
-    /export const PENCIL_CENTRE_PX = 1 \+ 2 \+ 20 \/ 2/.test(chip)
-    && /'border border-line /.test(wrapper) && / pl-0\.5 /.test(wrapper) && /h-5 w-5 shrink-0/.test(pencilBtn),
-    'the offset no longer matches the chip it is shifting')
+    && /style=\{\{ transform: 'translate\(-50%, -50%\)' \}\}/.test(wrapper) && !/PENCIL_CENTRE_PX/.test(chip),
+    'the button sits off the middle of the set again')
   // RULES OF HOOKS. The chip's "N selected" hook first went in below its early
   // return: React threw "Rendered more hooks than during the previous render"
   // the moment a chip went from hidden to shown, and only the browser saw it.
@@ -11287,20 +11457,25 @@ section('A PENCIL ON HOVER — and the editor is a modal, not the right panel')
 
   const modal = codeOf(fs.readFileSync('src/ui/EditModal.jsx', 'utf8'))
   ok('the modal holds every product\'s fields',
-    /<TileEditor item=\{item\} \/>/.test(modal) && /<CloudFields params=\{item\.params\}/.test(modal)
+    /<TileEditor item=\{item\} printOnly \/>/.test(modal) && /<CloudFields params=\{item\.params\}/.test(modal)
     && /<FlyFields placed params=\{item\.params\}/.test(modal) && /<SetEditor item=\{item\} \/>/.test(modal))
-  // Beside the set, and as tall as the workspace allows: opened level with the
-  // click it was cut to half height, the tile fields behind a scrollbar.
-  ok('stands beside the set, centred top to bottom rather than level with the click',
-    /x < box\.width \/ 2 \? x \+ GAP : x - GAP - WIDTH/.test(modal)
+  // Beside the set first; then "when opening the edit modal, the edit modal
+  // will open on the far right by default". As tall as the workspace allows:
+  // opened level with the click it was cut to half height, the tile fields
+  // behind a scrollbar.
+  ok('opens at the far right of the workspace, wherever the set is, centred top to bottom rather than level with the click',
+    /function placement\(box\) \{\s*const maxHeight = Math\.max\(0, box\.height - 2 \* PAD\)\s*return \{ left: Math\.max\(PAD, box\.width - WIDTH - PAD\), maxHeight \}\s*\}/.test(modal)
+    && /if \(box\) setPos\(placement\(box\)\)/.test(modal) && !/\bGAP\b/.test(modal)
     && /top: '50%', transform: 'translateY\(-50%\)'/.test(modal) && !/y - 140/.test(modal))
+  ok('  and each opening starts there again, a drag kept only until the next',
+    /\}, \[anchor\]\)/.test(modal) && /setMoved\(null\)\s*place\(\)/.test(modal))
   ok('is a dialog, and closes when its set goes',
     /role="dialog"/.test(modal) && /aria-modal="(?:true|false)"/.test(modal)
     && /if \(editId && !item\) closeEditor\(\)/.test(modal))
   // Everything the right panel held: the set's editor, the group tools for a
   // multi-selection, and the schedule.
   ok('it holds what the right panel did — the group tools and the schedule as well',
-    /multi \? <GroupPanel \/>/.test(modal) && /tab === 'schedule' \? <Schedule \/>/.test(modal)
+    /multi \? <GroupPanel \/>/.test(modal) && /tab === 'schedule' \? <Schedule only=\{multi \? picked : \[item\]\} \/>/.test(modal)
     && /const multi = selectedIds\.length > 1 && selectedIds\.includes\(editId\)/.test(modal),
     'the group tools or the schedule were left behind with the panel')
   ok('as two tabs a screen reader can tell apart',
@@ -11368,8 +11543,10 @@ section('WOOD CLASSIC AND PERFORATION ARE TWO RANGES — and saved ceilings keep
 
   // --- the two ranges ---------------------------------------------------------------
   const offered = tileTypesOffered()
-  ok('both are offered, side by side: Wood Classic, then Perforation',
-    JSON.stringify(offered.slice(0, 2).map((t) => [t.id, t.label])) === '[["wood-classic","Wood Classic"],["perforated","Perforation"]]',
+  // (named "Wood Classics" and "Wood Perforations" since — two of the four
+  // main ranges)
+  ok('both are offered, side by side: Wood Classics, then Wood Perforations',
+    JSON.stringify(offered.slice(0, 2).map((t) => [t.id, t.label])) === '[["wood-classic","Wood Classics"],["perforated","Wood Perforations"]]',
     JSON.stringify(offered.slice(0, 2).map((t) => t.label)))
   ok('the same tile under both — same veneers, same models',
     TILE_TYPES.perforated.range === TILE_TYPES['wood-classic'].range && !TILE_TYPES.perforated.model
@@ -11387,6 +11564,7 @@ section('WOOD CLASSIC AND PERFORATION ARE TWO RANGES — and saved ceilings keep
   // --- the brush, switching between them -------------------------------------------------
   useStore.setState({ items: [], selectedIds: [], selectedId: null })
   S().setProduct('tiles')
+  askTiles()
   S().setBrush({ ttype: 'perforated', size: '600x600', grid: 24, gridColour: 'black', thickness: 25, wood: 'WD-NC-05', perforation: 'PF-NC-08' })
   S().setBrush({ ttype: 'wood-classic' })
   ok('Perforation to Wood Classic keeps the veneer and drops the holes',
@@ -11414,7 +11592,7 @@ section('WOOD CLASSIC AND PERFORATION ARE TWO RANGES — and saved ceilings keep
     migrateTileParams(old, 4).ttype === 'wood-classic')
   // Through the store, the way a file, a saved layout, a share link and a
   // reload all arrive: a version-3 document loaded with fromJSON.
-  S().setBrush({ ttype: 'perforated', size: '600x600', grid: 24, gridColour: 'black', thickness: 25, wood: 'WD-NC-05', perforation: 'PF-NC-08', cols: 2, rows: 2 })
+  S().setBrush({ ttype: 'perforated', size: '600x600', grid: 24, gridColour: 'black', thickness: 25, wood: 'WD-NC-05', perforation: 'PF-NC-08', cols: 2, rows: 4 })
   const pid = S().placeAt(3000, 3000)
   ok('a Perforation block can be placed', !!pid)
   const v4 = JSON.parse(JSON.stringify(S().toJSON()))
@@ -11501,6 +11679,7 @@ section('A BLOCK IS OUTLINED AS A BLOCK — and a veneer block wears no artwork'
     reconcileTile({ ttype: 'CT5', size: '600x600', grid: 24, gridColour: 'black', thickness: 25, patternSet: 'CT5-NC-02' }).patternSet === 'CT5-NC-02')
   useStore.setState({ items: [], selectedIds: [], selectedId: null })
   S().setProduct('tiles')
+  askTiles()
   S().setBrush({ ttype: 'CT5', size: '600x600', grid: 24, gridColour: 'black', thickness: 25, patternSet: 'CT5-NC-01', pattern: 'CT5-NC-01_1' })
   S().setBrush({ ttype: 'wood-classic' })
   ok('changing the brush from Floral to Wood Classic leaves no Floral behind',
@@ -11692,11 +11871,14 @@ section('FLORAL COMES IN SETS OF FOUR — picked a panel at a time, or all four 
   // should read x, y. As a PREFIX — "X 2" — because the field's suffix slot
   // would have said "2 x", which reads as two times.
   // Then: typed rather than stepped, with an axis icon in front of each.
-  ok('the Tiles inputs read X and Y in front of the number, each with a name of its own',
-    /prefix=\{<AxisIcon axis="x" \/>\}\s*ariaLabel="Tiles across \(X\)"\s*onChange=\{\(cols\) => onChange\(\{ cols \}\)\}/.test(fieldsSrc)
-    && /prefix=\{<AxisIcon axis="y" \/>\}\s*ariaLabel="Tiles down \(Y\)"\s*onChange=\{\(rows\) => onChange\(\{ rows \}\)\}/.test(fieldsSrc)
-    && !/unit="(across|down)"/.test(fieldsSrc),
-    'the Tiles inputs still say across / down, or X and Y are on the wrong ones')
+  // And then "instead of X Y thing, can we have something like a table
+  // selector? like in word?": a grid, both counts set by one click — now in a
+  // modal, the grid the quantity each way (see THE X × Y AS A TABLE PICKER).
+  ok('the Tiles X × Y is the table picker, X and Y set together through setCount',
+    /<TablePicker\s*cols=\{xyChosen \? nx : null\} rows=\{xyChosen \? nz : null\}\s*span=\{brush \? pickerSpan\(quantity, TILE_FIELD\.max\) : Math\.max\(TILE_FILL_MAX, nx, nz\)\}\s*one="tile" many="tiles" label="Tiles X × Y"/.test(fieldsSrc)
+    && /onPick=\{setCount\}/.test(fieldsSrc)
+    && !/ariaLabel="Tiles (across|down)/.test(fieldsSrc) && !/unit="(across|down)"/.test(fieldsSrc),
+    'the Tiles X × Y is not the picker')
   const stepperSrc = codeOf(fs.readFileSync('src/ui/bits.jsx', 'utf8'))
   ok('and the stepper draws the prefix before the input, the unit after',
     stepperSrc.indexOf('{prefix && (') < stepperSrc.indexOf('aria-label={ariaLabel}')
@@ -11723,15 +11905,31 @@ section('FLORAL COMES IN SETS OF FOUR — picked a panel at a time, or all four 
   if (tilesReady) {
     useStore.setState({ items: [], groups: [], selectedIds: [], selectedId: null })
     S().setProduct('tiles')
-    S().setBrush({ ...base, patternSet: 'CT5-NC-03', pattern: 'CT5-NC-03_1', cols: 2, rows: 2 })
+    askTiles()
+    // 2 x 4, the set twice over: a block is 8 tiles or more, in fours
+    S().setBrush({ ...base, patternSet: 'CT5-NC-03', pattern: 'CT5-NC-03_1', cols: 2, rows: 4 })
     const id = S().placeAt(3000, 3000)
-    const it = S().items.find((i) => i.id === id)
-    ok('placed, the whole pattern is ONE 2 x 2 block wearing the set',
-      !!it && it.params.patternSet === 'CT5-NC-03' && it.params.cols === 2 && it.params.rows === 2,
-      JSON.stringify(it?.params && { s: it.params.patternSet, c: it.params.cols, r: it.params.rows }))
-    useStore.setState({ items: [], selectedIds: [], selectedId: null })
+    // laid as its 8 tiles, each its own piece: each wears the quarter of the
+    // set its place in the block did (setQuarter), so the set still meets
+    const tiles8 = S().items.filter((i) => S().selectedIds.includes(i.id))
+    const g8 = S().grid()
+    const i0 = Math.min(...tiles8.map((t) => t.cell[0])); const j0 = Math.min(...tiles8.map((t) => t.cell[1]))
+    const quarterOk = tiles8.every((t) => {
+      const ci = Math.round((t.cell[0] - i0) / t.ci); const cj = Math.round((t.cell[1] - j0) / t.cj)
+      return t.params.pattern === `CT5-NC-03_${setQuarter(cj * 2 + ci, 2, 4)}` && t.params.patternSet === null
+    })
+    ok('placed, the set goes down as its 8 tiles, each its own piece wearing its quarter of the set — so it still meets',
+      !!id && tiles8.length === 8 && tiles8.every((t) => t.params.cols === 1 && t.params.rows === 1) && quarterOk
+      && new Set(tiles8.map((t) => t.params.pattern)).size === 4 && g8.pitch > 0,
+      JSON.stringify(tiles8.map((t) => [t.cell, t.params.pattern])))
+    // "when placing models, make them ungrouped by default" (it was "they
+    // should be grouped on placing (they can be ungrouped later on)")
+    ok('  the 8 land ungrouped, all of them selected — each its own piece',
+      tiles8.every((t) => !t.groupId) && S().groups.length === 0 && S().selectedIds.length === 8,
+      JSON.stringify(S().groups))
+    useStore.setState({ items: [], groups: [], selectedIds: [], selectedId: null })
   } else {
-    ok('placed, the whole pattern is ONE 2 x 2 block wearing the set', false, 'no tile model loaded to place on')
+    ok('placed, the set goes down as its 8 tiles, each its own piece wearing its quarter of the set — so it still meets', false, 'no tile model loaded to place on')
   }
 }
 
@@ -11769,7 +11967,8 @@ section('THE CLIENT\'S ORDER — ceiling, X x Y, grid type, grid colour, size, t
   // the presets to the carousel.)
   ok('the product\'s fields sit directly below it — the product is chosen in the corner',
     !/<Panel title="Product">/.test(left)
-    && !/<Panel/.test(left.slice(left.indexOf('<CeilingZone />') + 1, left.indexOf('<Panel title={')))
+    && !/<Panel/.test(left.slice(left.indexOf('<CeilingZone />') + 1, left.search(/<Panel\s+(tour="form"\s+)?title=\{/)))
+    && left.search(/<Panel\s+(tour="form"\s+)?title=\{/) > left.indexOf('<CeilingZone />')
     && left.indexOf('<CeilingZone />') < left.indexOf('<TileFields')
     && left.indexOf('<TileFields') < left.indexOf('<Panel title="Tool"'),
     'a panel is back between the ceiling and the product\'s fields, or the fields moved')
@@ -11779,33 +11978,40 @@ section('THE CLIENT\'S ORDER — ceiling, X x Y, grid type, grid colour, size, t
 
   // --- the panel, in that order ----------------------------------------------
   const at = (s) => panel.indexOf(s)
-  const marks = ['label="Tiles X × Y"', 'label="Grid type"', 'label="Grid colour"',
-    'label="Tile size"', 'label="Thickness"', 'label="Range"', '<PatternSetPicker', 'label="Base colour"']
+  // "size, quantity, type, color, and everything after that".
+  const marks = ['label="Tile size"', 'label="Tiles X × Y"', 'label="Grid type"', 'label="Grid colour"',
+    'label="Tile thickness"', 'label="VMT Print Series"', '<PatternSetPicker', 'label="Base colour"']
   ok('the tile panel asks them in the client\'s order, the range\'s own face last',
     marks.every((m) => at(m) >= 0) && marks.every((m, i) => i === 0 || at(marks[i - 1]) < at(m)),
     marks.map((m) => `${m.replace(/label=|"/g, '')}@${at(m)}`).join(' '))
-  ok('and the required list is the same order, the range after the board',
-    T.tileRequired({}).map(([k]) => k).join() === 'grid,gridColour,size,thickness,ttype',
+  ok('and the required list is the same order, the range (its main range) after the board',
+    T.tileRequired({}).map(([k]) => k).join() === 'size,grid,gridColour,thickness,category',
     T.tileRequired({}).map(([k]) => k).join())
+  // on the brush each in its turn now, since neither is given
+  ok('the quantity and the X × Y wait for the size above them, and come straight after it on screen',
+    /quantity: brush \? gate\.before\('quantity'\) : gate\('size'\),/.test(panel) && /xy: brush \? gate\.before\('cols'\) : gate\('size'\),/.test(panel)
+    && /const order = \[\s*'size',\s*\.\.\.\(asksTiles && brush \? \['quantity'\] : \[\]\),\s*\.\.\.\(asksTiles && showsXY \? \['xy'\] : \[\]\),\s*\.\.\.\(asksGrid \? \['grid', 'gridColour'\] : \[\]\),\s*'thickness',/.test(panel))
   ok('nothing below the range is asked until there is one',
     !T.tileRequired({}).some(([k]) => ['wood', 'perforation', 'pattern', 'textile'].includes(k))
     && /\{!ranged \? null : hasSets/.test(panel))
   ok('the range waits on the board, the last answer above it',
-    gateOf({ grid: 24, gridColour: 'black', size: '600x600' }, T.tileRequired({})).before('ttype') === 'Thickness')
+    gateOf({ grid: 24, gridColour: 'black', size: '600x600' }, T.tileRequired({})).before('category') === 'Tile thickness')
 
-  // --- 2. X x Y, typed --------------------------------------------------------
-  ok('X and Y are typed boxes — no − and + — each with its axis icon',
-    (panel.match(/arrows=\{false\}/g) ?? []).length === 2
-    && /prefix=\{<AxisIcon axis="x" \/>\}/.test(panel) && /prefix=\{<AxisIcon axis="y" \/>\}/.test(panel))
+  // --- 2. X x Y, picked -------------------------------------------------------
+  // typed first, in two boxes; a table picker now (see THE X × Y AS A TABLE
+  // PICKER)
+  ok('X and Y are picked on a grid, not typed: no count boxes left in the tiles\' X × Y',
+    !/arrows=\{false\}/.test(panel) && /<TablePicker\b/.test(panel))
   ok('and the stepper really leaves its buttons off when told to',
     (bitsSrc.match(/\{arrows && <button/g) ?? []).length === 2 && /arrows = true,/.test(bitsSrc))
   ok('the module under X x Y waits for the grid and the size, which are asked after it',
-    /\{mod && p\.size && \(!asksGrid \|\| p\.grid != null\) && \(/.test(panel))
+    /\{mod && p\.size && xyChosen && \(!asksGrid \|\| p\.grid != null\) && \(/.test(panel))
   ok('the axis icon says the letter as well as drawing the arrow',
     /export function AxisIcon/.test(bitsSrc) && /\{down \? 'Y' : 'X'\}/.test(bitsSrc))
   ok('changing the range keeps the X x Y count, which was asked first',
     (() => {
       S().setProduct('tiles')
+      askTiles()
       S().setBrush({ grid: 24, gridColour: 'black', size: '600x600', thickness: 25, ttype: 'wood-classic', cols: 3, rows: 2 })
       S().setBrush({ ttype: 'perforated' })
       const b = S().brush.params
@@ -11813,8 +12019,11 @@ section('THE CLIENT\'S ORDER — ceiling, X x Y, grid type, grid colour, size, t
     })(), JSON.stringify([S().brush.params.cols, S().brush.params.rows]))
 
   // --- 3. grid type ----------------------------------------------------------
-  ok('the grids are Tegular 15 mm, Tegular 24 mm and Silhouette 15 mm',
-    T.tileGridsFor(null).map(T.gridLabel).join(' / ') === 'Tegular 15 mm / Tegular 24 mm / Silhouette 15 mm',
+  // renamed: "tegular name change to 15/25mm exposed t grid" (the widths
+  // kept, decided with the user) and "silhouette name change to 15mm shadow
+  // line grid"
+  ok('the grids are the 15 mm and 24 mm Exposed T Grids and the 15 mm Shadow Line Grid',
+    T.tileGridsFor(null).map(T.gridLabel).join(' / ') === '15 mm Exposed T Grid / 24 mm Exposed T Grid / 15 mm Shadow Line Grid',
     T.tileGridsFor(null).map(T.gridLabel).join(' / '))
   ok('offered from one dropdown, every grid and not the size\'s — the size is asked after',
     /const grids = asksGrid \? tileGridsFor\(null\) : \[\]/.test(panel)
@@ -11844,7 +12053,7 @@ section('THE CLIENT\'S ORDER — ceiling, X x Y, grid type, grid colour, size, t
     && /for \(const \[o, isFace, isGrid = false\] of keep\)/.test(libSrc)
     && /mesh\.userData\.tileGrid = isGrid/.test(libSrc))
   ok('a field draws every rail in its one grid material',
-    /if \(o\.userData\.tileGrid\) o\.material = railMat/.test(blockSrc) && /railMat,\s*rods:/.test(blockSrc))
+    /if \(o\.userData\.tileGrid\) o\.material = railMat/.test(blockSrc) && /railMat,\s*(revealMat,\s*)?rods:/.test(blockSrc))
   ok('and paints it the colour asked for, again when it changes',
     /mat\.color\.setHex\(c\.hex\)/.test(blockSrc)
     && /const gridColour = params\?\.gridColour \?\? DEFAULT_GRID_COLOUR/.test(blockSrc)
@@ -11871,7 +12080,8 @@ section('THE CLIENT\'S ORDER — ceiling, X x Y, grid type, grid colour, size, t
   if (tileModelFor({ ttype: 'wood-classic', size: '600x600', grid: 24 })) {
     useStore.setState({ items: [], groups: [], selectedIds: [], selectedId: null })
     S().setProduct('tiles')
-    S().setBrush({ grid: 24, gridColour: 'black', size: '600x600', thickness: 25, ttype: 'wood-classic', wood: 'WD-NC-05', cols: 1, rows: 1 })
+    askTiles()
+    S().setBrush({ grid: 24, gridColour: 'black', size: '600x600', thickness: 25, ttype: 'wood-classic', wood: 'WD-NC-05', cols: 2, rows: 4 })
     const id = S().placeAt(3000, 3000)
     const doc = JSON.parse(JSON.stringify(S().toJSON()))
     doc.version = 4
@@ -11879,7 +12089,7 @@ section('THE CLIENT\'S ORDER — ceiling, X x Y, grid type, grid colour, size, t
     S().fromJSON(doc)
     const back = S().items[0]?.params
     ok('loaded, that block is still complete — not a half-specified one',
-      !!id && back?.gridColour === 'black' && T.tileReadyToPlace(back), JSON.stringify(back?.gridColour))
+      !!id && back?.gridColour === 'black' && T.tileMissingFields(back, { count: false }).length === 0, JSON.stringify(back?.gridColour))
     useStore.setState({ items: [], selectedIds: [], selectedId: null })
   }
 
@@ -11893,7 +12103,7 @@ section('THE CLIENT\'S ORDER — ceiling, X x Y, grid type, grid colour, size, t
       /^600×1200 · /.test(sched.rows[0]?.finishLabel ?? ''), sched.rows[0]?.finishLabel)
   }
   ok('every size and board some range is made in is offered before the range',
-    T.tileSizesOffered().includes('600x600') && T.tileThicknessesOffered().join() === '12,25,40',
+    T.tileSizesOffered().includes('600x600') && T.tileThicknessesOffered().join() === '25,40',
     `${T.tileSizesOffered()} / ${T.tileThicknessesOffered()}`)
   ok('and the panel offers those, not the chosen range\'s',
     /const sizes = tileSizesOffered\(\)/.test(panel) && /tileThicknessesOffered\(\)\.map/.test(panel))
@@ -11903,21 +12113,29 @@ section('THE CLIENT\'S ORDER — ceiling, X x Y, grid type, grid colour, size, t
     ok('a range not made in the size is greyed with the reason',
       T.tileRangeMisfit('CT5', { size: '1200x600' }) === '600 × 600 only',
       String(T.tileRangeMisfit('CT5', { size: '1200x600' })))
+    // the board rule, on a family made in fewer (none ships now: Embossed is
+    // every board) — said "40 mm only", as it was
     ok('and one not made in the board likewise',
-      T.tileRangeMisfit('CT6', { size: '600x600', thickness: 12 }) === '40 mm only',
-      String(T.tileRangeMisfit('CT6', { size: '600x600', thickness: 12 })))
-    ok('while a range made in both fits',
-      T.tileRangeMisfit('wood-classic', { size: '1200x600', thickness: 12 }) === null
-      && T.tileRangeMisfit('CT6', { size: '1200x600', thickness: 40 }) === null)
+      T.tileRangeMisfit('CT6', { size: '600x600', thickness: 25 }) === null
+      && (() => { T.PATTERN_THICKNESSES.CT6 = [40]; try { return T.tileRangeMisfit('CT6', { size: '600x600', thickness: 25 }) } finally { delete T.PATTERN_THICKNESSES.CT6 } })() === '40 mm only',
+      String(T.tileRangeMisfit('CT6', { size: '600x600', thickness: 25 })))
+    ok('while a range made in both fits — Embossed at every board',
+      T.tileRangeMisfit('wood-classic', { size: '1200x600', thickness: 25 }) === null
+      && T.tileRangeMisfit('CT6', { size: '1200x600', thickness: 40 }) === null
+      && T.tileRangeMisfit('CT6', { size: '1200x600', thickness: 25 }) === null)
     const floral = T.reconcileTile({ grid: 24, gridColour: 'black', size: '1200x600', thickness: 25,
       ttype: 'CT5', patternSet: 'CT5-NC-01', pattern: 'CT5-NC-01_1' })
     ok('changing the size under a range not made in it drops the range and its artwork, not the size',
       floral.ttype === null && floral.pattern === null && floral.patternSet === null && floral.size === '1200x600',
       JSON.stringify([floral.ttype, floral.pattern, floral.patternSet, floral.size]))
   }
-  ok('the range list greys a misfit out and says why on the row',
-    /const note = tileRangeMisfit\(t\.id, \{ size: p\.size, thickness: p\.thickness \}\)/.test(panel)
-    && /disabled: !!note, \.\.\.\(note \? \{ note \} : \{\}\)/.test(panel)
+  // the list is built by tileRangeOptions now, above the component: shared
+  // with the one-tile editor
+  ok('the range list greys a misfit out and says why on the row — the main ranges, and Arte\'s collections',
+    /const note = tileRangeMisfit\(t\.id, \{ size: p\.size, thickness: p\.thickness \}\)/.test(fieldsSrc)
+    && /disabled: !!note, \.\.\.\(note \? \{ note \} : \{\}\)/.test(fieldsSrc)
+    && /const note = tileCategoryMisfit\(c\.id, fit\)/.test(fieldsSrc)
+    && /options=\{tileCategoryOptions\(p\)\}/.test(panel) && /options=\{arteCollectionOptions\(p\)\}/.test(panel)
     && /\{o\.note && <span data-option-note/.test(bitsSrc))
 }
 
@@ -11991,12 +12209,14 @@ section('THE BOM AS TILES — bottom-left of the canvas, the whole ceiling, alwa
     empty.units === 0 && empty.rows.length === 0 && empty.covered === 0 && empty.coveredPct === 0 && !empty.hasBaffles)
   if (tileModelFor({ ttype: 'wood-classic', size: '600x600', grid: 24 })) {
     S().setProduct('tiles')
-    S().setBrush({ grid: 24, gridColour: 'black', size: '600x600', thickness: 25, ttype: 'wood-classic', wood: 'WD-NC-05', cols: 3, rows: 2 })
+    askTiles()
+    // 4 x 2: a block is 8 tiles or more, in fours
+    S().setBrush({ grid: 24, gridColour: 'black', size: '600x600', thickness: 25, ttype: 'wood-classic', wood: 'WD-NC-05', cols: 4, rows: 2 })
     S().placeAt(3000, 3000)
     const one = bomSummary(S().items, S().room())
     const bom = buildSchedule(S().items)
-    ok('a 3 x 2 block is six units on one line, and the sum agrees with the schedule',
-      one.units === 6 && one.rows.length === 1 && one.rows[0].qty === 6
+    ok('a 4 x 2 block is eight units on one line, and the sum agrees with the schedule',
+      one.units === 8 && one.rows.length === 1 && one.rows[0].qty === 8
       && one.units === bom.totalQty && one.rows.length === bom.rows.length,
       JSON.stringify([one.units, one.rows.length]))
     ok('with its area and its share of the zone',
@@ -12006,7 +12226,7 @@ section('THE BOM AS TILES — bottom-left of the canvas, the whole ceiling, alwa
     // The WHOLE ceiling: selecting nothing, one thing or everything changes nothing.
     S().select(S().items[0].id)
     ok('and it is the whole ceiling, whatever is selected',
-      bomSummary(S().items, S().room()).units === 6 && !/selectedIds|selectedItems|selectedId\b/.test(src))
+      bomSummary(S().items, S().room()).units === 8 && !/selectedIds|selectedItems|selectedId\b/.test(src))
     useStore.setState({ items: [], groups: [], selectedIds: [], selectedId: null })
   }
   ok('the Schedule tab reads its totals from the same helper',
@@ -12288,7 +12508,7 @@ section('WALLS — the floor, and the walls that face you; the rest a ghost')
 
   // --- the switch ---------------------------------------------------------------------------
   ok('a Walls button in the top bar toggles it', /onClick=\{\(\) => toggle\('showWalls'\)\}/.test(bar)
-    && /aria-pressed=\{showWalls\}/.test(bar) && />\s*◧\s*<\/span>\s*Walls/.test(fs.readFileSync('src/ui/TopBar.jsx', 'utf8')))
+    && /aria-pressed=\{showWalls\}/.test(bar) && />\s*◧\s*<\/span>\s*<span className=\{WIDE_LABEL\}>Walls<\/span>/.test(fs.readFileSync('src/ui/TopBar.jsx', 'utf8')))
   ok('the scene draws it only when on', /\{showWalls && <CutawayRoom room=\{room\} \/>\}/.test(scene))
   useStore.setState({ showWalls: false })
   ok('off to start, and not part of the saved document',
@@ -12312,49 +12532,29 @@ section('FLOOR COLOUR AND LIGHT — a temporary floor picker, and no hot spots o
 
   // --- the floor ---------------------------------------------------------------------
   ok('the floor opens in light oak', St.DEFAULT_FLOOR_COLOUR === '#c9a97c' && S().floorColour === '#c9a97c')
-  S().setFloorColour('#334455')
-  ok('a colour picked is the floor\'s', S().floorColour === '#334455')
-  S().setFloorColour(St.DEFAULT_FLOOR_COLOUR)
-  ok('remembered per viewer, and a stored value that is not a colour is ignored',
-    /try \{ localStorage\.setItem\(key, v\) \} catch/.test(storeSrc)
-    && /return \/\^#\[0-9a-f\]\{6\}\$\/i\.test\(v \?\? ''\) \? v : fallback/.test(storeSrc)
-    && /\} catch \{ return fallback \}/.test(storeSrc)
-    && /floorColour: readColour\(FLOOR_KEY, DEFAULT_FLOOR_COLOUR\)/.test(storeSrc)
-    && /keepColour\(FLOOR_KEY, floorColour\)/.test(storeSrc))
+  // THE PICKER IS GONE, with the Walls pencil it lived behind: "remove wall
+  // EDITING functionality (keep walls button)". The floor is the default,
+  // always — nothing sets it, and a colour kept in the browser is not read.
+  ok('the floor is the default, always: no setter, nothing read from the browser',
+    /floorColour: DEFAULT_FLOOR_COLOUR,/.test(storeSrc) && typeof S().setFloorColour === 'undefined'
+    && !/readColour|keepColour|localStorage\.getItem\(key\)/.test(storeSrc))
   ok('not part of the saved document', !/floorColour/.test(JSON.stringify(S().toJSON())))
   ok('the floor is repainted when it changes, not rebuilt',
     /const floorColour = useStore\(\(s\) => s\.floorColour\)/.test(room)
     && /useEffect\(\(\) => \{ floorMat\.color\.set\(floorColour\) \}, \[floorMat, floorColour\]\)/.test(room))
-  // Since "make a pencil icon on the wall button": the pickers live in the
-  // panel behind Walls' pencil, which only exists while the walls are on —
-  // see THE ROOM'S SETTINGS BEHIND THE PENCIL.
-  ok('the picker is a free colour input behind Walls\' pencil, only while the walls are on, saying its hex',
-    /\{SHOW_FLOOR_PICKER && \(/.test(bar) && /\{showWalls && open && createPortal\(/.test(bar)
-    && bar.indexOf('{showWalls && open && createPortal(') < bar.indexOf('data-floor-picker')
-    && /type="color"[\s\S]{0,80}value=\{floorColour\}\s*onChange=\{\(e\) => setFloorColour\(e\.target\.value\)\}/.test(bar)
-    && /\{floorColour\}<\/span>/.test(bar)
-    && bar.indexOf('data-walls-toggle') < bar.indexOf('data-floor-picker'))
-  ok('and it is marked temporary — dashed, and one flag to take it away',
-    /const SHOW_FLOOR_PICKER = true/.test(bar) && /border-dashed/.test(bar.slice(bar.indexOf('data-floor-picker') - 200, bar.indexOf('data-floor-picker') + 400)))
+  ok('no floor picker in the top bar any more',
+    !/SHOW_FLOOR_PICKER|data-floor-picker|setFloorColour/.test(bar))
 
   // --- the walls' colour, the same way: "give me a picker for wall colors too" ---------
   ok('the walls open in their light grey', St.DEFAULT_WALL_COLOUR === '#dfe2e6' && S().wallColour === '#dfe2e6')
-  S().setWallColour('#a1b2c3')
-  ok('a colour picked is the walls\'', S().wallColour === '#a1b2c3')
-  S().setWallColour(St.DEFAULT_WALL_COLOUR)
-  ok('kept per viewer under its own key, and not in the document',
-    /wallColour: readColour\(WALL_KEY, DEFAULT_WALL_COLOUR\)/.test(storeSrc) && /keepColour\(WALL_KEY, wallColour\)/.test(storeSrc)
-    && /const WALL_KEY = 'univ\.wallColour'/.test(storeSrc) && !/wallColour/.test(JSON.stringify(S().toJSON())))
+  ok('the walls are the default, always — no setter, no stored key — and not in the document',
+    /wallColour: DEFAULT_WALL_COLOUR,/.test(storeSrc) && typeof S().setWallColour === 'undefined'
+    && !/WALL_KEY|FLOOR_KEY/.test(storeSrc) && !/wallColour/.test(JSON.stringify(S().toJSON())))
   ok('all four walls are repainted when it changes, standing or a ghost',
     /const wallColour = useStore\(\(s\) => s\.wallColour\)/.test(room)
     && /useEffect\(\(\) => \{ mats\.forEach\(\(m\) => m\.color\.set\(wallColour\)\) \}, \[mats, wallColour\]\)/.test(room))
-  ok('its picker sits after the floor\'s, only while the walls are on, saying its hex — and is temporary too',
-    /\{SHOW_WALL_PICKER && \(/.test(bar) && /const SHOW_WALL_PICKER = true/.test(bar)
-    && bar.indexOf('{showWalls && open && createPortal(') < bar.indexOf('data-wall-picker')
-    && /type="color"[\s\S]{0,80}value=\{wallColour\}\s*onChange=\{\(e\) => setWallColour\(e\.target\.value\)\}/.test(bar)
-    && /\{wallColour\}<\/span>/.test(bar)
-    && bar.indexOf('data-floor-picker') < bar.indexOf('data-wall-picker')
-    && /border-dashed/.test(bar.slice(bar.indexOf('data-wall-picker') - 200, bar.indexOf('data-wall-picker') + 400)))
+  ok('no wall picker in the top bar any more',
+    !/SHOW_WALL_PICKER|data-wall-picker|setWallColour/.test(bar))
 
   // --- the light -----------------------------------------------------------------------
   const lights = sceneSrc.slice(sceneSrc.indexOf('function Lights('), sceneSrc.indexOf('function Loader('))
@@ -12381,13 +12581,10 @@ section('THE ROOM OUTLINED — the floor\'s and the standing walls\' edges, on a
   S().toggle('roomOutline')
   ok('the store flips it', S().roomOutline === false)
   S().toggle('roomOutline')
-  ok('an Outline button behind Walls\' pencil, only while there is a room, toggling it',
-    /\{showWalls && open && createPortal\(/.test(bar)
-    && bar.indexOf('{showWalls && open && createPortal(') < bar.indexOf('data-outline-toggle')
-    && /<Button\s*active=\{roomOutline\}\s*onClick=\{\(\) => toggle\('roomOutline'\)\}/.test(bar)
-    && /aria-pressed=\{roomOutline\}/.test(bar)
-    && bar.indexOf('data-walls-toggle') < bar.indexOf('data-outline-toggle')
-    && bar.indexOf('data-outline-toggle') < bar.indexOf('data-floor-picker'))
+  // Its Outline button went with the Walls pencil it lived behind: "remove
+  // wall EDITING functionality (keep walls button)". The room stays outlined.
+  ok('no Outline button any more: the room is always outlined',
+    !/data-outline-toggle|roomOutline/.test(bar) && /roomOutline: true,/.test(storeSrc))
   ok('each surface carries its own four edges — EdgesGeometry, so no quad diagonals',
     /walls\.map\(\(w\) => new THREE\.EdgesGeometry\(new THREE\.PlaneGeometry\(w\.width, w\.height\)\)\)/.test(src)
     && /new THREE\.EdgesGeometry\(new THREE\.PlaneGeometry\(c\.maxX - c\.minX, c\.maxZ - c\.minZ\)\)/.test(src))
@@ -12436,8 +12633,11 @@ section('PERSPECTIVE OR ORTHOGRAPHIC — the Ortho button, keeping the view as i
   ok('off to start, and a view setting — not in the document',
     /ortho: false,/.test(storeSrc) && !/"ortho"/.test(JSON.stringify(S().toJSON())))
   const proj = scene.slice(scene.indexOf('function Projection('), scene.indexOf('function Background('))
-  ok('switching keeps the view: same place, same direction, the ceiling the same size',
-    /o\.position\.copy\(cam\.position\)/.test(proj) && /o\.quaternion\.copy\(cam\.quaternion\)/.test(proj)
+  // the same LINE of sight rather than the same place: an orthographic camera
+  // stands back along it (ORTHO_STANDOFF — see CABLES NEVER CUT SHORT), which
+  // changes nothing it shows
+  ok('switching keeps the view: the same line of sight, same direction, the ceiling the same size',
+    /o\.position\.copy\(target\)\.addScaledVector\(look\.lengthSq\(\) > 0 \? look\.normalize\(\) : new THREE\.Vector3\(0, -1, 0\), ORTHO_STANDOFF\)/.test(proj) && /o\.quaternion\.copy\(cam\.quaternion\)/.test(proj)
     && /o\.zoom = orthoZoomFor\(cam\.position\.distanceTo\(target\), height, cam\.fov\)/.test(proj)
     && /p\.position\.copy\(target\)\.addScaledVector\(dir, distanceForZoom\(cam\.zoom, height, p\.fov\)\)/.test(proj)
     && /set\(\{ camera: o \}\)/.test(proj) && /set\(\{ camera: p \}\)/.test(proj))
@@ -12456,7 +12656,7 @@ section('PERSPECTIVE OR ORTHOGRAPHIC — the Ortho button, keeping the view as i
   ok('a perspective camera\'s moves are untouched', /if \(!camera\.isOrthographicCamera\) return true/.test(rig))
   ok('the orbit reaches as near and as far in either projection',
     /minZoom=\{orthoZoomFor\(40, size\.height\)\}/.test(scene) && /maxZoom=\{orthoZoomFor\(0\.4, size\.height\)\}/.test(scene)
-    && /minDistance=\{0\.4\}/.test(scene) && /maxDistance=\{40\}/.test(scene))
+    && /minDistance=\{0\.4\}/.test(scene) && /maxDistance=\{ortho \? ORTHO_STANDOFF : 40\}/.test(scene))
 
   // --- the button -------------------------------------------------------------------------
   ok('an Ortho button under Home toggles it, lit while orthographic',
@@ -12506,7 +12706,7 @@ section('WHEN SETS CAN\'T BE PICKED, THE CANVAS SAYS WHY — and offers the way 
   const app = codeOf(fs.readFileSync('src/App.jsx', 'utf8'))
   // And in Place, since the Select button went: see THE TOOL PANEL.
   ok('a notice over the canvas while Preview is on, Space is held, or in Place — and none otherwise',
-    /: placing\s*\? \['place'[^\]]*\]\s*: \[null\]/.test(src) && /if \(!kind\) return null/.test(src)
+    /: placing\s*\? \['place'[^\]]*\]\s*(?:: pasting\s*\? \['paste'[^\]]*\]\s*)?: \[null\]/.test(src) && /if \(!kind\) return null/.test(src)
     && /<PickNotice \/>/.test(app.slice(app.indexOf('<main'), app.indexOf('</main>'))))
   ok('Preview\'s says so and turns it off',
     /'Preview is on — sets can\\'t be hovered, selected or moved\.', 'Turn off Preview', \(\) => setPreview\(false\)/.test(src))
@@ -12551,9 +12751,13 @@ section('A GROUP BUTTON, TOP RIGHT, WHEN MORE THAN ONE SET IS SELECTED')
   if (tileModelFor({ ttype: 'wood-classic', size: '600x600', grid: 24 })) {
     useStore.setState({ items: [], groups: [], selectedIds: [], selectedId: null })
     S().setProduct('tiles')
-    S().setBrush({ grid: 24, gridColour: 'black', size: '600x600', thickness: 25, ttype: 'wood-classic', wood: 'WD-NC-05', cols: 1, rows: 1 })
-    const a = S().placeAt(2000, 2000); const b2 = S().placeAt(4000, 2000)
-    S().selectMany([a, b2])
+    askTiles()
+    // 2 x 4, the fewest tiles a block may be
+    S().setBrush({ grid: 24, gridColour: 'black', size: '600x600', thickness: 25, ttype: 'wood-classic', wood: 'WD-NC-05', cols: 2, rows: 4 })
+    // each placement goes down as its tiles (splitTileBlock): all of both
+    S().placeAt(2000, 2000); const aIds = [...S().selectedIds]
+    S().placeAt(4000, 2000); const bIds = [...S().selectedIds]
+    S().selectMany([...aIds, ...bIds])
     const id = S().groupSelected()
     ok('Group makes the two one group, still selected, and the bar then names it',
       !!id && S().selectedGroup()?.id === id && S().items.every((i) => i.groupId === id))
@@ -12753,43 +12957,23 @@ section('A DXF FOR AUTOCAD: THE PLAN, TO SCALE, IN MILLIMETRES')
 }
 
 // ---------------------------------------------------------------------------
-section('THE ROOM\'S SETTINGS BEHIND THE PENCIL — outline and colours off the bar')
+section('WALLS, AND NOTHING TO EDIT BEHIND IT — the pencil and its room settings gone')
 {
-  // Asked for, with Outline, Floor and Wall ringed in the bar: "instead of all
-  // these options here, make a pencil icon on the wall button when its toggled
-  // ON, and clicking on that pencil will open something where we will have
-  // all these options".
+  // Asked for, with Outline, Floor and Wall ringed in the bar: a pencil on
+  // Walls opening "something where we will have all these options". Then:
+  // "remove wall EDITING functionality(keep walls button)". The pencil and its
+  // panel are gone; Walls still turns the room on and off.
   const bar = codeOf(fs.readFileSync('src/ui/TopBar.jsx', 'utf8'))
-  const walls = bar.slice(bar.indexOf('function Walls('), bar.indexOf('export default function TopBar('))
+  // Walls alone: up to the next component (the bar's later buttons are their own)
+  const wallsAt = bar.indexOf('function Walls(')
+  const walls = bar.slice(wallsAt, bar.indexOf('\nfunction ', wallsAt + 1) > 0 ? bar.indexOf('\nfunction ', wallsAt + 1) : bar.indexOf('export default function TopBar('))
   const top = bar.slice(bar.indexOf('export default function TopBar('))
   ok('Walls is its own control, drawn once in the bar', /function Walls\(\)/.test(bar) && (top.match(/<Walls \/>/g) ?? []).length === 1)
-  ok('and the bar itself no longer holds Outline or either colour',
-    !/data-outline-toggle|data-floor-picker|data-wall-picker|setFloorColour|setWallColour|roomOutline/.test(top))
-  ok('the pencil is there only while the walls are on',
-    /\{showWalls && \(\s*<Button\s*ref=\{pen\}/.test(walls) && /<PencilIcon /.test(walls))
-  ok('a button of its own beside the label, not one inside it — Walls still toggles the room',
-    walls.indexOf('data-walls-toggle') < walls.indexOf('data-walls-edit')
-    && /onClick=\{\(\) => toggle\('showWalls'\)\}/.test(walls) && /onClick=\{\(\) => setOpen\(\(o\) => !o\)\}/.test(walls)
-    && /className=\{`h-7 px-2\.5 \$\{showWalls \? 'rounded-r-none' : ''\}`\}/.test(walls) && /rounded-l-none/.test(walls))
-  ok('it says what it opens, to a screen reader as well',
-    /aria-haspopup="dialog"/.test(walls) && /aria-expanded=\{open\}/.test(walls) && /aria-label="Room settings/.test(walls)
-    && /role="dialog"/.test(walls))
-  ok('the panel holds all three, Outline first, and only while the walls are on',
-    /\{showWalls && open && createPortal\(/.test(walls)
-    && walls.indexOf('createPortal(') < walls.indexOf('data-outline-toggle')
-    && walls.indexOf('data-outline-toggle') < walls.indexOf('data-floor-picker')
-    && walls.indexOf('data-floor-picker') < walls.indexOf('data-wall-picker'))
-  ok('turning the walls off closes it, so it does not come back open with them',
-    /useEffect\(\(\) => \{ if \(!showWalls\) setOpen\(false\) \}, \[showWalls\]\)/.test(walls))
-  ok('portalled and fixed under the bar, so the scrolling header cannot clip it',
-    /document\.body,/.test(walls) && /position: 'fixed', top: box\.top, left: box\.left/.test(walls)
-    && /top: \(bar\?\.bottom \?\? g\.bottom\) \+ 6/.test(walls))
-  ok('and kept on screen on a narrow window', /Math\.max\(8, Math\.min\(g\.left, window\.innerWidth - width - 8\)\)/.test(walls))
-  ok('a click elsewhere closes it, but not a click on the pencil or inside it',
-    /if \(pen\.current\?\.contains\(e\.target\) \|\| panel\.current\?\.contains\(e\.target\)\) return/.test(walls))
-  ok('Escape closes it and is spent there — it does not also clear the selection',
-    /if \(e\.key !== 'Escape'\) return\s*e\.preventDefault\(\)\s*setOpen\(false\)/.test(walls)
-    && /const onKey = \(e\) => \{\s*if \(e\.defaultPrevented\) return/.test(codeOf(fs.readFileSync('src/App.jsx', 'utf8'))))
+  ok('it still toggles the room', /onClick=\{\(\) => toggle\('showWalls'\)\}/.test(walls) && /data-walls-toggle/.test(walls)
+    && /aria-pressed=\{showWalls\}/.test(walls))
+  ok('no pencil, no panel, nothing of the room to set',
+    !/data-walls-edit|data-walls-panel|PencilIcon|createPortal|setOpen|rounded-r-none/.test(walls)
+    && !/data-outline-toggle|data-floor-picker|data-wall-picker|setFloorColour|setWallColour|roomOutline/.test(bar))
 }
 
 // ---------------------------------------------------------------------------
@@ -12855,13 +13039,19 @@ section('THE PEBBLE, LIGHTER, WITH ITS SURFACE WHERE IT WAS')
   ok('and what is written is measured again, independently', /const moved = surfaceMove\(w, g2\)/.test(src))
   ok('NaN positions, a collapsed part and a missing part are refused',
     /NaN in its positions/.test(src) && /MAX_AREA_CHANGE/.test(src) && /part\(s\) went missing/.test(src))
-  const ignore = fs.readFileSync('../.gitignore', 'utf8')
-  ok('the pebble folder is kept out of this public repository', /^assets\/models\/pebble\/\r?$/m.test(ignore))
+  // Asked of git, as the asset section does: the rule is the whole of assets/
+  // now, not a line per folder, so reading .gitignore for this folder's own
+  // line failed while the folder stayed ignored.
+  ok('the pebble folder is kept out of this public repository',
+    spawnSync('git', ['check-ignore', '-q', 'assets/models/pebble/x.glb'], { cwd: '..' }).status === 0)
 }
 
 // ---------------------------------------------------------------------------
 section('PEBBLE — PLACED LIKE A FLY, IN SOLID PET')
 {
+  // (NO SOLID PET since: "in pebble, no solid pet". The section keeps its
+  // name; its Pebbles are in Designer Textiles, the Fly's ten shades — see
+  // NO SOLID PET ON A PEBBLE.)
   // Asked for: the Pebble model as a product, "like fly" — one fixed assembly,
   // placed, turned, raised and coloured as a whole. Its colours are the Solid
   // Coloured PET range the PET baffles come in, decided with the user.
@@ -12897,23 +13087,26 @@ section('PEBBLE — PLACED LIKE A FLY, IN SOLID PET')
   // ---- the spec
   const blank = pb.emptyPebbleParams()
   ok('a blank Pebble has its one model answered, and no colour chosen for you',
-    blank.model === 'pebble' && blank.colour === null && blank.family === 'pet-solid')
+    blank.model === 'pebble' && blank.colour === null && blank.family === 'designer-textiles')
   ok('and is asked for its colour before it can be placed',
     JSON.stringify(pb.pebbleMissingFields(blank)) === '["Colour"]' && !pb.pebbleReadyToPlace(blank)
-    && pb.pebbleReadyToPlace({ ...blank, colour: 'Marigold' }))
+    && pb.pebbleReadyToPlace({ ...blank, colour: 'FB3_Yellow_1' }))
   ok('with no model on disk, the model is what is missing', JSON.stringify(pb.pebbleMissingFields({ ...blank, model: null, colour: 'Teal' })) === '["Model"]')
-  ok('its colours are the Solid Coloured PET range, all 44',
-    pb.pebbleColours().length === 44 && pb.pebbleColours() === COLOUR_FAMILIES['pet-solid'].swatches)
+  ok('its colours are the Fly\'s ten Designer Textile shades — no Solid Coloured PET',
+    pb.pebbleColours().length === 10 && JSON.stringify(pb.pebbleColours().map((c) => c.code)) === JSON.stringify(pb.PEBBLE_FABRICS)
+    && !pb.PEBBLE_FAMILIES.includes('pet-solid'))
   ok('it hangs on the Fly\'s range and default', pb.PEBBLE_DROP.default === 0.35 && pb.PEBBLE_DROP.min === 0.05 && pb.PEBBLE_DROP.max === 2)
 
   // ---- reconcile
   // Since the Fly's cloth came in, Designer Textiles is a series of its own —
   // see THE PEBBLE IN THE FLY'S CLOTH. An unknown series is still PET.
-  const r = pb.reconcilePebble({ model: 'nope', family: 'oak', colour: 'FB3_Blue_2', drop: 9, rot: 45 })
-  ok('an unknown model becomes the one there is; an unknown series is PET; a colour outside it is dropped',
-    r.model === 'pebble' && r.colour === null && r.family === 'pet-solid')
+  const r = pb.reconcilePebble({ model: 'nope', family: 'oak', colour: 'Teal', drop: 9, rot: 45 })
+  ok('an unknown model becomes the one there is; an unknown series is Designer Textiles; a colour outside it is dropped',
+    r.model === 'pebble' && r.colour === null && r.family === 'designer-textiles')
   ok('the drop is clamped and the turn kept to quarters', r.drop === 2 && r.rot === 0)
-  ok('a real PET colour survives', pb.reconcilePebble({ colour: 'Prussian Blue' }).colour === 'Prussian Blue')
+  ok('a real shade survives; a Pebble saved in PET is given the reset finish',
+    pb.reconcilePebble({ colour: 'FB3_Grey_6' }).colour === 'FB3_Grey_6'
+    && (() => { const r2 = pb.reconcilePebble({ family: 'pet-solid', colour: 'Prussian Blue' }); return r2.family === 'designer-textiles' && r2.colour === pb.PEBBLE_RESET_FINISH.colour })())
 
   // ---- size on the ceiling
   const e0 = pb.pebbleExtent({ model: 'pebble', rot: 0 })
@@ -12984,24 +13177,24 @@ section('PEBBLE — PLACED LIKE A FLY, IN SOLID PET')
 
   // ---- the store
   ok('the store knows it: fields, cells, a fresh brush', JSON.stringify(productMissing({ type: 'pebble', params: blank })) === '["Colour"]'
-    && emptyParamsFor('pebble').family === 'pet-solid' && specKey({ type: 'pebble', params: { model: 'pebble' } }) === 'pebble|pebble|')
-  const one = { id: 'p1', type: 'pebble', cell: [100, 100], ci: 2207, cj: 1100, rot: 0, params: { model: 'pebble', family: 'pet-solid', colour: 'Teal', drop: 0.35, rot: 0 } }
+    && emptyParamsFor('pebble').family === 'designer-textiles' && specKey({ type: 'pebble', params: { model: 'pebble' } }) === 'pebble|pebble|')
+  const one = { id: 'p1', type: 'pebble', cell: [100, 100], ci: 2207, cj: 1100, rot: 0, params: { model: 'pebble', family: 'designer-textiles', colour: 'FB3_Green_7', drop: 0.35, rot: 0 } }
   const two = { ...one, id: 'p2', cell: [100, 2000] }
   const rows = buildSchedule([one, two]).rows
   ok('one BOM line for every Pebble of a colour, counted as units',
-    rows.length === 1 && rows[0].name === 'Pebble' && rows[0].code === 'Teal' && rows[0].qty === 2
+    rows.length === 1 && rows[0].name === 'Pebble' && rows[0].code === 'FB3_Green_7' && rows[0].qty === 2
     && rows[0].lengthMm === 2207 && rows[0].depthMm === 1100 && rows[0].members.every((m) => m.part === null))
-  ok('its hover chip names it and its colour', itemLabel(one).name === 'Pebble' && itemLabel(one).code === 'Teal')
+  ok('its hover chip names it and its colour', itemLabel(one).name === 'Pebble' && itemLabel(one).code === 'FB3_Green_7')
   ok('and its area is its footprint\'s', Math.abs(itemExtent(one).length - e0.length) < 1e-9)
   if (tileModelFor({ ttype: 'wood-classic', size: '600x600', grid: 24 })) {
     useStore.setState({ items: [], groups: [], selectedIds: [], selectedId: null })
     S().setProduct('pebble')
-    S().setBrush({ colour: 'Emerald' })
+    S().setBrush({ colour: 'FB3_Green_1' })
     const id = S().placeAt(3000, 3000)
     const it = S().items.find((i) => i.id === id)
     ok('placed in the store: a Pebble, at the model\'s footprint', !!it && it.type === 'pebble' && it.ci === 2207 && it.cj === 1100)
-    S().update(id, { params: { colour: 'Plum', drop: 0.6 } })
-    ok('recoloured and raised through update', S().items[0].params.colour === 'Plum' && S().items[0].params.drop === 0.6)
+    S().update(id, { params: { colour: 'FB3_Yellow_3', drop: 0.6 } })
+    ok('recoloured and raised through update', S().items[0].params.colour === 'FB3_Yellow_3' && S().items[0].params.drop === 0.6)
     useStore.setState({ items: [], groups: [], selectedIds: [], selectedId: null })
   }
 
@@ -13009,7 +13202,7 @@ section('PEBBLE — PLACED LIKE A FLY, IN SOLID PET')
   const code = (f) => codeOf(fs.readFileSync(f, 'utf8'))
   ok('the scene draws it', /if \(it\.type === 'pebble'\) return <PebbleSet key=\{it\.id\} item=\{it\} g=\{g\} \/>/.test(code('src/three/Scene.jsx')))
   ok('the left panel, the editor and a group all edit it with PebbleFields',
-    /brush\.type === 'pebble' \? <PebbleFields params=\{brush\.params\} onChange=\{setBrush\} \/>/.test(code('src/ui/LeftPanel.jsx'))
+    /brush\.type === 'pebble' \? <PebbleFields params=\{brush\.params\} onChange=\{answer\} \/>/.test(code('src/ui/LeftPanel.jsx'))
     // the editor and a group open them PLACED: a preset is shown, not offered
     && /<PebbleFields placed params=\{item\.params\} onChange=\{\(patch\) => update\(item\.id, \{ params: patch \}\)\} \/>/.test(code('src/ui/EditModal.jsx'))
     && /if \(type === 'pebble'\) return <PebbleFields placed params=\{params\} onChange=\{onChange\} \/>/.test(code('src/ui/GroupPanel.jsx')))
@@ -13113,10 +13306,12 @@ section('THE PEBBLE\'S WHITE EDGE — the 5 mm band, split off and painted')
     /add\(g, o\.name, o\.userData\.pebblePanel, o\.userData\.pebbleEdge === true\)/.test(lib)
     && /const \{ face, edge \} = splitPebbleEdge\(g\)\s*add\(face, o\.name, true, false\)\s*if \(edge\) add\(edge, `\$\{o\.name\} edge`, true, true\)/.test(lib))
   const set = code('src/three/PebbleSet.jsx')
-  ok('the band is white, the pebbles\' matte, and asked before the panel test so it is never coloured',
+  ok('the band is soft white, the pebbles\' matte, and asked before the panel test so it is never coloured',
     /const edgeMat = new THREE\.MeshStandardMaterial\(\{\s*color: PEBBLE_EDGE_COLOUR, roughness: 0\.96, metalness: 0, side: THREE\.DoubleSide,/.test(set)
     && /if \(o\.userData\?\.pebbleEdge\) o\.material = edgeMat\s*else if \(o\.userData\?\.pebblePanel\) o\.material = panelMats\[/.test(set)
-    && pb.PEBBLE_EDGE_COLOUR === '#ffffff')
+    // Soft white since "the edge lining and edges of all the clouds and
+    // pebble are to be soft white" — the clouds' edge finish, not pure white.
+    && pb.PEBBLE_EDGE_COLOUR === '#f1eee8')
   ok('and picking a colour recolours the pebbles, never the band',
     /parts\.panelMats\.forEach\(\(m, i\) => \{\s*const code = pebbleColourAt\(params, i\)\s*const sw = pebbleColourOf\(code, params\?\.family \?\? null\)\s*m\.color\.set\(/.test(set)
     && !/edgeMat\.color\.set\(|edgeMat\.color =|edgeMat\.map/.test(set))
@@ -13167,9 +13362,9 @@ section('TOP AND BOTTOM LAND SQUARE, FIRST CLICK')
   ok('the cube aims a degree off the pole — where 0.002 rad of direction is over 5 degrees of turn',
     polar > 0.015 && polar < 0.025 && turnDeg(0.002) > 5, `${(polar * 180 / Math.PI).toFixed(2)} deg off; 0.002 rad = ${turnDeg(0.002).toFixed(1)} deg`)
   ok('so it eases on to 1e-5 rad, which is under 0.05 degrees there',
-    /from\.angleTo\(to\) < 1e-5 && Math\.abs\(dist - g\.distance\) < 0\.001/.test(rig) && turnDeg(1e-5) < 0.05)
+    /from\.angleTo\(to\) < 1e-5 && Math\.abs\(dist - swingTo\) < 0\.001/.test(rig) && turnDeg(1e-5) < 0.05)
   ok('and then lands EXACTLY on the view asked for, target and all',
-    /controls\.target\.copy\(target\)\s*camera\.position\.copy\(target\)\.addScaledVector\(to, g\.distance\)\s*controls\.update\(\)\s*want\.current = null/.test(rig))
+    /controls\.target\.copy\(target\)\s*camera\.position\.copy\(target\)\.addScaledVector\(to, swingTo\)\s*controls\.update\(\)\s*want\.current = null/.test(rig))
   ok('the old "nearly there" tolerance is gone', !/from\.angleTo\(to\) < 0\.002/.test(rig))
 
   // And square AS it lands, not spun round after. Followed frame by frame from
@@ -13209,7 +13404,7 @@ section('TOP AND BOTTOM LAND SQUARE, FIRST CLICK')
   const ang = Math.acos(Math.max(-1, Math.min(1, o.map((v, i) => v * to[i]).reduce((x, y) => x + y) / Math.hypot(...o))))
   ok('and it still arrives — inside the 1e-5 rad the rig then snaps from', ang < 1e-5, ang.toExponential(2))
   ok('the rig swings with it, the short way round', /const turn = Math\.atan2\(Math\.sin\(aimTheta - theta\), Math\.cos\(aimTheta - theta\)\)/.test(codeOf(fs.readFileSync('src/lib/views.js', 'utf8')))
-    && /swingStep\(offset\.toArray\(\), to\.toArray\(\), g\.distance\)/.test(rig))
+    && /swingStep\(offset\.toArray\(\), to\.toArray\(\), swingTo\)/.test(rig))
 }
 
 // ---------------------------------------------------------------------------
@@ -13233,13 +13428,16 @@ section('CLOUDS X × Y — SEPARATE CLOUDS, EDGE TO EDGE, ONE GROUP')
   const one = St.brushBlock(brush({}), g)
   const base = St.productCells(brush({}), g.pitch)
   ok('1 × 1 is the cloud itself, as before', one.step === null && one.ci === base.ci && one.cj === base.cj)
+  // Then "remove x y thing from fly, pebble and clouds too": no count is
+  // offered (lib/xy.js, XY_OFFERED). A click lays one cloud; the Fill buttons
+  // still step clouds as the X × Y did — a footprint apart, edge to edge.
   const six = St.brushBlock(brush({ cols: 3, rows: 2 }), g)
-  ok('3 × 2 is a block of six, each a footprint apart — edge to edge, no gap',
-    six.nx === 3 && six.ny === 2 && JSON.stringify(six.step) === JSON.stringify([base.ci, base.cj]) && six.ci === 3 * base.ci && six.cj === 2 * base.cj)
-  const turned = St.brushBlock(brush({ cols: 2, rows: 2, rot: 45 }), g)
+  ok('no X × Y now: a brush still holding 3 × 2 (a saved draft) lays one cloud; the fill steps them a footprint apart, edge to edge',
+    six.nx === 1 && six.ny === 1 && six.step === null && six.ci === base.ci && six.cj === base.cj
+    && JSON.stringify(St.xyStep(brush({}), g).step) === JSON.stringify([base.ci, base.cj]), JSON.stringify(six))
   const fp45 = footprint({ cell: [0, 0], ci: base.ci, cj: base.cj, rot: 45 }, g)
-  ok('turned 45 degrees, they step by the box each one takes as turned, so they cannot overlap',
-    JSON.stringify(turned.step) === JSON.stringify([fp45.ci, fp45.cj]) && fp45.ci > base.ci)
+  ok('turned 45 degrees, the fill steps them by the box each takes as turned, so they cannot overlap',
+    JSON.stringify(St.xyStep(brush({ rot: 45 }), g).step) === JSON.stringify([fp45.ci, fp45.cj]) && fp45.ci > base.ci)
   // Every product but a tile has a count since — see "X × Y FOR EVERY PRODUCT".
   // A tile's cols and rows are its own block, never a count of blocks.
   ok('a tile\'s cols and rows are its block, not a count: one block still',
@@ -13253,21 +13451,16 @@ section('CLOUDS X × Y — SEPARATE CLOUDS, EDGE TO EDGE, ONE GROUP')
     S().setBrush({ cols: 3, rows: 2 })
     const first = S().placeAt(3000, 3000)
     const it = S().items
-    ok('one click places six separate clouds', !!first && it.length === 6 && it.every((i) => i.type === 'clouds'))
-    ok('in ONE group, all of them selected', S().groups.length === 1 && it.every((i) => i.groupId === S().groups[0].id)
-      && S().selectedIds.length === 6 && /^Group \d+$/.test(S().groups[0].name))
+    ok('one click places ONE cloud, even with a 3 × 2 left on the brush', !!first && it.length === 1 && it[0].type === 'clouds', `${it.length} placed`)
+    // "when placing models, make them ungrouped by default"
+    ok('ungrouped, and selected', S().groups.length === 0 && it.every((i) => !i.groupId) && S().selectedIds.length === 1)
     ok('and no placed cloud carries the brush\'s count', it.every((i) => !('cols' in i.params) && !('rows' in i.params)))
-    const fps = it.map((i) => footprint(i, g))
-    const touching = fps.every((a, n) => fps.every((b, m) => n === m || !overlaps(a, b)))
-    const xs = [...new Set(fps.map((f) => f.i0))].sort((a, b) => a - b)
-    ok('edge to edge: none overlap, and each sits exactly a footprint from the next',
-      touching && xs.length === 3 && xs[1] - xs[0] === fps[0].ci && xs[2] - xs[1] === fps[0].ci)
     S().undo()
-    ok('one undo takes all six back, and the group', S().items.length === 0 && S().groups.length === 0)
+    ok('one undo takes it back', S().items.length === 0 && S().groups.length === 0)
     S().setBrush({ cols: 1, rows: 1 })
     S().placeAt(3000, 3000)
     S().setBrush({ cols: 3, rows: 2 })
-    ok('all or none: a block that would overlap a cloud already there places nothing',
+    ok('a cloud where one already is places nothing',
       S().placeAt(3000, 3000) === null && S().items.length === 1)
     ok('a single cloud is placed as before, ungrouped', !S().items[0].groupId && S().groups.length === 0)
     useStore.setState({ items: [], groups: [], selectedIds: [], selectedId: null })
@@ -13279,18 +13472,15 @@ section('CLOUDS X × Y — SEPARATE CLOUDS, EDGE TO EDGE, ONE GROUP')
     /const blk = brushBlock\(brush, g\)/.test(ghost) && /for \(let r = 0; r < blk\.ny; r\+\+\) \{\s*for \(let c = 0; c < blk\.nx; c\+\+\)/.test(ghost))
   const store = codeOf(fs.readFileSync('src/lib/store.js', 'utf8'))
   ok('placeAt lays down what brushBlock says', /const blk = brushBlock\(get\(\)\.brush, g\)/.test(store))
-  // The field is every product's now (XYField); the clouds use it as theirs.
+  // No X × Y on the clouds' form now; the field is kept, unrendered, and its
+  // words still name what the Fill buttons lay.
   const fieldsSrc = codeOf(fs.readFileSync('src/ui/CloudFields.jsx', 'utf8'))
   const xyField = codeOf(fs.readFileSync('src/ui/XYField.jsx', 'utf8'))
-  ok('the cloud panel has the X × Y, typed with the axis icons, as the tiles\' is',
-    /\{array && <XYField type="clouds" params=\{p\} onChange=\{onChange\} \/>\}/.test(fieldsSrc)
-    && /label: 'Clouds X × Y', one: 'cloud', many: 'clouds'/.test(xyField)
-    && /prefix=\{<AxisIcon axis="x" \/>\}/.test(xyField) && /prefix=\{<AxisIcon axis="y" \/>\}/.test(xyField)
-    && /arrows=\{false\}/.test(xyField))
-  ok('on the brush only — a placed cloud\'s editor and a group\'s have no count',
-    /<CloudFields params=\{brush\.params\} onChange=\{setBrush\} array \/>/.test(codeOf(fs.readFileSync('src/ui/LeftPanel.jsx', 'utf8')))
-    && !/<CloudFields[^>]*\barray\b/.test(codeOf(fs.readFileSync('src/ui/EditModal.jsx', 'utf8')))
-    && !/<CloudFields[^>]*\barray\b/.test(codeOf(fs.readFileSync('src/ui/GroupPanel.jsx', 'utf8'))))
+  ok('the cloud panel has no X × Y now (nor the `array` that asked for it); its words are kept for the Fill buttons',
+    !/XYField|\barray\b/.test(fieldsSrc) && /label: 'Clouds X × Y', one: 'cloud', many: 'clouds'/.test(xyField))
+  ok('  and nothing passes a cloud form one: the sidebar\'s, an editor\'s, a group\'s',
+    /<CloudFields params=\{brush\.params\} onChange=\{answer\} \/>/.test(codeOf(fs.readFileSync('src/ui/LeftPanel.jsx', 'utf8')))
+    && ['LeftPanel', 'EditModal', 'GroupPanel'].every((f) => !/<CloudFields[^>]*\barray\b/.test(codeOf(fs.readFileSync(`src/ui/${f}.jsx`, 'utf8')))))
 }
 
 // ---------------------------------------------------------------------------
@@ -13519,7 +13709,7 @@ section('THE TOOL PANEL — PLACE LARGE, SELECT AND DRAG TO SELECT UNDER IT')
   ok('Place has its description beside its name; the small ones under theirs',
     /big \? 'flex-wrap items-baseline gap-x-2 gap-y-0\.5' : 'flex-col gap-0\.5'/.test(leftSrc))
   ok('and the Tool panel trims its own padding',
-    /<Panel title="Tool" dense>/.test(left)
+    /<Panel title="Tool" dense tour="tool">/.test(left)
     && /dense \? 'pt-3 pb-1\.5' : 'pt-4 pb-2'/.test(codeOf(fs.readFileSync('src/ui/bits.jsx', 'utf8')))
     && /dense \? 'px-4 pb-3' : 'px-4 pb-4'/.test(codeOf(fs.readFileSync('src/ui/bits.jsx', 'utf8'))))
   ok('the tool buttons are tight, and every description is short',
@@ -13572,7 +13762,7 @@ section('THE TOOL PANEL — PLACE LARGE, SELECT AND DRAG TO SELECT UNDER IT')
   const notice = codeOf(fs.readFileSync('src/ui/PickNotice.jsx', 'utf8'))
   ok('in Place, a notice like Preview\'s says so, with Esc and a button out — in the words asked for',
     /const placing = useStore\(\(s\) => s\.tool === 'place'\)/.test(notice)
-    && /: placing\s*\? \['place', 'You\\'re in Place mode — press Esc or', 'Exit Place', \(\) => setTool\('select'\)\]\s*: \[null\]/.test(notice)
+    && /: placing\s*\? \['place', 'You\\'re in Place mode — press Esc or', 'Exit Place', \(\) => setTool\('select'\)\]\s*(?:: pasting\s*\? \['paste'[^\]]*\]\s*)?: \[null\]/.test(notice)
     && /if \(!kind\) return null/.test(notice))
   ok('Preview and a held Space still come first: each says why a click is not doing what it would',
     /const \[kind, text, action, act\] = preview\s*\? \['preview'[\s\S]*?: spacePan\s*\? \['space'[\s\S]*?: placing/.test(notice)
@@ -13590,14 +13780,14 @@ section('THE TOOL PANEL — PLACE LARGE, SELECT AND DRAG TO SELECT UNDER IT')
     && /style=\{drop != null \? \{ top: drop \} : undefined\}/.test(notice))
   ok('and the totals are the canvas\'s own children, where it looks for them; the card is in the canvas too',
     /data-bom-totals/.test(codeOf(fs.readFileSync('src/ui/BomTiles.jsx', 'utf8')))
-    && /<main className="relative min-w-0 flex-1">[\s\S]*?<BomTiles \/>[\s\S]*?<PickNotice \/>[\s\S]*?<\/main>/.test(codeOf(fs.readFileSync('src/App.jsx', 'utf8')))
+    && /<main className="relative min-w-0 flex-1" data-tour="view">[\s\S]*?<BomTiles \/>[\s\S]*?<PickNotice \/>[\s\S]*?<\/main>/.test(codeOf(fs.readFileSync('src/App.jsx', 'utf8')))
     && /data-product-switcher/.test(codeOf(fs.readFileSync('src/ui/ProductSwitcher.jsx', 'utf8')))
     && /<ProductSwitcher \/>/.test(codeOf(fs.readFileSync('src/three/Scene.jsx', 'utf8'))))
   // The bar is a child of the canvas too, so the watch on the canvas's
   // children sees it come and go with the selection; and placing a set
   // selects it while Place stays on, which is how the two are up together.
   ok('the selection bar is the canvas\'s own child, at the top right, and placing selects while Place stays on',
-    /<main className="relative min-w-0 flex-1">[\s\S]*?<SelectionBar \/>[\s\S]*?<\/main>/.test(codeOf(fs.readFileSync('src/App.jsx', 'utf8')))
+    /<main className="relative min-w-0 flex-1" data-tour="view">[\s\S]*?<SelectionBar \/>[\s\S]*?<\/main>/.test(codeOf(fs.readFileSync('src/App.jsx', 'utf8')))
     && /data-selection-bar=[\s\S]{0,300}?absolute right-\[140px\] top-3/.test(codeOf(fs.readFileSync('src/ui/SelectionBar.jsx', 'utf8')))
     && (() => {
       reset()
@@ -13798,7 +13988,7 @@ section('UNIVIC STRIP — NO SQUARE STYLES')
 }
 
 // ---------------------------------------------------------------------------
-section('BAFFLES ASK THE SETTING-OUT FIRST — the fin before its spacing, then the height, its finish, suspension last')
+section('BAFFLES ASK FOR THE FIN FIRST — type, shape, thickness, length, height, pattern, then direction, spacing, finish, suspension')
 {
   // Asked for: the order the 6 September meeting implies for baffles, applied
   // with the user. The meeting set the tiles out as "ceiling zone, grid, ...
@@ -13807,41 +13997,48 @@ section('BAFFLES ASK THE SETTING-OUT FIRST — the fin before its spacing, then 
   // and length of the baffle needs to be asked before baffle spacing
   // distance" — the gap is set against the fin it separates.
   const keys = (c) => c.map(([k]) => k).join(',')
-  ok('the chain: shape, direction; thickness and length; spacing; height; then series, colour',
-    keys(baffleRequired({ btype: 'blade' })) === 'shape,rot,thickness,length,spacing,width,family,colour',
+  // Then: "the order of fields for baffles will be — type, shape, thickness,
+  // length, height, alternate direction option, and everything after that".
+  // The fin first; Pattern (always answered, so not in the chain); then what
+  // followed before, in its order. The spacing still comes after the fin.
+  ok('the chain: shape; thickness, length, height; direction; spacing; then series, colour',
+    keys(baffleRequired({ btype: 'blade' })) === 'shape,thickness,length,width,rot,spacing,family,colour',
     keys(baffleRequired({ btype: 'blade' })))
   ok('  and a type with no shapes asks the same, less the shape',
-    keys(baffleRequired({ btype: 'box' })) === 'rot,thickness,length,spacing,width,family,colour',
+    keys(baffleRequired({ btype: 'box' })) === 'thickness,length,width,rot,spacing,family,colour',
     keys(baffleRequired({ btype: 'box' })))
 
   const src = codeOf(fs.readFileSync('src/ui/BaffleFields.jsx', 'utf8'))
   const body = src.slice(src.indexOf('export default function BaffleFields('))
-  const seq = [/label="Direction"/, /label="Thickness"/, /label="Baffle length"/, /<CountField params=\{p\}/,
-    /<SpacingField params=\{p\}/, /label="Baffle height"/, /<SetFinish params=\{p\}/, /label="Pattern"/, /<DropField params=\{p\}/]
+  const seq = [/<TypeField params=\{p\}/, /<ShapeField params=\{p\}/, /label="Thickness"/, /label="Baffle length"/,
+    /label="Baffle height"/, /label="Pattern"/, /label="Direction"/, /<CountField params=\{p\}/,
+    /<SpacingField params=\{p\}/, /<SetFinish params=\{p\}/, /<DropField params=\{p\}/]
     .map((re) => body.search(re))
-  ok('the panel draws them in that order: direction, thickness, length, count, spacing, height, the finish, pattern, suspension',
+  ok('the panel draws them in that order: type, shape, thickness, length, height, pattern, direction, count, spacing, the finish, suspension',
     seq.every((v, i) => v > 0 && (i === 0 || v > seq[i - 1])), JSON.stringify(seq))
   ok('and the order its locks speak in is the same',
-    /const order = \[\s*\.\.\.\(showDirection \? \['rot'\] : \[\]\),\s*\.\.\.\(showDims \? \['thickness', 'length'\] : \[\]\),\s*'count',\s*\.\.\.\(showSpacing \? \['spacing'\] : \[\]\),\s*\.\.\.\(showDims \? \['width'\] : \[\]\),\s*\.\.\.\(finish \? \['finish', 'colour'\] : \[\]\),\s*\.\.\.\(showPattern \? \['mirror'\] : \[\]\),\s*\.\.\.\(showDrop \? \['drop'\] : \[\]\),\s*\]/.test(body))
-  ok('each dimension waits on everything above it; the count on the length; the pattern and the suspension on the colour',
-    /thickness: gate\.before\('thickness'\),\s*length: gate\.before\('length'\),\s*count: gate\('length'\),\s*spacing: gate\.before\('spacing'\),\s*width: gate\.before\('width'\),/.test(body)
-    && /mirror: gate\('colour'\)/.test(body) && /drop: gate\('colour'\)/.test(body))
+    /const order = \[\s*\.\.\.\(showDims \? \['thickness', 'length', 'width'\] : \[\]\),\s*\.\.\.\(showPattern \? \['mirror'\] : \[\]\),\s*\.\.\.\(showDirection \? \['rot'\] : \[\]\),\s*'count',\s*\.\.\.\(showSpacing \? \['spacing'\] : \[\]\),\s*\.\.\.\(finish \? \['finish', 'colour'\] : \[\]\),\s*\.\.\.\(showDrop \? \['drop'\] : \[\]\),\s*\]/.test(body))
+  ok('each dimension waits on everything above it; the pattern on the height; the count on the direction; the suspension on the colour',
+    /thickness: gate\.before\('thickness'\),\s*length: gate\.before\('length'\),\s*width: gate\.before\('width'\),/.test(body)
+    && /mirror: gate\('width'\)/.test(body) && /rot: gate\.before\('rot'\)/.test(body) && /count: gate\('rot'\)/.test(body)
+    && /spacing: gate\.before\('spacing'\)/.test(body) && /drop: gate\('colour'\)/.test(body))
 
   // the staircase itself, run
   const chain = baffleRequired({ btype: 'blade' })
   const g1 = gateOf({ btype: 'blade', shape: 'standard' }, chain)
-  ok('a shape chosen: the direction opens, and everything under it waits on it',
-    g1.before('rot') === null && g1('rot') === 'Direction' && g1.before('spacing') === 'Direction' && g1.before('thickness') === 'Direction')
-  const g2 = gateOf({ btype: 'blade', shape: 'standard', rot: 0 }, chain)
-  ok('a direction chosen: the thickness opens, and the count, the spacing and the height wait on it',
-    g2('rot') === null && g2.before('thickness') === null && g2('length') === 'Thickness'
-    && g2.before('spacing') === 'Thickness' && g2.before('width') === 'Thickness')
-  const g2b = gateOf({ btype: 'blade', shape: 'standard', rot: 0, thickness: 25 }, chain)
-  ok('  the thickness chosen: the length opens; the spacing still waits on it',
-    g2b.before('length') === null && g2b.before('spacing') === 'Baffle length')
-  const g2c = gateOf({ btype: 'blade', shape: 'standard', rot: 0, thickness: 25, length: 1800 }, chain)
-  ok('  the length chosen: the count and the spacing open, and the height waits on the spacing',
-    g2c('length') === null && g2c.before('spacing') === null && g2c.before('width') === 'Baffle spacing')
+  ok('a shape chosen: the thickness opens, and everything under it waits on it',
+    g1.before('thickness') === null && g1('thickness') === 'Thickness'
+    && g1.before('width') === 'Thickness' && g1.before('rot') === 'Thickness' && g1.before('spacing') === 'Thickness')
+  const g2 = gateOf({ btype: 'blade', shape: 'standard', thickness: 25 }, chain)
+  ok('a thickness chosen: the length opens, and the height, the direction and the spacing wait on it',
+    g2('thickness') === null && g2.before('length') === null && g2('length') === 'Baffle length'
+    && g2.before('width') === 'Baffle length' && g2.before('rot') === 'Baffle length' && g2.before('spacing') === 'Baffle length')
+  const g2b = gateOf({ btype: 'blade', shape: 'standard', thickness: 25, length: 1800 }, chain)
+  ok('  the length chosen: the height opens — and Pattern under it waits on it — the direction still waits',
+    g2b.before('width') === null && g2b('width') === 'Baffle height' && g2b.before('rot') === 'Baffle height')
+  const g2c = gateOf({ btype: 'blade', shape: 'standard', thickness: 25, length: 1800, width: 150 }, chain)
+  ok('  the height chosen: Pattern and the direction open, and the count and spacing wait on the direction',
+    g2c('width') === null && g2c.before('rot') === null && g2c('rot') === 'Direction' && g2c.before('spacing') === 'Direction')
   const g3 = gateOf({ btype: 'blade', shape: 'standard', rot: 0, spacing: 100, thickness: 25, length: 1800, width: 150, family: 'pet-solid' }, chain)
   ok('the suspension height is the last thing to open — after the colour', g3('colour') === 'Colour')
 
@@ -13852,13 +14049,11 @@ section('BAFFLES ASK THE SETTING-OUT FIRST — the fin before its spacing, then 
     && /<CountField params=\{p\} onChange=\{onChange\} locked=\{lock\('count'\)\} blank=\{blank\} \/>/.test(body)
     && /<SpacingField params=\{p\} onChange=\{onChange\} locked=\{lock\('spacing'\)\} blank=\{blank\} \/>/.test(body))
   ok('and only on the brush — the left panel is the one surface that passes it',
-    /<BaffleFields params=\{brush\.params\} onChange=\{setBrush\} patternForOmbreOnly blank \/>/.test(codeOf(fs.readFileSync('src/ui/LeftPanel.jsx', 'utf8')))
+    /<BaffleFields\s+params=\{brush\.params\} onChange=\{answer\} patternForOmbreOnly blank\s+fill=/.test(codeOf(fs.readFileSync('src/ui/LeftPanel.jsx', 'utf8')))
     && !/blank/.test(codeOf(fs.readFileSync('src/ui/SetEditor.jsx', 'utf8')).match(/<BaffleFields[\s\S]*?\/>/)?.[0] ?? 'blank'))
-  ok('centre to centre waits for the thickness rather than adding one nobody chose',
-    /const pitchKnown = p\.thickness != null/.test(src) && /value=\{pitchKnown \? pitchOf\(p\) : null\}/.test(src)
-    && /disabled=\{!pitchKnown\}/.test(src) && /Worked out once the thickness is chosen, above\./.test(src))
-  // On the brush the spacing is locked until the thickness is in, so its
-  // centre to centre always has one to add.
+  ok('no centre-to-centre box to wait for the thickness — it was taken out',
+    !/pitchKnown/.test(src) && !/Worked out once the thickness is chosen, above\./.test(src))
+  // On the brush the spacing is still locked until the thickness is in.
   const gs = gateOf({ btype: 'blade', shape: 'standard', rot: 0, length: 1800 }, chain)
   ok('  and the spacing never opens without a thickness: it waits on it',
     gs.before('spacing') === 'Thickness')
@@ -13872,7 +14067,7 @@ section('DELETE TAKES EVERY SET SELECTED — at once, and back in one undo')
   // all at once".
   useStore.setState({ items: [], groups: [], selectedIds: [], selectedId: null, undoStack: [] })
   S().setProduct('pebble')
-  S().setBrush({ colour: 'Teal' })
+  S().setBrush({ colour: 'FB3_Green_7' })
   const a = S().placeAt(1500, 1500); const b = S().placeAt(4500, 1500); const c = S().placeAt(1500, 4500); const d = S().placeAt(4500, 4500)
   const placed = [a, b, c, d].filter(Boolean).length
   if (placed === 4) {
@@ -13918,9 +14113,9 @@ section('THE TOOL PANEL, LAST — AND NO LONGER FOLDING ON SCROLL')
   const leftSrc = codeOf(fs.readFileSync('src/ui/LeftPanel.jsx', 'utf8'))
   const left = leftSrc.slice(leftSrc.indexOf('export default function LeftPanel'))
   ok('the Tool panel is the last section, after Background, and not pinned',
-    left.indexOf('<BackgroundPanel />') < left.indexOf('<Panel title="Tool" dense>')
-    && /<Panel title="Tool" dense>/.test(left) && !/<Panel title="Tool"[^>]*sticky/.test(left)
-    && left.indexOf('<Panel title="Tool" dense>') < left.indexOf('<Empty>'))
+    left.indexOf('<BackgroundPanel />') < left.indexOf('<Panel title="Tool" dense tour="tool">')
+    && /<Panel title="Tool" dense tour="tool">/.test(left) && !/<Panel title="Tool"[^>]*sticky/.test(left)
+    && left.indexOf('<Panel title="Tool" dense tour="tool">') < left.indexOf('<Empty>'))
   ok('the sidebar no longer folds it on scroll',
     !/onScroll|FOLD_AT|setFolded|data-tools-folded|overflow-anchor/.test(leftSrc))
   ok('so every tool button shows its description, and Place\'s note with them',
@@ -13953,15 +14148,17 @@ section('VMT ON BLADE’S MODELS, PLAIN — THE WHITE TOP EDGE IS BLADE’S')
   ok('with Blade\'s three shapes',
     JSON.stringify(Object.keys(vmt.shapes)) === '["standard","tapered","flow"]'
     && vmt.shapes.tapered === blade.shapes.tapered && vmt.shapes.flow === blade.shapes.flow)
-  ok('and VMT\'s own sizes: 25/50/80, Standard\'s heights by thickness',
-    JSON.stringify(vmt.thicknesses) === '[25,50,80]' && !vmt.shapes.standard.widths
+  // the baffle collection sheet's: 25 mm HD and 40 mm PET Wool (was 25/50/80)
+  ok('and VMT\'s own sizes: 25 mm HD and 40 mm PET Wool, Standard\'s heights by thickness',
+    JSON.stringify(vmt.thicknesses) === '[25,40]' && !vmt.shapes.standard.widths
+    && vmt.thicknessLabels[25] === '25 mm HD' && vmt.thicknessLabels[40] === '40 mm PET Wool'
     && JSON.stringify(C.baffleWidths({ btype: 'vmt', shape: 'standard', thickness: 25 })) === '[100,150,200]'
-    && JSON.stringify(C.baffleWidths({ btype: 'vmt', shape: 'standard', thickness: 80 })) === '[200,250,300]'
-    && JSON.stringify(C.baffleWidths({ btype: 'vmt', shape: 'tapered', thickness: 50 })) === JSON.stringify(blade.shapes.tapered.widths))
+    && JSON.stringify(C.baffleWidths({ btype: 'vmt', shape: 'standard', thickness: 40 })) === '[150,200,250]'
+    && JSON.stringify(C.baffleWidths({ btype: 'vmt', shape: 'tapered', thickness: 40 })) === JSON.stringify(blade.shapes.tapered.widths))
   ok('Blade\'s own heights are unchanged',
     JSON.stringify(C.baffleWidths({ btype: 'blade', shape: 'standard', thickness: 25 })) === JSON.stringify(blade.shapes.standard.widths)
     && JSON.stringify(C.baffleWidths({ btype: 'box', thickness: 50 })) === JSON.stringify(C.BAFFLE_TYPES.box.widths))
-  ok('and its own finishes', JSON.stringify(vmt.families) === '["wood-classic","designer-textiles","concrete","signature-ombre"]')
+  ok('and its own finish — Wood Classic alone, like the sheet', JSON.stringify(vmt.families) === '["wood-classic"]')
   ok('VMT now asks for a Shape first, like Blade',
     baffleRequired({ btype: 'vmt' })[0][0] === 'shape')
   ok('who borrows, and whose files',
@@ -13969,16 +14166,19 @@ section('VMT ON BLADE’S MODELS, PLAIN — THE WHITE TOP EDGE IS BLADE’S')
     && C.modelTypeOf('vmt') === 'blade' && C.modelTypeOf('blade') === 'blade' && C.modelTypeOf('embossed') === 'embossed')
 
   // ---- reconcile gives a VMT the file for its shape
-  const r = (p, o) => St.reconcile({ ...defaultBaffleParams(), btype: 'vmt', thickness: 50, width: 200, length: 2400, family: 'wood-classic', colour: 'WD-NC-05', ...p }, o)
+  // 40 mm (PET Wool) and WD-NC-13, one of VMT's eight Wood Classic codes —
+  // the baffle collection sheet's (it was 50 mm and WD-NC-05)
+  const r = (p, o) => St.reconcile({ ...defaultBaffleParams(), btype: 'vmt', thickness: 40, width: 200, length: 2400, family: 'wood-classic', colour: 'WD-NC-13', ...p }, o)
   const std = r({ shape: 'standard' })
   ok('a VMT Standard is drawn on Blade · Standard, sized by VMT\'s numbers',
-    std.model === 'blade-standard' && std.shape === 'standard' && std.sizeMm?.w === 50 && std.sizeMm?.h === 200 && std.sizeMm?.l === 2400,
+    std.model === 'blade-standard' && std.shape === 'standard' && std.sizeMm?.w === 40 && std.sizeMm?.h === 200 && std.sizeMm?.l === 2400,
     JSON.stringify([std.model, std.sizeMm]))
   ok('Tapered and Flow on theirs',
     r({ shape: 'tapered', width: '150-300' }).model === 'blade-tapered' && r({ shape: 'flow', width: 200 }).model === 'blade-flow')
   ok('keeping VMT\'s finish, not the model list\'s first',
-    std.family === 'wood-classic' && std.colour === 'WD-NC-05' && !('finishAll' in std)
-    && r({ shape: 'standard', family: 'concrete', colour: 'ST-NC-31' }).family === 'concrete')
+    std.family === 'wood-classic' && std.colour === 'WD-NC-13' && !('finishAll' in std)
+    // Concrete is off VMT now: a VMT saved in it opens in Wood Classic
+    && r({ shape: 'standard', family: 'concrete', colour: 'ST-NC-31' }).family === 'wood-classic')
   ok('and the catalogue run: 50-200 mm spacing, at least two fins',
     r({ shape: 'standard', spacing: 900 }).spacing === 200 && r({ shape: 'standard', count: 1 }).count === 2)
   const old = r({ shape: null, model: null, modelName: null })
@@ -13991,12 +14191,12 @@ section('VMT ON BLADE’S MODELS, PLAIN — THE WHITE TOP EDGE IS BLADE’S')
 
   // ---- named and ordered as a VMT
   ok('its finish is the catalogue\'s, never the file\'s',
-    JSON.stringify(C.finFinish(std, 0)) === '{"family":"wood-classic","colour":"WD-NC-05"}')
-  ok('labelled VMT, by shape', C.baffleLabel(std) === 'VMT Baffles (all sides VMT) · Standard', C.baffleLabel(std))
+    JSON.stringify(C.finFinish(std, 0)) === '{"family":"wood-classic","colour":"WD-NC-13"}')
+  ok('labelled VMT, by shape', C.baffleLabel(std) === 'VMT Baffles (with edge band) · Standard', C.baffleLabel(std))
   const sched = buildSchedule([{ id: 'v', type: 'baffles', cell: [0, 0], params: std }]).rows
-  ok('and ordered as one: VMT · Standard, 50 x 2400, its own finish',
-    sched.length === 1 && sched[0].name === 'VMT Baffles (all sides VMT) · Standard' && sched[0].qty === std.count
-    && sched[0].thickness === 50 && sched[0].lengthMm === 2400 && sched[0].family === 'wood-classic' && !sched[0].model,
+  ok('and ordered as one: VMT · Standard, 40 x 2400, its own finish',
+    sched.length === 1 && sched[0].name === 'VMT Baffles (with edge band) · Standard' && sched[0].qty === std.count
+    && sched[0].thickness === 40 && sched[0].lengthMm === 2400 && sched[0].family === 'wood-classic' && !sched[0].model,
     JSON.stringify(sched[0]))
 
   // ---- the top edge: its own group, on the real files
@@ -14065,24 +14265,26 @@ section('VMT ON BLADE’S MODELS, PLAIN — THE WHITE TOP EDGE IS BLADE’S')
     for (const [shape, width] of [['standard', 150], ['tapered', '125-225'], ['flow', 300]]) {
       // Fin 2 has a length of its own, so it is built on its own geometry —
       // which has to be edged as well as the run's shared one.
-      const q = St.reconcile({ ...defaultBaffleParams(), btype: 'blade', shape, width, thickness: 25, length: 1800, model: null, count: 4, mirror: 'alternate',
+      const q = St.reconcile({ ...defaultBaffleParams(), btype: 'blade', shape, width, thickness: 25, length: 2400, model: null, count: 4, mirror: 'alternate',
         finOverrides: { 2: { length: 1200 } } })
       const set = buildBaffleSet(q)
       const fins = bladesOf(set)
       const area = topArea(fins[0].geometry)
-      ok(`a catalogue Blade ${shape}: every fin's top edge is white, the whole top and only the top (${(area * 1e6).toFixed(0)} of ${1800 * 25} mm²)`,
+      ok(`a catalogue Blade ${shape}: every fin's top edge is white, the whole top and only the top (${(area * 1e6).toFixed(0)} of ${2400 * 25} mm²)`,
         fins.length === 4 && fins.every((f) => Array.isArray(f.material) && f.material[1] === white && f.geometry.groups[1]?.materialIndex === 1)
         && fins[2].geometry !== fins[0].geometry && Math.abs(topArea(fins[2].geometry) - 1.2 * 0.025) / (1.2 * 0.025) < 0.01
-        && Math.abs(area - 1.8 * 0.025) / (1.8 * 0.025) < 0.01)
+        && Math.abs(area - 2.4 * 0.025) / (2.4 * 0.025) < 0.01)
       disposeGroup(set)
     }
     ok('and freeing the set leaves the shared white alone', white?.userData.shared === true)
-    // Designer Textiles, not Wood Classic: a wood finish draws on a canvas,
-    // which Node does not have. The top edge does not depend on the finish.
-    const plainVmt = buildBaffleSet(St.reconcile({ ...defaultBaffleParams(), btype: 'vmt', shape: 'standard', thickness: 25, width: 150, length: 1800, family: 'designer-textiles', colour: COLOUR_FAMILIES['designer-textiles'].swatches[0]?.code, count: 3, model: null }))
-    ok('while a catalogue VMT, or a Box, stays plain',
-      bladesOf(plainVmt).every((f) => !Array.isArray(f.material))
-      && bladesOf(buildBaffleSet(St.reconcile({ ...defaultBaffleParams(), btype: 'box', model: null, count: 2 }))).every((f) => !Array.isArray(f.material)))
+    // Worn in Designer Textiles AFTER reconcile, not Wood Classic: a wood
+    // finish draws on a canvas, which Node does not have, and VMT offers Wood
+    // Classic alone now, so reconcile would put it back. The top edge does not
+    // depend on the finish. (Box, which this checked too, is withdrawn.)
+    const plainVmt = buildBaffleSet({ ...St.reconcile({ ...defaultBaffleParams(), btype: 'vmt', shape: 'standard', thickness: 25, width: 150, length: 2400, count: 3, model: null }),
+      family: 'designer-textiles', colour: COLOUR_FAMILIES['designer-textiles'].swatches[0]?.code })
+    ok('while a catalogue VMT stays plain',
+      bladesOf(plainVmt).every((f) => !Array.isArray(f.material)))
     const bsrc = codeOf(fs.readFileSync('src/lib/baffle.js', 'utf8'))
     ok('built from the catalogue entry, not a type named in code',
       /const topHex = BAFFLE_TYPES\[p\.btype\]\?\.topEdge/.test(bsrc) && /new THREE\.Mesh\(geo, topEdge \? \[face, topEdge\] : face\)/.test(bsrc))
@@ -14097,7 +14299,7 @@ section('VMT ON BLADE’S MODELS, PLAIN — THE WHITE TOP EDGE IS BLADE’S')
     /forType: \(btype\) => models\.filter\(\(m\) => m\.type === modelTypeOf\(btype\)\)/.test(fields)
     && /m\.type === modelTypeOf\(btype\) && m\.shape === shape/.test(fields))
   ok('and gives it VMT\'s finishes and spacing',
-    /families=\{p\.model && !borrowsModel\(p\) \? MODEL_FIN_FAMILIES : bt\.families\}/.test(fields)
+    /families=\{p\.model && !borrowsModel\(p\) \? modelFinFamilies\(p\) : bt\.families\}/.test(fields)
     && /const chosen = !p\.model \|\| borrowsModel\(p\) \|\| !!p\.finishAll/.test(fields))
   const presets = codeOf(fs.readFileSync('src/lib/presets.js', 'utf8'))
   ok('a preset treats a VMT brush as the catalogue product it is',
@@ -14174,14 +14376,14 @@ section('VMT’S FINISHES, FROM THE HANDOFF IN textures/baffles/vmt')
 
   // ---- reconcile: the blend, and the colours saved before
   const r = (p) => reconcile({ ...defaultBaffleParams(), btype: 'vmt', shape: 'standard', thickness: 25, width: 150, length: 2400, ...p })
-  ok('every saved OM colour opens in a real one of the same hue',
-    Object.entries(C.OMBRE_RENAMED).every(([from, to]) => r({ family: 'signature-ombre', colour: from }).colour === to && om.swatches.some((w) => w.code === to))
-    && Object.keys(C.OMBRE_RENAMED).join(',') === 'OM-01,OM-02,OM-03,OM-04,OM-05,OM-06')
-  ok('a fin\'s own OM colour too',
-    r({ family: 'signature-ombre', colour: 'BL-01', finOverrides: { 2: { colour: 'OM-06' } } }).finOverrides[2].colour === 'YL-03')
-  ok('an ombré set has a blend, 30 unless it is one of the three',
-    r({ family: 'signature-ombre', colour: 'BL-02' }).blend === 30 && r({ family: 'signature-ombre', colour: 'BL-02', blend: 50 }).blend === 50
-    && r({ family: 'signature-ombre', colour: 'BL-02', blend: 45 }).blend === 30)
+  // Then "remove signature ombre finish from baffles": a saved VMT set in it —
+  // an old OM colour or a real one, with a blend or not — opens in VMT's first
+  // finish, Wood Classic, in a real wood colour, and carries no blend.
+  const woodCodes = C.COLOUR_FAMILIES['wood-classic'].swatches.map((w) => w.code)
+  const saved = [...Object.keys(C.OMBRE_RENAMED), 'BL-02'].map((colour) => r({ family: 'signature-ombre', colour, blend: 50 }))
+  ok('a saved Signature Ombré set opens in Wood Classic, in a real wood colour, with no blend',
+    saved.every((x) => x.family === 'wood-classic' && woodCodes.includes(x.colour) && !('blend' in x)),
+    JSON.stringify(saved.map((x) => [x.family, x.colour, x.blend])))
   ok('and a set in any other finish carries none',
     !('blend' in r({ family: 'wood-classic', colour: 'WD-NC-22', blend: 50 })))
   ok('no preset names an invented colour', !/'OM-0\d'/.test(fs.readFileSync('src/lib/presets.js', 'utf8')))
@@ -14191,9 +14393,11 @@ section('VMT’S FINISHES, FROM THE HANDOFF IN textures/baffles/vmt')
     { id: 'a', type: 'baffles', cell: [0, 0], params: r({ family: 'signature-ombre', colour: 'BL-02', blend: 50, count: 4 }) },
     { id: 'b', type: 'baffles', cell: [0, 0], params: r({ family: 'signature-ombre', colour: 'BL-02', blend: 30, count: 4 }) },
   ]).rows
-  ok('two blends of one colour are two lines, each named by its blend',
-    sched.length === 2 && sched.map((x) => x.code).sort().join(' | ') === 'BL-02 · 30/70 | BL-02 · 50/50',
-    sched.map((x) => x.code).join(' | '))
+  // (Signature Ombré is not a baffle finish any more: two saved in it, with
+  // different blends, are two sets of the same wood — one line.)
+  ok('two saved Signature Ombré sets list as the wood they open in, on one line',
+    sched.length === 1 && woodCodes.includes(sched[0].code) && sched[0].qty === 8,
+    JSON.stringify(sched.map((x) => [x.code, x.qty])))
 
   // ---- wiring
   const tex = codeOf(fs.readFileSync('src/lib/textures.js', 'utf8'))
@@ -14368,6 +14572,15 @@ section('THE BOX BAFFLE — A RUN BUILT FROM THE SUPPLIED INSTALLATION')
   const C = await import('../src/lib/catalog.js')
   ok('Box is drawn on its own model file, as a catalogue product',
     C.BAFFLE_TYPES.box.modelsFrom === 'box' && C.borrowsModel({ btype: 'box' }) && C.modelTypeOf('box') === 'box' && !C.BAFFLE_TYPES.box.shapes)
+  // BOX IS WITHDRAWN ("remove box and embossed baffles option") but kept
+  // whole, one flag away from coming back: its machinery is checked with the
+  // flag lifted while these sets are made, and put back straight after.
+  ok('Box is withdrawn: a Box set opens as a Coloured PET Blade, its file let go',
+    C.BAFFLE_TYPES.box.withdrawn === true && C.BAFFLE_TYPES.embossed.withdrawn === true
+    && reconcile({ ...defaultBaffleParams(), btype: 'box', model: 'box-box', thickness: 50 }).btype === 'blade'
+    && reconcile({ ...defaultBaffleParams(), btype: 'box', model: 'box-box', thickness: 50 }).model === null
+    && JSON.stringify(C.baffleTypesOffered()) === '["vmt","blade"]')
+  C.BAFFLE_TYPES.box.withdrawn = false
   const placed = reconcile({ ...defaultBaffleParams(), btype: 'box', shape: null, model: null, thickness: 50, width: 150, length: 2400, family: 'pet-solid', colour: 'Graphite' })
   ok('a Box set takes the file with no shape to choose, sized by Box\'s own numbers',
     placed.model === 'box-box' && placed.shape === null && placed.sizeMm?.w === 50 && placed.sizeMm?.h === 150 && placed.sizeMm?.l === 2400,
@@ -14378,6 +14591,7 @@ section('THE BOX BAFFLE — A RUN BUILT FROM THE SUPPLIED INSTALLATION')
     C.baffleLabel(placed) === 'Box' && buildSchedule([{ id: 'b', type: 'baffles', cell: [0, 0], params: placed }]).rows[0]?.name === 'Box')
   ok('even on a blank brush, which has no shape step to wait for',
     reconcile({ ...emptyBrushParams(), btype: 'box' }, { blank: true }).model === 'box-box')
+  C.BAFFLE_TYPES.box.withdrawn = true
 
   // ---- the cross rails: across the run, and the run hangs from them
   // "we want the cross rails", and decided with the user: rods on the rails.
@@ -14692,9 +14906,14 @@ section('DUPLICATE, ON THE SELECTION BAR — ONE SET, SEVERAL, OR A GROUP')
   // the store behind it
   if (tileModelFor({ ttype: 'wood-classic', size: '600x600', grid: 24 })) {
     useStore.setState({ items: [], groups: [], selectedIds: [], selectedId: null, ceilingOverride: null })
-    S().setProduct('tiles')
-    S().setBrush({ grid: 24, gridColour: 'black', size: '600x600', thickness: 25, ttype: 'wood-classic', wood: 'WD-NC-05', cols: 1, rows: 1 })
-    const a = S().placeAt(2000, 2000); const b2 = S().placeAt(4000, 2000); const c = S().placeAt(2000, 4000)
+    // SQUARE CLOUDS, 1.2 m: a set that goes down as one piece. Tile blocks did,
+    // until "when we put tiles, they will be ungrouped after putting
+    // immediately" — each tile its own piece now (splitTileBlock). On a
+    // ceiling big enough for them and their copies; put back by resetCeiling.
+    S().setProduct('clouds')
+    S().setCeiling({ w: 20, l: 20 })
+    S().setBrush({ shape: 'square', size: 1200, family: 'cloud-series', colour: 'CL-01_Blue', cols: 1, rows: 1 })
+    const a = S().placeAt(2000, 2000); const b2 = S().placeAt(4000, 2000); const c = S().placeAt(2000, 5000)
     const cellOf = (id) => S().items.find((i) => i.id === id).cell
     const paramsOf = (id) => JSON.stringify(S().items.find((i) => i.id === id).params)
 
@@ -14721,13 +14940,16 @@ section('DUPLICATE, ON THE SELECTION BAR — ONE SET, SEVERAL, OR A GROUP')
     // (Several sets, so the block's own path — one set goes through duplicate().)
     const step = groupBounds(S().items, S().grid()).ci
     const ca = cellOf(a)
-    const blocker = S().placeAt(ca[0] + step + 300, ca[1] + 300)
+    // a placement is centred on the pointer: half the block in from its corner
+    const fa = S().items.find((i) => i.id === a)
+    const blocker = S().placeAt(ca[0] + step + fa.ci / 2, ca[1] + fa.cj / 2)
     S().selectMany([a, b2, c])
     made = S().duplicateSelected()
     const clear = () => S().items.every((x) => S().items.every((y) => x.id === y.id
       || !overlaps(footprint(x, S().grid()), footprint(y, S().grid()))))
     ok('several, with the first place taken: copied somewhere else that fits, onto nothing',
-      !!blocker && JSON.stringify(cellOf(blocker)) === JSON.stringify([ca[0] + step, ca[1]])
+      // a cloud snaps to the 100 mm step, so within one of the first place
+      !!blocker && Math.abs(cellOf(blocker)[0] - (ca[0] + step)) <= 100 && cellOf(blocker)[1] === ca[1]
       && made.length === 3 && clear() && JSON.stringify(rel(made)) === JSON.stringify(rel([a, b2, c])),
       JSON.stringify({ blocker: blocker && cellOf(blocker), made: made.map(cellOf) }))
     S().undo()
@@ -14766,13 +14988,17 @@ section('DUPLICATE, ON THE SELECTION BAR — ONE SET, SEVERAL, OR A GROUP')
     // nothing fits: nothing changes
     useStore.setState({ items: [], groups: [], selectedIds: [], selectedId: null })
     S().setCeiling({ w: 3, l: 3 })
-    S().setBrush({ grid: 24, gridColour: 'black', size: '600x600', thickness: 25, ttype: 'wood-classic', wood: 'WD-NC-05', cols: 5, rows: 5 })
+    // 4 x 4 tiles (16, a count a block may be — in multiples of 8): 2.4 x
+    // 2.4 m, laid as its 16 tiles, all selected — no room for a copy of them
+    S().setProduct('tiles')
+    askTiles()
+    S().setBrush({ grid: 24, gridColour: 'black', size: '600x600', thickness: 25, ttype: 'wood-classic', wood: 'WD-NC-05', cols: 4, rows: 4, quantity: 16 })
     const full = S().placeAt(1500, 1500)
-    S().select(full)
+    S().selectMany([...S().selectedIds])
     const undoBefore = S().undoStack.length
     made = S().duplicateSelected()
     ok('no room: returns nothing, adds nothing, and leaves no undo step behind',
-      !!full && made.length === 0 && S().items.length === 1 && S().undoStack.length === undoBefore)
+      !!full && made.length === 0 && S().items.length === 16 && S().undoStack.length === undoBefore)
     S().resetCeiling()
     useStore.setState({ items: [], groups: [], selectedIds: [], selectedId: null })
   }
@@ -14841,7 +15067,7 @@ section('THE FLY\'S CLOTH AT TRUE SCALE — MEASURED OFF THE WINGS\' OWN UNWRAP'
   })
 
   for (const f of FLY_MODELS) {
-    const file = `${ASSETS}/models/Fly/simplified/Fly-${f.size}.glb`
+    const file = `${ASSETS}/models/${f.file}`
     if (!fs.existsSync(file)) continue
     const b = fs.readFileSync(file)
     const root = (await new Promise((res, rej) => new GLTFLoader().parse(b.buffer.slice(b.byteOffset, b.byteOffset + b.byteLength), '', res, rej))).scene
@@ -14850,16 +15076,21 @@ section('THE FLY\'S CLOTH AT TRUE SCALE — MEASURED OFF THE WINGS\' OWN UNWRAP'
     const wings = []
     root.traverse((o) => { if (o.isMesh && o.userData?.flyWing === true) { const g = o.geometry.clone(); g.applyMatrix4(o.matrixWorld); g.scale(0.001, 0.001, 0.001); wings.push(new THREE.Mesh(g)) } })
     const crop = FL.wingCrop(wings)
-    ok(`Fly ${f.size}: the unwrap is measured, about 1.77 m of wing to one unit of UV`,
-      crop && crop.scale > 1.7 && crop.scale < 1.85, crop && crop.scale.toFixed(4))
+    // The single fly's unwrap is the build's own, a metre to the unit both ways
+    // (build-fly's trueScaleUv); the two sets keep the file's, about 1.77 m.
+    const single = f.size === 1
+    ok(single ? `Fly ${f.size}: the unwrap is the build's true-scale one, a metre of wing to one unit of UV`
+      : `Fly ${f.size}: the unwrap is measured, about 1.77 m of wing to one unit of UV`,
+      crop && (single ? Math.abs(crop.scale - 1) < 0.01 : crop.scale > 1.7 && crop.scale < 1.85), crop && crop.scale.toFixed(4))
     ok(`Fly ${f.size}: and the cloth goes on at that scale, on the sheet's 2.8 m side along u and its 1.2 m side along v`,
       crop && Math.abs(crop.repeat[0] - crop.scale / SHEET.h) < 1e-9 && Math.abs(crop.repeat[1] - crop.scale / SHEET.w) < 1e-9)
     const [most, least] = clothScale(wings, crop)
     ok(`Fly ${f.size}: a metre of wing shows a metre of cloth, both ways — not 0.29`,
       Math.abs(most - 1) < 0.03 && Math.abs(least - 1) < 0.03, `${most.toFixed(3)} / ${least.toFixed(3)}`)
-    // the old crop, for the record: what the report was
+    // the old crop, for the record: what the report was (the two sets'; the
+    // single fly came after it)
     const old = { repeat: [FLY_WING.length / SHEET.h, FLY_WING.width / SHEET.w], offset: [0, 0] }
-    const [om, ol] = clothScale(wings, old)
+    const [om, ol] = single ? [0, 0] : clothScale(wings, old)
     ok(`Fly ${f.size}: (the old crop showed it about 3.4 times too big)`, om < 0.4 && ol < 0.4, `${om.toFixed(3)} / ${ol.toFixed(3)}`)
     // neither face of any wing is crossed by the sheet's seam
     let facesCut = 0, faces = 0
@@ -14868,7 +15099,9 @@ section('THE FLY\'S CLOTH AT TRUE SCALE — MEASURED OFF THE WINGS\' OWN UNWRAP'
       faces += big.length
       for (const isl of big) if (isl.tris.some((t) => cut(m, t, crop))) facesCut++
     }
-    ok(`Fly ${f.size}: the sheet's seam crosses neither face of any wing`, faces >= wings.length && facesCut === 0, `${facesCut} of ${faces} faces cut`)
+    // The single fly's wing is six meshes, its two faces and their skins, not
+    // one mesh a wing: its big faces are counted, not matched to its meshes.
+    ok(`Fly ${f.size}: the sheet's seam crosses neither face of any wing`, (single ? faces >= 2 : faces >= wings.length) && facesCut === 0, `${facesCut} of ${faces} faces cut`)
   }
 
   // The seam, on a made-up wing: two 0.5 m faces with a gap between them in v.
@@ -14912,13 +15145,15 @@ section('ISOLATE ON A FLY')
   const hooks = codeOf(fs.readFileSync('src/three/useFlyModel.js', 'utf8'))
 
   ok('the editor offers Isolate on a Fly',
-    /\{!isPebble && \(\s*<Button\s*variant="highlight"\s*className="h-9 w-full"\s*onClick=\{\(\) => \{ closeEditor\(\); askFocus\(item\.id\) \}\}\s*>\s*Isolate/.test(edit))
+    /\{ISOLATE_OFFERED && !isPebble && \(\s*<Button\s*variant="highlight"\s*className="h-9 w-full"\s*onClick=\{\(\) => \{ closeEditor\(\); askFocus\(item\.id\) \}\}\s*>\s*Isolate/.test(edit))
   // The chooser's own test, run on each type: only tiles and baffles have parts.
   const partsExpr = chooser.match(/const hasParts = (.+)$/m)?.[1]
   const hasPartsOf = partsExpr ? new Function('item', `return ${partsExpr}`) : () => null
-  ok('and it opens straight away: only tiles and baffles have parts to ask about',
+  // Baffles left the list with "remove single fin edit functionality
+  // altogether in baffles": a run opens whole, with nothing to ask.
+  ok('and it opens straight away: only tiles have parts to ask about',
     hasPartsOf({ type: 'fly' }) === false && hasPartsOf({ type: 'clouds' }) === false
-    && hasPartsOf({ type: 'tiles' }) === true && hasPartsOf({ type: 'baffles' }) === true
+    && hasPartsOf({ type: 'tiles' }) === true && hasPartsOf({ type: 'baffles' }) === false
     && /else if \(item && !run\) openFocus\(item\.id\)/.test(chooser), partsExpr)
   ok('the view is the Fly\'s own, with the Fly\'s own fields beside it',
     /const isFly = item\.type === 'fly'/.test(modal)
@@ -14936,9 +15171,9 @@ section('ISOLATE ON A FLY')
     && /<FitCamera boxRef=\{boxRef\} resetKey=\{`\$\{resetKey\}\|\$\{solo \? finIndex : 'all'\}`\} \/>/.test(codeOf(fs.readFileSync('src/three/FocusView.jsx', 'utf8')))
     && /<FitCamera boxRef=\{boxRef\} resetKey=\{`\$\{resetKey\}\|\$\{solo \? tileIndex : 'all'\}`\} \/>/.test(codeOf(fs.readFileSync('src/three/TileFocusView.jsx', 'utf8'))))
   ok('named by its size, with its drop, no part count, no solo switch and nothing to click',
-    /isFly \? `Fly \$\{item\.params\.size \?\? ''\}`/.test(modal)
+    /isFly \? flyName\(item\.params\.size \?\? null, !!item\.params\.mirrored\)/.test(modal)
     && /\{isCloud \|\| isFly\s*\? `\$\{Math\.round\(\(item\.params\.drop \?\? 0\) \* 1000\)\} mm drop`/.test(modal)
-    && /const isRun = !isCloud && !isFly && /.test(modal)
+    && /const isRun = isTile$/m.test(modal)
     && /\{isCloud \|\| isFly \? '' : solo/.test(modal)
     && /: isCloud \|\| isFly \? 0/.test(modal))
   ok('drawn by the SAME model, parts and cloth as on the ceiling',
@@ -15082,26 +15317,31 @@ section('PAINT — PICK A FINISH OFF ONE SET, OR CHOOSE ONE, AND LAY IT ON OTHER
   custom({ family: 'designer-textiles', colour: 'FB3_Rust_4' })
   r = S().paintClick(b2)
   ok('a finish the baffle type does not offer is refused, by its name: Designer Textiles on a Blade',
-    !r.ok && r.why === `${COLOUR_FAMILIES['designer-textiles'].label} isn't offered on Blade baffles.` && item(b2).params.colour === 'StarGaze', r.why)
+    !r.ok && r.why === `${COLOUR_FAMILIES['designer-textiles'].label} isn't offered on Coloured PET Blade baffles.` && item(b2).params.colour === 'StarGaze', r.why)
   // A colour its family does not publish: only the product's own reconcile
   // knows that — the dry run is what refuses it.
   custom({ family: 'pet-solid', colour: 'Not-A-Colour' })
   r = S().paintClick(b2)
   ok('a colour its family does not publish is refused by the product\'s own rules (the dry run)',
-    !r.ok && /Not-A-Colour isn't offered on Blade baffles/.test(r.why) && item(b2).params.colour === 'StarGaze', r.why)
+    !r.ok && /Not-A-Colour isn't offered on Coloured PET Blade baffles/.test(r.why) && item(b2).params.colour === 'StarGaze', r.why)
   custom({ family: 'pet-solid', colour: 'Emerald' })
   r = S().paintClick(b2)
   ok('custom PET Solid on a Blade', r.ok && item(b2).params.colour === 'Emerald')
-  // one fin, as Isolate does it
-  custom({ family: 'colour-core-fabric', colour: (COLOUR_FAMILIES['colour-core-fabric'].swatches ?? [])[0]?.code })
+  // one fin, as Isolate does it (in Coloured PET: Colour Core, which this
+  // used, is offered on no baffle now, and would be refused for that first)
+  custom({ family: 'pet-solid', colour: 'StarGaze' })
   if (S().paint) {
+    // Then: "we shouldn't be allowed to change anything other than the
+    // suspension of a single fin" — so one fin takes no paint of its own.
     r = S().paintClick(b2, 3)
-    ok('in Isolate a click paints ONE fin — the run keeps its own finish',
-      r.ok && item(b2).params.finOverrides?.[3]?.family === 'colour-core-fabric' && item(b2).params.colour === 'Emerald',
-      JSON.stringify(item(b2).params.finOverrides))
+    ok('one fin takes no paint of its own — refused, and saying the set is painted whole',
+      !r.ok && /One fin can't be painted on its own/.test(r.why) && /Paint the whole set instead/.test(r.why)
+      && !item(b2).params.finOverrides?.[3]?.family && item(b2).params.colour === 'Emerald',
+      JSON.stringify([r, item(b2).params.finOverrides]))
     useStore.setState({ paint: null, paintMode: 'pick' })
     r = S().paintClick(b2, 3)
-    ok('and picking in Isolate takes THAT fin\'s finish, not the run\'s', r.ok && S().paint?.finish.family === 'colour-core-fabric')
+    ok('  picking off one fin still works — reading is not changing — and takes the run\'s finish',
+      r.ok && S().paint?.finish.family === 'pet-solid' && S().paint?.finish.colour === 'Emerald', JSON.stringify(S().paint?.finish))
   }
   // Signature Ombré carries its blend
   reset({ btype: 'vmt', shape: 'standard', thickness: 25, length: 1800, width: 150, count: 4, spacing: 150, rot: 0, drop: 0.3, family: 'wood-classic', colour: 'WD-NC-13' })
@@ -15110,14 +15350,18 @@ section('PAINT — PICK A FINISH OFF ONE SET, OR CHOOSE ONE, AND LAY IT ON OTHER
   const ombre = (COLOUR_FAMILIES['signature-ombre'].swatches ?? [])[0]?.code
   custom({ family: 'signature-ombre', colour: ombre, blend: 40 })
   r = S().paintClick(v1)
-  ok('a Signature Ombré paint carries its blend', r.ok && item(v1).params.family === 'signature-ombre' && item(v1).params.blend === 40,
-    JSON.stringify([r.why, item(v1).params.blend]))
+  // Signature Ombré is no longer a baffle finish: painting a VMT with it is
+  // refused, and says so; the set keeps its wood.
+  ok('a Signature Ombré paint is refused on a VMT — not a baffle finish any more — and says so',
+    !r.ok && /isn't offered on VMT/.test(r.why ?? '') && item(v1).params.family === 'wood-classic' && !('blend' in item(v1).params),
+    JSON.stringify([r.why, item(v1).params.family]))
 
   // --- tiles ----------------------------------------------------------------------------
   if (tileModelFor({ ttype: 'wood-classic', size: '600x600', grid: 24 })) {
     fresh()
     S().setProduct('tiles')
-    const tileBrush = { grid: 24, gridColour: 'black', size: '600x600', thickness: 25, ttype: 'wood-classic', wood: 'WD-NC-05', cols: 2, rows: 2 }
+    askTiles()
+    const tileBrush = { grid: 24, gridColour: 'black', size: '600x600', thickness: 25, ttype: 'wood-classic', wood: 'WD-NC-05', cols: 2, rows: 4 }
     S().setBrush(tileBrush)
     const t1 = S().placeAt(1500, 1500)
     S().setBrush({ wood: 'WD-NC-21' })
@@ -15142,14 +15386,16 @@ section('PAINT — PICK A FINISH OFF ONE SET, OR CHOOSE ONE, AND LAY IT ON OTHER
     ok('the RANGE comes with the paint: a Wood Classic block painted Perforation becomes Perforation',
       r.ok && item(t2).params.ttype === 'perforated' && item(t2).params.perforation === perforationsFor('600x600')[0]?.code,
       JSON.stringify([r.why, item(t2).params.ttype]))
-    // a range not made in the block's board
-    const misfit = tileTypesOffered().find((t) => tileRangeMisfit(t.id, { size: '600x600', thickness: 25 }))
-    if (misfit) {
+    // a range not made in the block's size (the 1200 x 600 one): no range is
+    // narrowed by board now, Embossed being every board
+    const misfit = tileTypesOffered().find((t) => tileRangeMisfit(t.id, { size: '1200x600', thickness: 25 }))
+    ok('there is a range a 1200 × 600 block is not made in, to try', !!misfit && !!t3)
+    if (misfit && t3) {
       const pat = patternsFor(tileTypeOf(misfit.id).family)[0]?.code
       custom({ ttype: misfit.id, pattern: pat })
-      r = S().paintClick(t1)
+      r = S().paintClick(t3)
       ok(`a range not made in this block's size or board is refused, with why (${misfit.label})`,
-        !r.ok && new RegExp(misfit.label).test(r.why) && item(t1).params.ttype === 'wood-classic', r.why)
+        !r.ok && new RegExp(misfit.label).test(r.why) && item(t3).params.ttype === 'wood-classic', r.why)
     }
     // across products
     custom({ family: 'pet-solid', colour: 'Emerald' })
@@ -15188,8 +15434,13 @@ section('PAINT — PICK A FINISH OFF ONE SET, OR CHOOSE ONE, AND LAY IT ON OTHER
   const list = PT.customFinishes()
   const dt = list.find((x) => x.key === 'designer-textiles')
   ok('Custom offers every finish some product takes, saying who takes it',
-    !!dt && dt.paints.includes('clouds') && dt.paints.some((w) => /^Fly/.test(w)) && dt.paints.some((w) => /VMT/.test(w))
-    && list.some((x) => x.key === 'pet-solid' && x.paints.includes('Pebble'))
+    // (VMT doesn't take Designer Textiles any more — Wood Classic alone — nor
+    // does any withdrawn type show)
+    !!dt && dt.paints.includes('clouds') && dt.paints.some((w) => /^Fly/.test(w)) && !dt.paints.some((w) => /VMT/.test(w))
+    && list.some((x) => x.key === 'wood-classic' && x.paints.some((w) => /VMT/.test(w)))
+    && !list.some((x) => x.paints.some((w) => /^(Box|Embossed) baffles$/.test(w)))
+    // (no PET on a Pebble since: "in pebble, no solid pet")
+    && !list.some((x) => x.key === 'pet-solid' && x.paints.includes('Pebble'))
     && list.some((x) => x.kind === 'tile' && x.ttype === 'wood-classic'), JSON.stringify(dt))
 
   // --- the wiring -------------------------------------------------------------------
@@ -15249,18 +15500,24 @@ section('PAINT — THE TOOL, ITS PANEL, ITS BAR, AND ONE PART IN ISOLATE')
     && /<FinishPicker[\s\S]*?showSeries=\{false\}/.test(panel) && /<TileFace draft=\{draft\} setDraft=\{setDraft\} \/>/.test(panel)
     && /setPaint\(customPaint\(d\)\)/.test(panel))
   ok('FinishPicker keeps its own Series box everywhere else (showSeries defaults to true)',
-    /showSeries = true \}\)/.test(bf) && (bf.match(/\{showSeries && familyField\}/g) ?? []).length === 4)
+    /showSeries = true, btype = null \}\)/.test(bf) && (bf.match(/\{showSeries && familyField\}/g) ?? []).length === 4)
   ok('the bar over the canvas: only with the tool in hand and nothing in Isolate, with a Done that puts it down',
     /<PaintBar \/>/.test(app.slice(app.indexOf('<main'), app.indexOf('</main>')))
     && /if \(tool !== 'paint' \|\| focusId\) return null/.test(bar) && /<PaintStatus onDone=\{\(\) => setTool\('select'\)\} \/>/.test(bar))
   ok('its note is shown for a few seconds from when it was said — worked out from the note\'s own time',
     /const shown = note\?\.at && Date\.now\(\) - note\.at < NOTE_MS \? note : null/.test(bar))
-  ok('Isolate has a Paint toggle for a run or a block, and the paint over the view while it is on',
-    /\{isRun && \(\s*<Button[\s\S]*?data-focus-paint[\s\S]*?onClick=\{\(\) => setFocusPaint\(!focusPaint\)\}/.test(modal)
-    && /\{isRun && focusPaint && \([\s\S]*?<PaintStatus part=\{partName\} onDone=\{\(\) => setFocusPaint\(false\)\} \/>/.test(modal)
+  // A block only now: one fin takes no paint ("nothing other than the
+  // suspension of a single fin"), so a run has no use for the toggle.
+  ok('Isolate has a Paint toggle for a block (not a run — a fin takes no paint), and the paint over the view while it is on',
+    /\{isRun && isTile && \(\s*<Button[\s\S]*?data-focus-paint[\s\S]*?onClick=\{\(\) => setFocusPaint\(!focusPaint\)\}/.test(modal)
+    && /\{isRun && isTile && focusPaint && \([\s\S]*?<PaintStatus part=\{partName\} onDone=\{\(\) => setFocusPaint\(false\)\} \/>/.test(modal)
     && /focusPaint\s*\? `Click a \$\{partName\} to paint it · `/.test(modal))
-  for (const [name, c, key] of [['FocusView', fv, 'finIndex'], ['TileFocusView', tfv, 'tileIndex']]) {
-    const pick = c.slice(c.indexOf(name === 'FocusView' ? 'const pickFin' : 'const pickTile'))
+  // A tile block only: a baffle run in Isolate picks no fin since "remove
+  // single fin edit functionality altogether in baffles".
+  ok('FocusView: a click in a baffle run\'s Isolate picks nothing — no fin, no paint, no pointer over a fin',
+    !/const pickFin|selectFinOf|paintPart|onPointerMissed|<FinHighlight/.test(fv))
+  for (const [name, c, key] of [['TileFocusView', tfv, 'tileIndex']]) {
+    const pick = c.slice(c.indexOf('const pickTile'))
     ok(`${name}: with Paint on, a click paints that one part before it can select it`,
       /if \(paintPart\(item\.id, index\)\) return\s*selectFinOf\(item\.id, index\)/.test(pick)
       && new RegExp(`document\\.body\\.style\\.cursor = paintPartCursor\\(item\\.id, e\\.object\\.userData\\.${key}\\) \\?\\? 'pointer'`).test(c))
@@ -15304,7 +15561,8 @@ section('THE LEFT BUTTON ONLY — RIGHT AND MIDDLE ARE THE CAMERA\'S')
   const gdown = grid.slice(grid.indexOf('onPointerDown={(e) => {'), grid.indexOf('<planeGeometry args={[w, d]} />'))
   ok('bare ceiling: places, boxes and clears only with the left button',
     first(gdown, ['e.stopPropagation()', 'placeAt(', 'marquee.start(', 'select(null)', 'toggleObstruction(']))
-  for (const [f, fn] of [['FocusView', 'pickFin'], ['TileFocusView', 'pickTile']]) {
+  // TileFocusView only: FocusView picks no fin any more.
+  for (const [f, fn] of [['TileFocusView', 'pickTile']]) {
     const c = codeOf(fs.readFileSync(`src/three/${f}.jsx`, 'utf8'))
     const body = c.slice(c.indexOf(`const ${fn} = (e) => {`), c.indexOf(`const ${fn} = (e) => {`) + 400)
     ok(`${f}: a fin or tile is picked or painted only with the left button`,
@@ -15315,7 +15573,7 @@ section('THE LEFT BUTTON ONLY — RIGHT AND MIDDLE ARE THE CAMERA\'S')
 }
 
 // ---------------------------------------------------------------------------
-section('THE PRODUCT SCREEN — FIVE CARDS, RIGHT AFTER SIGNING IN')
+section('THE PRODUCT SCREEN — FIVE CARDS, ON ARRIVING')
 {
   // Asked for: "when someone logs in, they get a whole new screen first. It
   // will have 5 cards … they will click on that and that product will be
@@ -15364,9 +15622,10 @@ section('THE PRODUCT SCREEN — FIVE CARDS, RIGHT AFTER SIGNING IN')
   // --- the store -----------------------------------------------------------------
   useStore.setState({ items: [], groups: [], selectedIds: [], selectedId: null, landing: null })
   S().setProduct('tiles')
+  askTiles()
   const before = S().items.length
-  S().openLanding('signin')
-  ok('openLanding puts the screen up, saying why', S().landing === 'signin')
+  S().openLanding('arrive')
+  ok('openLanding puts the screen up, saying why', S().landing === 'arrive')
   ok('a card picked: that product, the screen gone, and the ceiling left as it was',
     S().chooseProduct('fly') === true && S().brush.type === 'fly' && S().landing === null && S().items.length === before)
   S().openLanding()
@@ -15378,22 +15637,28 @@ section('THE PRODUCT SCREEN — FIVE CARDS, RIGHT AFTER SIGNING IN')
   ok('picking the product already chosen keeps what was filled in for it', S().brush.params.size === 8 && S().landing === null)
 
   // --- when it comes up ----------------------------------------------------------
-  ok('it comes up right after signing in — from the sign-in form\'s success, and from nowhere else',
-    /if \(!out\.ok\) setError\(out\.error\)\s*else useStore\.getState\(\)\.openLanding\('signin'\)/.test(signIn)
-    && !/openLanding/.test(authSrc))
+  // It came up right after signing in while signing in was the way in. With
+  // no door, ARRIVING is the moment: signed out, on an empty ceiling, not
+  // following a link — and signing in mid-work does not throw it over the work.
+  const mainSrc = codeOf(fs.readFileSync('src/main.jsx', 'utf8'))
+  ok('it comes up on arriving — signed out, an empty ceiling, no link — and not from signing in',
+    /who\.then\(\(user\) => \{\s*const s = useStore\.getState\(\)\s*if \(!user && !link && !s\.items\.length && !s\.landing\) s\.openLanding\('arrive'\)/.test(mainSrc)
+    && /const who = loadSession\(\)/.test(mainSrc)
+    && !/openLanding/.test(signIn) && !/openLanding/.test(authSrc))
   ok('the logo opens it again',
     /data-logo-home\s*onClick=\{\(\) => useStore\.getState\(\)\.openLanding\('logo'\)\}/.test(bar)
     && bar.slice(bar.indexOf('data-logo-home'), bar.indexOf('</button>', bar.indexOf('data-logo-home'))).includes('brand/wordmark'))
   ok('over the configurator, which stays mounted behind it',
-    /<FocusModal \/>\s*<\/div>\s*(?:\{\}\s*)?<ProductLanding \/>/.test(app) && /fixed inset-0 z-\[60\]/.test(page))
+    /<FocusModal \/>\s*<\/div>\s*(?:\{\}\s*)?<div className="contents" inert=\{signingIn \|\| door \? true : undefined\}>\s*<ProductLanding \/>/.test(app) && /fixed inset-0 z-\[60\]/.test(page))
   ok('and nothing reaches the ceiling while it is up: no shortcut, no Space pan',
-    /const s = useStore\.getState\(\)\s*if \(s\.landing\) return\s*if \(\(e\.ctrlKey/.test(app)
-    && /if \(useStore\.getState\(\)\.landing\) return\s*e\.preventDefault\(\)/.test(app))
+    // (and nobody signed in yet: the door, THE DOOR in SIGNING IN)
+    /const s = useStore\.getState\(\)\s*if \(s\.landing \|\| s\.signIn \|\| auth\(\)\.status !== 'in'\) return\s*if \(\(e\.ctrlKey/.test(app)
+    && /if \(useStore\.getState\(\)\.landing \|\| useStore\.getState\(\)\.signIn \|\| auth\(\)\.status !== 'in'\) return\s*e\.preventDefault\(\)/.test(app))
   ok('there is no way past it but a card', !/Skip|closeLanding|onClose/.test(page))
   ok('and the configurator behind is inert while it is up — no Tab stop, no click',
-    (app.match(/inert=\{landing \? true : undefined\}/g) ?? []).length === 2
-    && /<div className="contents" inert=\{landing \? true : undefined\}>\s*<TopBar/.test(app)
-    && /<div className="relative flex min-h-0 flex-1" inert=\{landing \? true : undefined\}>/.test(app))
+    (app.match(/inert=\{behind \? true : undefined\}/g) ?? []).length === 2 && /const behind = landing \|\| signingIn/.test(app)
+    && /<div className="contents" inert=\{behind \? true : undefined\}>\s*<TopBar/.test(app)
+    && /<div className="relative flex min-h-0 flex-1 overflow-hidden" inert=\{behind \? true : undefined\}>/.test(app))
 
   // --- the cards ---------------------------------------------------------------------
   ok('five cards, every product offered, in the Product list\'s order',
@@ -15406,7 +15671,7 @@ section('THE PRODUCT SCREEN — FIVE CARDS, RIGHT AFTER SIGNING IN')
     && /data-landing-focused[\s\S]*?object-contain[\s\S]*?opacity-0[\s\S]*?group-hover:opacity-100 group-focus-visible:opacity-100/.test(page)
     && /assetUrl\(`landing_selectors\/web\/\$\{id\}\/\$\{kind\}\.webp`\)/.test(page))
   ok('a click on a card is the choice', /onPick=\{\(\) => chooseProduct\(id\)\}/.test(page) && /onClick=\{onPick\}/.test(page))
-  ok('"Current" only when it was opened from the logo — after signing in nothing has been chosen yet',
+  ok('"Current" only when it was opened from the logo — on arriving nothing has been chosen yet',
     /current=\{landing === 'logo' && product === id\}/.test(page))
   useStore.setState({ landing: null })
 }
@@ -15426,7 +15691,8 @@ section('ONE QUESTION AT A TIME — EACH A SECTION THAT CLOSES ONCE ANSWERED')
   const stepsFn = bitsSrc.slice(bitsSrc.indexOf('export function Steps'), bitsSrc.indexOf('function isChoice'))
 
   ok('only the sidebar\'s form for a new set is in steps — Ceiling zone and Product are not',
-    /<Steps frontier=\{missing\[0\] \?\? null\} resetKey=\{brush\.type\}>[\s\S]*?<TileFields[\s\S]*?<BaffleFields[\s\S]*?<\/Steps>/.test(left)
+    // (started again by product, and by Reset settings — see RESET SETTINGS)
+    /<Steps frontier=\{missing\[0\] \?\? null\} resetKey=\{`\$\{brush\.type\}:\$\{brushResets\}`\}>[\s\S]*?<TileFields[\s\S]*?<BaffleFields[\s\S]*?<\/Steps>/.test(left)
     && left.indexOf('<CeilingZone />') < left.indexOf('<Steps') && !/<Panel title="Product">/.test(left))
   ok('the editors of a placed set are not: they keep their whole forms',
     ['EditModal', 'FocusModal', 'SetEditor', 'TileEditor', 'FinEditor', 'GroupPanel'].every((f) =>
@@ -15438,14 +15704,14 @@ section('ONE QUESTION AT A TIME — EACH A SECTION THAT CLOSES ONCE ANSWERED')
     /if \(locked\) return null/.test(step)
     && /const steps = useContext\(StepsContext\)\s*if \(steps && locked\) return null/.test(bitsSrc))
   ok('each section is a header that opens and closes it',
-    /data-step-header\s*aria-expanded=\{open\}[\s\S]*?onClick=\{\(\) => steps\.toggle\(label\)\}/.test(step)
-    && /setActive\(\(a\) => \(a === label \? null : label\)\)/.test(stepsFn))
+    /data-step-header\s*aria-expanded=\{open\}[\s\S]*?onClick=\{\(\) => steps\.toggle\(label, pinned\)\}/.test(step)
+    && /setActive\(\(a\) => \(open \? \(a === label \? null : a\) : label\)\)/.test(stepsFn))
   ok('one open at a time: the open one is the current question',
-    /const \[active, setActive\] = useState\(null\)/.test(stepsFn) && /isOpen: \(label\) => active === label/.test(stepsFn))
+    /const \[active, setActive\] = useState\(null\)/.test(stepsFn) && /isOpen: \(label, pinned = false\) => active === label \|\| \(pinned && startOpen\)/.test(stepsFn))
   ok('a choice inside it closes it, and the next question opens once the choice has rendered',
     /if \(!isChoice\(e\)\) return/.test(step) && /steps\.chose\(label\)/.test(step)
     && /chose: \(label\) => \{ advance\.current = label; setTick\(\(t\) => t \+ 1\) \}/.test(stepsFn)
-    && /const next = i >= 0 \? list\.slice\(i \+ 1\)\.find\(answerable\) \?\? null : null[\s\S]{0,60}setActive\(next\)/.test(stepsFn))
+    && /const next = (?:chain && )?i >= 0 \? list\.slice\(i \+ 1\)\.find\(answerable\) \?\? null : null[\s\S]{0,60}setActive\(next\)/.test(stepsFn))
   ok('a choice is a button, a swatch or a list option — not the dropdown\'s opener, not a disabled one',
     /closest\?\.\('button, \[role="option"\]'\)/.test(bitsSrc) && /getAttribute\('role'\) === 'combobox'\) return false/.test(bitsSrc)
     && /t\.disabled \|\| t\.getAttribute\('aria-disabled'\) === 'true'\) return false/.test(bitsSrc))
@@ -15466,11 +15732,12 @@ section('ONE QUESTION AT A TIME — EACH A SECTION THAT CLOSES ONCE ANSWERED')
   ok('each question that would otherwise say nothing, or a unit, says its value when closed',
     has('BaffleFields', /label="Baffle type" summary=\{BAFFLE_TYPES\[p\.btype\]\?\.label \?\? null\}/)
     && has('BaffleFields', /label="Shape"\s*summary=\{bt\.shapes\[p\.shape\]\?\.label \?\? null\}/)
-    && has('BaffleFields', /label="Series" summary=\{COLOUR_FAMILIES\[family\]\?\.label \?\? null\}/)
+    && has('BaffleFields', /label="Series" summary=\{family \? nameOf\(family\) : null\}/)
     && has('CloudFields', /label="Shape" summary=/) && has('CloudFields', /label="Size" hint="mm" locked=\{lock\('size'\)\} summary=/)
     && has('TileFields', /label="Tile size" hint="mm" locked=\{lock\('size'\)\} summary=\{TILE_SIZES\[p\.size\]\?\.label \?\? null\}/)
-    && has('TileFields', /label="Range"[\s\S]{0,140}summary=\{ranged \? tileTypeOf\(p\.ttype\)\.label : null\}/)
-    && has('FlyFields', /summary=\{p\.size != null \? `Fly \$\{p\.size\}` : null\}/))
+    && has('TileFields', /label="VMT Print Series"[\s\S]{0,140}summary=\{tileCategoryLabel\(category\)\}/)
+    && has('TileFields', /label="Arte collection"[\s\S]{0,140}summary=\{ranged \? tileTypeOf\(p\.ttype\)\.label : null\}/)
+    && has('FlyFields', /summary=\{p\.size != null \? flyName\(p\.size\) : null\}/))
 }
 
 // ---------------------------------------------------------------------------
@@ -15493,7 +15760,7 @@ section('NOTHING BELOW AN UNANSWERED QUESTION — AND LAYOUT PRESETS WITHOUT ITS
   // INSIDE THE FORM: the cut-off is the first section without an answer.
   ok('the first unanswered section is the cut-off, found after every render',
     /const \[cutoff, setCutoff\] = useState\(null\)/.test(stepsFn)
-    && /const first = box\.current\?\.querySelector\('\[data-step\]\[data-step-answered="false"\]'\)\?\.dataset\.step \?\? null\s*if \(first !== cutoff\) setCutoff\(first\)/.test(stepsFn)
+    && /const first = (?:cut \? )?box\.current\?\.querySelector\('\[data-step\]\[data-step-answered="false"\]'\)\?\.dataset\.step \?\? null(?: : null)?\s*if \(first !== cutoff\) setCutoff\(first\)/.test(stepsFn)
     && /const api = \{\s*cutoff,/.test(stepsFn))
   ok('a section says whether it is answered — the same test as its "Choose…"',
     /data-step-answered=\{unanswered \? 'false' : 'true'\}/.test(step)
@@ -15548,9 +15815,9 @@ section('A SECTION THAT OPENS IS SCROLLED INTO VIEW')
   const step = bitsSrc.slice(bitsSrc.indexOf('function StepField'), bitsSrc.indexOf('function StepField') + 3000)
 
   ok('the section a choice opens is the one marked to scroll to',
-    /const next = i >= 0 \? list\.slice\(i \+ 1\)\.find\(answerable\) \?\? null : null\s*reveal\.current = next\s*setActive\(next\)/.test(stepsFn))
+    /const next = (?:chain && )?i >= 0 \? list\.slice\(i \+ 1\)\.find\(answerable\) \?\? null : null\s*reveal\.current = next\s*setActive\(next\)/.test(stepsFn))
   ok('and a section opened by its header too — but not one being closed',
-    /toggle: \(label\) => \{\s*reveal\.current = active === label \? null : label/.test(stepsFn))
+    /toggle: \(label, pinned = false\) => \{[\s\S]{0,200}?reveal\.current = open \? null : label/.test(stepsFn))
   // Not where a form STARTS: that follows a product switch, made up by
   // Product, and jumping the sidebar away from it is not asked for.
   ok('not the section a form starts at',
@@ -15753,7 +16020,8 @@ section('COLOUR SWATCHES, LARGER — FIVE TO A ROW')
   const src = (f) => codeOf(fs.readFileSync(`src/ui/${f}.jsx`, 'utf8'))
   ok('one rule for every colour picker: a five-column grid of squares that fill it',
     /export const SWATCHES = 'grid grid-cols-5 gap-2'/.test(bits)
-    && /export const SWATCH = 'aspect-square w-full rounded-md ring-offset-2 ring-offset-surface transition'/.test(bits))
+    // (its first class the zoom's marker since — see A ZOOMED-IN POP)
+    && /export const SWATCH = 'swatch-zoom aspect-square w-full rounded-md ring-offset-2 ring-offset-surface transition'/.test(bits))
   // Each picker, by the row it draws and the swatch in it — and no fixed
   // 24 / 28 px swatch left in any of them.
   const uses = (f, n) => {
@@ -15772,7 +16040,9 @@ section('COLOUR SWATCHES, LARGER — FIVE TO A ROW')
   // bigger than the shades, which at 47 px they are not.
   const tex = src('TextileColourPicker')
   ok('and its five weaves on one row, a fifth each — the note no longer calls them bigger',
-    /<div className="grid grid-cols-5 gap-1">/.test(tex) && /block aspect-square w-full rounded ring-offset-2/.test(tex)
+    // five to a row, as asked then — and three, larger, where the colours
+    // come by family (clouds): see the cloud Designer Textile check
+    /className=\{byFamily \? 'grid grid-cols-3 gap-2' : 'grid grid-cols-5 gap-1'\}/.test(tex) && /block aspect-square w-full rounded ring-offset-2/.test(tex)
     && !/h-11 w-11/.test(tex) && !/Bigger than the swatches above/.test(fs.readFileSync('src/ui/TextileColourPicker.jsx', 'utf8')))
   // Tiles: a square chip is a swatch. A 2:1 chip kept its 74 x 36 at first —
   // five to a row would have made it SMALLER (47 x 23) — and then "make all of
@@ -15816,7 +16086,7 @@ section('THE REMAINING THUMBNAILS, LARGER TOO')
   const src = (f) => codeOf(fs.readFileSync(`src/ui/${f}.jsx`, 'utf8'))
   ok('a wide rule beside the square one: three to a row at 2:1',
     /export const WIDE_SWATCHES = 'grid grid-cols-3 gap-2'/.test(bits)
-    && /export const WIDE_SWATCH = 'aspect-\[2\/1\] w-full rounded-md ring-offset-2 ring-offset-surface transition'/.test(bits))
+    && /export const WIDE_SWATCH = 'swatch-zoom aspect-\[2\/1\] w-full rounded-md ring-offset-2 ring-offset-surface transition'/.test(bits))
 
   const cc = src('ColourCorePicker')
   ok('Colour Core: its colours are swatches, five to a row',
@@ -15874,8 +16144,10 @@ section('LAYOUT PRESETS: A CAROUSEL ALONG THE BOTTOM, EACH A DRAWING FROM BELOW'
   // It was the full width; then "reduce the container size, reduce the width
   // too" — centred, and only as wide as the dial, never wider than the canvas
   // less 12 px a side.
+  // (As wide as the dial divided by its scale: drawn larger on a big canvas,
+  // it still fits — see THE PRESETS SCALED TO THE CANVAS.)
   ok('along the bottom, 12 px up, centred and only as wide as the dial',
-    /data-preset-strip=\{!shows \? 'away' : folded \? 'folded' : 'open'\}[\s\S]{0,200}?className=\{`pointer-events-none absolute bottom-3 left-1\/2 z-\[15\] w-\[min\(490px,calc\(100%-24px\)\)\] -translate-x-1\/2 /.test(car)
+    /data-preset-strip=\{!shows \? 'away' : folded \? 'folded' : 'open'\}[\s\S]{0,700}?className=\{`pointer-events-none absolute bottom-3 left-1\/2 z-\[15\] w-\[min\(490px,calc\(\(100%-24px\)\/var\(--preset-k\)\)\)\] -translate-x-1\/2 /.test(car)
     && !/inset-x-3 bottom-3/.test(car))
   // Then "make the carousel background transparent": no panel at all, and
   // clicks through what is not a control — every button and field still
@@ -15894,9 +16166,9 @@ section('LAYOUT PRESETS: A CAROUSEL ALONG THE BOTTOM, EACH A DRAWING FROM BELOW'
   ok('it reports its height and its left edge, and nothing when it is not drawn, for the BOM\'s lines to clear',
     /presetStrip: null,/.test(store) && /setPresetStrip: \(presetStrip\) => set\(\{ presetStrip \}\)/.test(store)
     && /const next = \{ h: Math\.round\(r\.height\), left: Math\.round\(r\.left - host\.left\) \}/.test(car)
-    && /const ro = new ResizeObserver\(report\)\s*ro\.observe\(el\)\s*ro\.observe\(el\.parentElement\)/.test(car)
+    && /const ro = new ResizeObserver\(report\)\s*ro\.observe\(el\)\s*ro\.observe\(canvas\)/.test(car)
     && /return \(\) => \{ ro\.disconnect\(\); setStrip\(null\) \}/.test(car)
-    && /if \(!shows \|\| !box\.current\) \{ setStrip\(null\); return undefined \}/.test(car))
+    && /if \(!shows \|\| !box\.current \|\| !drawn\.current\) \{ setStrip\(null\); return undefined \}/.test(car))
   // Asked: "the info tiles positions are getting interfered by the layout
   // thing" — lifted over the whole carousel's height, the lines floated
   // halfway up the view, though the carousel is only as wide as its dial now.
@@ -15916,10 +16188,12 @@ section('LAYOUT PRESETS: A CAROUSEL ALONG THE BOTTOM, EACH A DRAWING FROM BELOW'
 
   // THE PICTURES: what a click lays down, here and now.
   ok('a preset\'s picture is drawn from what applyPreset places — one function for both',
-    /export function presetPlacements\(presetKey, room, g, brushParams, blocked = new Set\(\)\)/.test(store)
-    && /const \{ kind, items, skipped, total \} = presetPlacements\(\s*presetKey, get\(\)\.room\(\), g, get\(\)\.brush\.params, new Set\(get\(\)\.obstructions\)\)/.test(store)
+    /export function presetPlacements\(presetKey, room, g, brushParams, blocked = new Set\(\), standing = \[\]\)/.test(store)
+    && /const blocked = new Set\(get\(\)\.obstructions\)\s*let \{ items, skipped, total \} = presetPlacements\(presetKey, get\(\)\.room\(\), g, get\(\)\.brush\.params, blocked\)/.test(store)
     && /const \{ items \} = presetPlacements\(p\.key, room, g, brushParams, blocked\)\s*return \{ p, items, plan: planShapes\(items, g\)/.test(car)
     && (store.match(/const clash = items\.some\(\(o\) => overlaps\(footprint\(o, g\), fp\)\)/g) ?? []).length === 1)
+  ok('  added to the ceiling (a clouds preset asks), one landing on a set already up is left out',
+    /const clash = items\.some\(\(o\) => overlaps\(footprint\(o, g\), fp\)\) \|\| standing\.some\(\(o\) => overlaps\(footprint\(o, g\), fp\)\)/.test(store))
   ok('and drawn again when the ceiling, the obstructions or the brush change',
     /\}, \[room, product, brushParams, obstructions\]\)/.test(car))
   ok('from below: the plan from above, mirrored',
@@ -15949,8 +16223,8 @@ section('LAYOUT PRESETS: A CAROUSEL ALONG THE BOTTOM, EACH A DRAWING FROM BELOW'
   const run = S().items[0]
   const runPlan = planShapes([run], g)
   ok('a baffle set is drawn fin by fin', runPlan.sets[0].parts.length === (run.params.count | 0) && runPlan.sets[0].parts.every((p) => p.kind === 'rect'))
-  const hex = presetPlacements('cloud-hex-field', room, g, null, new Set()).items
-  const circ = presetPlacements('cloud-ring', room, g, null, new Set()).items
+  const hex = presetPlacements('cloud-green-hive', room, g, null, new Set()).items.filter((it) => it.params.shape === 'hexagon')
+  const circ = presetPlacements('cloud-moss-circles', room, g, null, new Set()).items.filter((it) => it.params.shape === 'circle')
   ok('a cloud by its outline: a hexagon six-sided, a circle an ellipse',
     planShapes(hex, g).sets[0].parts[0].kind === 'poly' && planShapes(hex, g).sets[0].parts[0].points.length === 6
     && planShapes(circ, g).sets[0].parts[0].kind === 'ellipse')
@@ -15964,8 +16238,9 @@ section('LAYOUT PRESETS: A CAROUSEL ALONG THE BOTTOM, EACH A DRAWING FROM BELOW'
   // The ceiling's size decides what fits, so the picture follows it.
   S().setCeiling({ w: 4.2, l: 3.9 })
   const small = gridOf(S().room())
-  const fewer = presetPlacements('cloud-hex-field', S().room(), small, null, new Set()).items.length
-  ok('a smaller ceiling, fewer in the picture', fewer > 0 && fewer < hex.length, `${hex.length} then ${fewer}`)
+  // (a field: the clouds' are compositions now, the same on any ceiling they fit)
+  const fewer = presetPlacements('blade-field', S().room(), small, null, new Set()).items.length
+  ok('a smaller ceiling, fewer in the picture', fewer > 0 && fewer < drew, `${drew} then ${fewer}`)
   reset()
 
   // THE STRIP.
@@ -16005,7 +16280,9 @@ section('THE PRESET CAROUSEL, SMALLER — ITS PICTURES SHOT FROM BELOW')
   ok('a shorter header, smaller buttons, a low drum',
     /<div className="flex h-\[22px\] items-center gap-2 px-1">/.test(car)
     && /const btn = 'h-5 shrink-0 rounded-md border px-1\.5 text-\[10px\]/.test(car)
-    && /style=\{\{ perspective: `\$\{PERSPECTIVE\}px`, clipPath: 'inset\(-8px 0\)' \}\}\s*className="relative h-\[96px\] touch-pan-y select-none"/.test(car)
+    // (clear above now, for a card enlarged on hover — see LAYOUT PRESETS
+    // ENLARGE ON HOVER; still clipped at the sides, 8 px below)
+    && /style=\{\{ perspective: `\$\{PERSPECTIVE\}px`, clipPath: 'inset\(-200px 0 -8px 0\)' \}\}\s*className="relative h-\[96px\] touch-pan-y select-none"/.test(car)
     && /data-preset-dots className="flex h-3 items-end justify-center gap-1\.5 pb-\[2px\]"/.test(car))
 
   // THE PICTURE: the shot once taken, the drawing until then.
@@ -16022,7 +16299,7 @@ section('THE PRESET CAROUSEL, SMALLER — ITS PICTURES SHOT FROM BELOW')
   // THE SHOOTER: inside the canvas, through a portal, several jobs at once
   // (see the next section for how, and what it cost before).
   ok('the shooter lives inside the canvas, beside the plan shot',
-    /<PlanShot \/>\s*(\{\}\s*)*<PresetShooter \/>/.test(scene))
+    /<PlanShot \/>\s*(<ViewKeeper \/>\s*)?(\{\}\s*)*<PresetShooter \/>/.test(scene))
   ok('it mounts a job\'s sets in a scene of the shooter\'s own, with pointer events off',
     /return createPortal\(/.test(shooter) && /\{ events: \{ enabled: false \} \}/.test(shooter)
     && /const \[scene\] = useState\(\(\) => new THREE\.Scene\(\)\)/.test(shooter)
@@ -16222,7 +16499,7 @@ section('DRAFTS — A CEILING SAVED TO THE ACCOUNT, OPENED AGAIN FROM ITS OWN SC
   useStore.setState({ items: [], groups: [], obstructions: [], ceilingOverride: null, selectedIds: [], selectedId: null,
     landing: null, focusId: null, editId: null, undoStack: [], redoStack: [] })
   S().setProduct('clouds')
-  S().applyPreset('cloud-hex-field')
+  S().applyPreset('cloud-green-hive')
   S().setBackground('#9aa0a6')
   const doc = S().toJSON()
   const brushAt = structuredClone(S().brush)
@@ -16313,7 +16590,7 @@ section('DRAFTS — A CEILING SAVED TO THE ACCOUNT, OPENED AGAIN FROM ITS OWN SC
     const day = new Date().toLocaleDateString('en-GB', { day: 'numeric', month: 'short' })
     reply = { status: 200, body: { drafts: [{ id: 'd1', name: `Clouds, ${day}`, hash: 'not this one' }] } }
     await Dr.loadDrafts()
-    ok('the list from /api/drafts, with the cookie', calls.at(-1).url === '/api/drafts' && calls.at(-1).credentials === 'same-origin'
+    ok('the list from /ceiling/api/drafts, with the cookie', calls.at(-1).url === '/ceiling/api/drafts' && calls.at(-1).credentials === 'same-origin'
       && Dr.draftsState().status === 'ready' && Dr.draftsState().list.length === 1)
     const label = (t) => PRODUCT_TYPES[t].label
     ok('a name to start from: what is on it and the day, numbered when taken',
@@ -16334,7 +16611,7 @@ section('DRAFTS — A CEILING SAVED TO THE ACCOUNT, OPENED AGAIN FROM ITS OWN SC
     const out = await Dr.saveDraft('Mine', { doc: third, brush: { type: 'clouds', params: { a: 1 }, extra: 9 }, background: '#123456' }, 'data:image/jpeg;base64,XX')
     const sent = calls.at(-1)
     ok('saved with a POST: the name, the document, the brush and background as the session keeps them, the picture',
-      out.ok && sent.method === 'POST' && sent.url === '/api/drafts' && sent.body.name === 'Mine'
+      out.ok && sent.method === 'POST' && sent.url === '/ceiling/api/drafts' && sent.body.name === 'Mine'
       && JSON.stringify(sent.body.doc) === JSON.stringify(third) && JSON.stringify(sent.body.brush) === '{"type":"clouds","params":{"a":1}}'
       && sent.body.background === '#123456' && sent.body.thumb === 'data:image/jpeg;base64,XX')
     ok('at the front of the list, and the ceiling saved counts as saved', Dr.draftsState().list[0]?.id === 'd3' && await Dr.isSaved(third))
@@ -16346,12 +16623,12 @@ section('DRAFTS — A CEILING SAVED TO THE ACCOUNT, OPENED AGAIN FROM ITS OWN SC
     ok('no server is said so', (await Dr.saveDraft('More', { doc: other })).error === 'Could not reach the server.')
     reply = { status: 200, body: { ok: true, draft: { id: 'd3', name: 'Yours', hash: 'h' } } }
     await Dr.renameDraft('d3', 'Yours')
-    ok('renamed with a PATCH, in place on the list', calls.at(-1).method === 'PATCH' && calls.at(-1).url === '/api/drafts/d3'
+    ok('renamed with a PATCH, in place on the list', calls.at(-1).method === 'PATCH' && calls.at(-1).url === '/ceiling/api/drafts/d3'
       && Dr.draftsState().list[0].name === 'Yours')
     reply = { status: 200, body: { ok: true } }
     await Dr.deleteDraft('d3')
     ok('deleted with a DELETE, off the list', calls.at(-1).method === 'DELETE' && !Dr.draftsState().list.some((x) => x.id === 'd3'))
-    ok('a picture\'s address, the id escaped', Dr.thumbUrl('a/b') === '/api/drafts/a%2Fb/thumb')
+    ok('a picture\'s address, the id escaped', Dr.thumbUrl('a/b') === '/ceiling/api/drafts/a%2Fb/thumb')
   } finally {
     globalThis.fetch = realFetch
   }
@@ -16421,9 +16698,11 @@ section('DRAFTS — A CEILING SAVED TO THE ACCOUNT, OPENED AGAIN FROM ITS OWN SC
   const sd = bar.slice(bar.indexOf('function SaveDraft'), bar.indexOf('function Download'))
   ok('in the profile menu, above Sign out: Drafts — and Save draft no longer',
     at('data-menu-drafts') > 0 && at('data-menu-drafts') < at('Sign out') && at('Save draft<') < 0 && at('data-menu-save-draft') < 0)
-  ok('Save draft in the top bar, signed in, just before Copy link',
-    /\{me && <SaveDraft \/>\}\s*\{\}\s*<Button variant="outline" className="h-8 px-3" onClick=\{copyLink\}/.test(bar)
+  ok('Save draft in the top bar, for everybody, just before Copy link',
+    /<SaveDraft signedIn=\{!!me\} \/>\s*\{\}\s*<Button variant="outline" className="h-8 px-3" data-copy-link onClick=\{copyLink\}/.test(bar)
     && /data-save-draft/.test(sd))
+  ok('  signed out, a press asks for an account and then carries on into the name box',
+    /if \(!signedIn\) return useStore\.getState\(\)\.askSignIn\('save', start\)\s*return start\(\)/.test(sd))
   ok('saved from there and nowhere else — no shortcut',
     (bar.match(/saveDraft\(/g) ?? []).length === 1 && sd.indexOf('saveDraft(') > 0
     && !/drafts\.js/.test(codeOf(fs.readFileSync('src/App.jsx', 'utf8'))))
@@ -16464,8 +16743,8 @@ section('DRAFTS — A CEILING SAVED TO THE ACCOUNT, OPENED AGAIN FROM ITS OWN SC
   const accountSrc = codeOf(fs.readFileSync('src/ui/TopBar.jsx', 'utf8'))
   ok('the product screen has the account button, top right — the bar\'s own',
     /export function Account\(\{ me \}\)/.test(accountSrc)
-    && /import \{ Account \} from '\.\/TopBar\.jsx'/.test(land)
-    && /\{me && <div data-landing-account className="ml-auto"><Account me=\{me\} \/><\/div>\}\s*<\/header>/.test(land))
+    && /import \{ Who \} from '\.\/TopBar\.jsx'/.test(land)
+    && /<div data-landing-account className="ml-auto"><Who session=\{session\} \/><\/div>\s*<\/header>/.test(land))
   ok('  and the drafts screen, beside Back', /<button type="button" data-drafts-back[\s\S]*?<\/button>\s*\{me && <Account me=\{me\} \/>\}/.test(scr))
   ok('  its menu portalled over those screens (z-60), not under them',
     /data-account-menu\s*className="z-\[70\] /.test(accountSrc) && /fixed inset-0 z-\[60\]/.test(land))
@@ -16475,14 +16754,14 @@ section('DRAFTS — A CEILING SAVED TO THE ACCOUNT, OPENED AGAIN FROM ITS OWN SC
     /if \(e\.key !== 'Escape'\) return\s*e\.preventDefault\(\)\s*setOpen\(false\)/.test(acctFn)
     && /if \(e\.key !== 'Escape' \|\| e\.defaultPrevented\) return/.test(scr))
   reset()
-  useStore.setState({ landing: 'signin', draftsBack: null })
+  useStore.setState({ landing: 'arrive', draftsBack: null })
   S().openDrafts()
   const fromLanding = [S().landing, S().draftsBack]
   S().openDrafts()
   const stays = S().draftsBack
   S().closeDrafts()
   ok('drafts opened from the product screen go back THERE — it has no skip — and saying so',
-    JSON.stringify(fromLanding) === '["drafts","signin"]' && stays === 'signin' && S().landing === 'signin' && S().draftsBack === null
+    JSON.stringify(fromLanding) === '["drafts","arrive"]' && stays === 'arrive' && S().landing === 'arrive' && S().draftsBack === null
     // the header's Back — the empty screen's says the same
     && /data-drafts-back onClick=\{leave\} className=\{quiet\}>\s*&larr; \{back \? 'Back to the products' : 'Back to the ceiling'\}/.test(scr))
   useStore.setState({ landing: null, draftsBack: null })
@@ -16631,11 +16910,47 @@ section('UNDO AND REDO IN THE BAR, AS ICONS')
   ok('undo and redo keep the room the same object when it has not changed — so the view stays where it was',
     afterUndo === room0 && S().room() === room0)
   const wide = room0.ceiling.maxX - room0.ceiling.minX
+  // A zone change is a new room — and the view HOLDS, by hand, undone or
+  // redone: "when we are changing ceiling parameters at top, height width or
+  // length, dont let the camera move from wherever it is". (`viewHeld` is
+  // read once by the camera rig; there is no rig here, so it is put back.)
+  useStore.setState({ viewHeld: false })
   S().setCeiling({ w: 4.5, l: 4 })
+  const heldByHand = S().viewHeld === true
   const small = S().room()
+  useStore.setState({ viewHeld: false })
   S().undo()
-  ok('a zone change undone is a new room, the zone it was — the view frames it, as the change by hand did',
+  const heldUndone = S().viewHeld === true
+  ok('a zone change undone is a new room, the zone it was',
     small !== room0 && S().room() !== small && Math.abs((S().room().ceiling.maxX - S().room().ceiling.minX) - wide) < 1e-9)
+  useStore.setState({ viewHeld: false })
+  S().redo()
+  const heldRedone = S().viewHeld === true
+  useStore.setState({ viewHeld: false })
+  S().setCeiling({ h: 3.6 })
+  const heldHeight = S().viewHeld === true
+  useStore.setState({ viewHeld: false })
+  S().resetCeiling()
+  const heldReset = S().viewHeld === true
+  ok('  and the camera holds its view for it: Width, Length or Height typed, reset to the room, undone, redone',
+    heldByHand && heldUndone && heldRedone && heldHeight && heldReset,
+    JSON.stringify({ heldByHand, heldUndone, heldRedone, heldHeight, heldReset }))
+  // Another ROOM is another scene: that still frames the view.
+  useStore.setState({ viewHeld: false })
+  const roomWas = S().roomId
+  S().setRoom('sc:office-board')
+  useStore.setState({ viewHeld: false })
+  S().undo()
+  ok('  but another room coming back on undo still frames the view',
+    S().roomId === roomWas && S().viewHeld === false, JSON.stringify({ room: S().roomId, held: S().viewHeld }))
+  useStore.setState({ viewHeld: false })
+  // And the orbit's centre is no longer pinned to the ceiling's height: as a
+  // live prop it put the centre back on the middle of the room at every new
+  // Height, and the view swung.
+  const sceneSrc = codeOf(fs.readFileSync('src/three/Scene.jsx', 'utf8'))
+  ok('  the orbit starts looking at the ceiling once, not at every new height',
+    /const \[orbitStart\] = useState\(\(\) => \[0, room\.ceiling\.y \* 0\.8, 0\]\)/.test(sceneSrc)
+    && /target=\{orbitStart\}/.test(sceneSrc) && !/target=\{\[0, room\.ceiling\.y/.test(sceneSrc))
   const storeSrc = codeOf(fs.readFileSync('src/lib/store.js', 'utf8'))
   ok('both undo and redo take their room through roomFor',
     (storeSrc.match(/\.\.\.roomFor\(s, doc\),/g) ?? []).length === 2
@@ -16746,11 +17061,119 @@ section('ISOLATE: NO RED BOX ROUND THE MODEL')
   ok('no Isolate view draws a box round its model — baffles, clouds, Fly, tiles',
     views.every(([, s]) => !/<BoxOutline/.test(s) && !/import \{[^}]*\bBoxOutline\b/.test(s)),
     views.filter(([, s]) => /BoxOutline/.test(s)).map(([f]) => f).join(', '))
-  ok('a fin picked out of a run is still marked — in white, not the accent',
-    /\{!solo && finSelected && \(\s*<FinHighlight item=\{item\} extent=\{extent\} depth=\{depth\} index=\{selectedFin\.index\} \/>\s*\)\}/.test(views[0][1])
-    && /export function FinHighlight\(\{ item, extent, depth, index, color = '#ffffff'/.test(codeOf(fs.readFileSync('src/three/Outline.jsx', 'utf8'))))
+  // No fin is picked out of a run any more ("remove single fin edit
+  // functionality altogether in baffles"), so none is marked; the white
+  // marker stays for the bill of materials' lit lines.
+  ok('no fin picked out of a run, so none marked — the white marker kept for the BOM\'s lit fins',
+    !/<FinHighlight/.test(views[0][1])
+    && /export function FinHighlight\(\{ item, extent, depth, index, color = '#ffffff'/.test(codeOf(fs.readFileSync('src/three/Outline.jsx', 'utf8')))
+    && /<FinHighlight key=\{`bom-\$\{idx\}`\}/.test(codeOf(fs.readFileSync('src/three/BaffleSet.jsx', 'utf8')))
+    && !/selectFin|selectedFin/.test(codeOf(fs.readFileSync('src/three/BaffleSet.jsx', 'utf8'))))
   ok('a tile picked out of a block is still ringed',
     /\{!solo && picked && <TileHighlight block=\{block\} index=\{tileIndex\} \/>\}/.test(views[3][1]))
+}
+
+// ---------------------------------------------------------------------------
+section('BAFFLES MAPPED TO THE COLLECTION SHEET')
+{
+  // Asked for, on a picture of the baffle collection sheet: "map baffle fields
+  // according to it". Decided with the user: Box and Embossed as they are;
+  // the sheet's finishes with the extras kept; only the listed heights (Flow
+  // its range); "with edge band" a rename only.
+  const C = await import('../src/lib/catalog.js')
+  const St = await import('../src/lib/store.js')
+  const Pt = await import('../src/lib/paint.js')
+  const PR = await import('../src/lib/presets.js')
+  const vmt = C.BAFFLE_TYPES.vmt
+  const blade = C.BAFFLE_TYPES.blade
+  ok('the two collections by the sheet\'s names: "VMT Baffles (with edge band)" and "Coloured PET Blade"',
+    vmt.label === 'VMT Baffles (with edge band)' && blade.label === 'Coloured PET Blade')
+  ok('VMT: 25 mm HD at 100/150/200, 40 mm PET Wool at 150/200/250 (Standard); Tapered and Flow Blade\'s profiles at either',
+    JSON.stringify(vmt.thicknesses) === '[25,40]'
+    && C.baffleThicknessLabel('vmt', 25) === '25 mm HD' && C.baffleThicknessLabel('vmt', 40) === '40 mm PET Wool'
+    && C.baffleThicknessLabel('blade', 12) === '12 mm'
+    && C.baffleWidths({ btype: 'vmt', shape: 'standard', thickness: 25 }).join() === '100,150,200'
+    && C.baffleWidths({ btype: 'vmt', shape: 'standard', thickness: 40 }).join() === '150,200,250'
+    && C.baffleWidths({ btype: 'vmt', shape: 'tapered', thickness: 40 }).join() === '100-200,125-225,150-300'
+    && C.baffleWidths({ btype: 'vmt', shape: 'flow', thickness: 40 }).join() === '75-300' && C.depthRangeOf({ btype: 'vmt', shape: 'flow' }) === null)
+  ok('Coloured PET Blade: 12 and 25 mm; Standard 100/150/200/250, Tapered the three profiles, Flow 75-300',
+    JSON.stringify(blade.thicknesses) === '[12,25]'
+    && C.baffleWidths({ btype: 'blade', shape: 'standard', thickness: 12 }).join() === '100,150,200,250'
+    && C.baffleWidths({ btype: 'blade', shape: 'tapered', thickness: 12 }).join() === '100-200,125-225,150-300'
+    && C.baffleWidths({ btype: 'blade', shape: 'flow', thickness: 12 }).join() === '75-300' && C.depthRangeOf({ btype: 'blade', shape: 'flow' }) === null)
+  ok('lengths 1200, 2400, 2780 for both — 1800 is gone; Box and Embossed as they were',
+    vmt.lengths.join() === '1200,2400,2780' && blade.lengths.join() === '1200,2400,2780'
+    && C.BAFFLE_TYPES.box.lengths.join() === '1200,1800,2400,2780' && C.BAFFLE_TYPES.embossed.lengths.join() === '1200,1500'
+    && C.BAFFLE_TYPES.box.thicknesses.join() === '50' && C.BAFFLE_TYPES.embossed.thicknesses.join() === '40')
+  const saved = St.reconcile({ ...defaultBaffleParams(), btype: 'blade', shape: 'standard', length: 1800, width: 175, thickness: 25 })
+  ok('  a set saved at 1800 mm opens at a length it comes in, and a 175 mm height at the nearest listed',
+    vmt.lengths.includes(saved.length) && saved.width === 150, JSON.stringify([saved.length, saved.width]))
+  // Then "vmt will only have the wood finished in the series like in the
+  // excel": the extras kept at first went
+  ok('VMT\'s finish is Wood Classic alone, the sheet\'s eight, in its order',
+    JSON.stringify(C.baffleSwatches('vmt', 'wood-classic').map((s) => s.code)) === JSON.stringify(['WD-NC-12', 'WD-NC-34', 'WD-NC-36', 'WD-NC-21', 'WD-NC-13', 'WD-NC-07', 'WD-NC-22', 'WD-NC-33'])
+    && JSON.stringify(vmt.families) === '["wood-classic"]'
+    && C.baffleSwatches('blade', 'pet-solid').length === C.COLOUR_FAMILIES['pet-solid'].swatches.length,
+    C.baffleSwatches('vmt', 'wood-classic').map((s) => s.code).join())
+  const off = St.reconcile({ ...defaultBaffleParams(), btype: 'vmt', shape: 'standard', thickness: 25, width: 150, length: 2400, family: 'wood-classic', colour: 'WD-NC-15' })
+  ok('  a VMT saved in another wood (WD-NC-15) opens in the first of the eight; one of the eight is kept',
+    off.colour === 'WD-NC-12'
+    && St.reconcile({ ...off, colour: 'WD-NC-36' }).colour === 'WD-NC-36', off.colour)
+  // and "the colored blade will have only colored pet panels": Colour Core went
+  ok('the Coloured PET Blade wears Coloured PET alone, read "Coloured HD PET" — on it alone',
+    C.baffleFamilyLabel('blade', 'pet-solid') === 'Coloured HD PET'
+    && C.baffleFamilyLabel('box', 'pet-solid') === C.COLOUR_FAMILIES['pet-solid'].label
+    && C.COLOUR_FAMILIES['pet-solid'].label === 'Solid Coloured PET'
+    && JSON.stringify(blade.families) === '["pet-solid"]')
+  const finsOff = St.reconcile({ ...defaultBaffleParams(), btype: 'blade', shape: 'standard', family: 'pet-solid', colour: 'StarGaze',
+    finOverrides: { 1: { family: 'colour-core-fabric', colour: 'x', length: 1200 }, 2: { family: 'pet-solid', colour: 'Emerald' } } })
+  ok('  a fin\'s own finish in a family no longer offered is taken off it, its other edits kept; one still offered stays',
+    !finsOff.finOverrides[1].family && !finsOff.finOverrides[1].colour && finsOff.finOverrides[1].length === 1200
+    && finsOff.finOverrides[2].family === 'pet-solid' && finsOff.finOverrides[2].colour === 'Emerald', JSON.stringify(finsOff.finOverrides))
+  const vmtItem = { id: 'v', type: 'baffles', params: off }
+  const paintWood = (colour) => Pt.paintFor({ product: 'baffles', finish: { family: 'wood-classic', colour } }, vmtItem, () => St.reconcile)
+  ok('Paint won\'t put a wood outside the eight on a VMT, and says why; one of them it will',
+    !paintWood('WD-NC-15').ok && /WD-NC-15 isn't offered in Wood Classic on VMT Baffles \(with edge band\)/.test(paintWood('WD-NC-15').why ?? '')
+    && paintWood('WD-NC-36').ok !== false, JSON.stringify(paintWood('WD-NC-15')))
+  // A Blade as the form makes it — on its own model file — not just as a
+  // bare catalogue set: Paint and reconcile both hold it to the Blade's finish
+  const onFile = { ...defaultBaffleParams(), btype: 'blade', shape: 'standard', model: 'blade-standard', finishAll: true }
+  ok('a Blade on its own model file — as the form makes it — wears Solid Coloured PET alone: Paint and reconcile agree',
+    JSON.stringify(Pt.baffleFamiliesOf(onFile)) === '["pet-solid"]'
+    && St.reconcile({ ...onFile, family: 'wood-classic', colour: 'WD-NC-13' }).family === 'pet-solid'
+    && JSON.stringify(Pt.baffleFamiliesOf({ ...defaultBaffleParams(), btype: 'vmt', shape: 'standard', model: 'blade-standard' })) === '["wood-classic"]',
+    JSON.stringify(Pt.baffleFamiliesOf(onFile)))
+  ok('the VMT layout presets wear woods of the eight',
+    PR.PRESETS.filter((pr) => pr.type === 'baffles').every((pr) => {
+      const p = pr.product(S().grid())
+      return p.btype !== 'vmt' || p.family !== 'wood-classic' || vmt.swatchCodes['wood-classic'].includes(p.colour)
+    }))
+  // AS WRITTEN, not as reconcile corrects it: a preset in a finish its type
+  // no longer offers would still place — in the type's first colour — and
+  // nothing would say the preset was wrong
+  const presetFinishes = PR.PRESETS.filter((pr) => pr.type === 'baffles').map((pr) => {
+    const p = pr.product(S().grid())
+    const r = St.reconcile(p)
+    return { key: pr.key, ok: C.baffleTypesOffered().includes(p.btype) && r.family === p.family && r.colour === p.colour, was: `${p.btype} ${p.family} ${p.colour}` }
+  })
+  ok('every baffle layout preset is written in a type offered and a finish it offers — none corrected by reconcile; the Flow run in its own Blue Fog',
+    presetFinishes.every((x) => x.ok) && (() => { const fr = PR.PRESETS.find((pr) => pr.key === 'ombre-run'); const p = fr.product(S().grid()); return fr.label === 'Flow run' && p.shape === 'flow' && p.family === 'pet-solid' && p.colour === 'Blue Fog' })(),
+    JSON.stringify(presetFinishes.filter((x) => !x.ok)))
+  const typeForm = codeOf(fs.readFileSync('src/ui/BaffleFields.jsx', 'utf8'))
+  ok('the type field offers only the types offered, buttons and dropdown alike — never every entry',
+    (typeForm.match(/baffleTypesOffered\(\)\.map\(\(key\) => \[key, BAFFLE_TYPES\[key\]\]\)/g) ?? []).length === 2
+    && !/Object\.(entries|keys|values)\(BAFFLE_TYPES\)/.test(typeForm))
+  const bf = codeOf(fs.readFileSync('src/ui/BaffleFields.jsx', 'utf8'))
+  ok('the form: thicknesses by their names, the finish by the type\'s swatches and names, no typed height (Flow\'s went too)',
+    /options=\{bt\.thicknesses\.map\(\(t\) => \(\{ value: t, label: bt\.thicknessLabels\?\.\[t\] \?\? String\(t\) \}\)\)\}/.test(bf)
+    && /hint=\{p\.thickness == null \? '—' : baffleThicknessLabel\(p\.btype, p\.thickness\)\}/.test(bf)
+    && /const swatchesOf = \(f\) => \(btype \? baffleSwatches\(btype, f, fabrics\) : familySwatches\(f, fabrics\)\)/.test(bf)
+    && /const nameOf = \(f\) => \(btype \? baffleFamilyLabel\(btype, f\) : COLOUR_FAMILIES\[f\]\?\.label \?\? f\)/.test(bf)
+    && /btype=\{p\.btype\}/.test(bf)
+    && /custom=\{depthRange \? 'Other — typed below' : undefined\}/.test(bf))
+  ok('  the type buttons by a short name — "VMT", "PET Blade" — the whole one in their title and the closed field',
+    vmt.short === 'VMT' && blade.short === 'PET Blade' && /\{t\.short \?\? t\.label\.split\(' '\)\[0\]\}/.test(bf)
+    && /title=\{ready \? t\.label : t\.label \+ ' — no model yet'\}/.test(bf))
 }
 
 // ---------------------------------------------------------------------------
@@ -16769,30 +17192,38 @@ section('X × Y FOR EVERY PRODUCT')
     && C.CLOUD_FIELD === X.XY_FIELD && C.cloudCount === X.xyCount)
   ok('counted for every product but a tile',
     ['baffles', 'clouds', 'fly', 'pebble'].every((t) => X.xyCounted(t)) && !X.xyCounted('tiles'))
+  // Then "remove x y thing from baffle altogether": offered for the clouds,
+  // Fly and Pebble only; a baffle brush lays one run a click.
+  // And then "remove x y thing from fly, pebble and clouds too": offered for
+  // none. A tile's X × Y is its block, not this count, and stays.
+  ok('OFFERED for no product now — not the clouds, Fly or Pebble any more, nor the baffles, nor (as a count) a tile',
+    X.XY_OFFERED.length === 0 && ['clouds', 'fly', 'pebble', 'baffles', 'tiles'].every((t) => !X.xyOffered(t)))
 
   // ---- what one click lays down
   const g = gridOf({ ceiling: { minX: -6, maxX: 6, minZ: -5, maxZ: 5, y: 3.2 }, pitch: 0.001 })
   const bp = { ...defaultBaffleParams(), spacing: 100 }
   const bBase = St.productCells({ type: 'baffles', params: bp }, g.pitch)
   const runs = St.brushBlock({ type: 'baffles', params: { ...bp, cols: 3, rows: 2 } }, g)
-  ok('Baffles 3 × 2: six runs — end to end along the fins, a fin\'s spacing apart side by side',
-    runs.nx === 3 && runs.ny === 2 && JSON.stringify(runs.unit) === JSON.stringify([bBase.ci, bBase.cj])
-    && JSON.stringify(runs.step) === JSON.stringify([bBase.ci, bBase.cj + 100])
-    && runs.ci === 3 * bBase.ci && runs.cj === 2 * bBase.cj + 100, JSON.stringify(runs))
-  const turnedRuns = St.brushBlock({ type: 'baffles', params: { ...bp, cols: 2, rows: 2, rot: 90 } }, g)
-  ok('turned a quarter, the spacing goes across x, where the fins now stand side by side',
+  ok('Baffles: no X × Y — a brush still holding 3 × 2 (a saved draft) lays one run',
+    runs.nx === 1 && runs.ny === 1 && runs.step === null && runs.unit === null && runs.ci === bBase.ci && runs.cj === bBase.cj, JSON.stringify(runs))
+  // the fill still lays runs a fin's spacing apart, by the same step
+  const runStep = St.xyStep({ type: 'baffles', params: bp }, g)
+  ok('  the fill still steps runs end to end along the fins, a fin\'s spacing apart side by side',
+    JSON.stringify(runStep.step) === JSON.stringify([bBase.ci, bBase.cj + 100]), JSON.stringify(runStep.step))
+  const turnedRuns = St.xyStep({ type: 'baffles', params: { ...bp, rot: 90 } }, g)
+  ok('  turned a quarter, the spacing goes across x, where the fins now stand side by side',
     JSON.stringify(turnedRuns.step) === JSON.stringify([bBase.cj + 100, bBase.ci]), JSON.stringify(turnedRuns.step))
   const tight = { ...bp, spacing: 0 }
-  ok('a run with no spacing meets its neighbour',
-    St.brushBlock({ type: 'baffles', params: { ...tight, cols: 2, rows: 2 } }, g).step?.[1] === St.productCells({ type: 'baffles', params: tight }, g.pitch).cj)
+  ok('  a run with no spacing meets its neighbour',
+    St.xyStep({ type: 'baffles', params: tight }, g).step?.[1] === St.productCells({ type: 'baffles', params: tight }, g.pitch).cj)
   const pbm = await import('../src/lib/pebble.js')
   if (!pbm.PEBBLE_MODELS.length) pbm.applyPebbleManifest([{ id: 'pebble', name: 'Pebble', file: 'pebble/simplified/Pebble.glb', pebbles: 8, plan: { x: 2.207, z: 1.1 }, heightMm: 370 }])
   const pp = { model: 'pebble', family: 'pet-solid', colour: 'Teal', drop: 0.35, rot: 0 }
   const pBase = St.productCells({ type: 'pebble', params: pp }, g.pitch)
   const pebs = St.brushBlock({ type: 'pebble', params: { ...pp, cols: 2, rows: 3 } }, g)
-  ok('Pebble 2 × 3: edge to edge, no gap',
-    pebs.nx === 2 && pebs.ny === 3 && JSON.stringify(pebs.step) === JSON.stringify([pBase.ci, pBase.cj])
-    && pebs.ci === 2 * pBase.ci && pebs.cj === 3 * pBase.cj)
+  ok('Pebble: a brush still holding 2 × 3 lays one; the fill steps them edge to edge, no gap',
+    pebs.nx === 1 && pebs.ny === 1 && pebs.step === null && pebs.ci === pBase.ci && pebs.cj === pBase.cj
+    && JSON.stringify(St.xyStep({ type: 'pebble', params: pp }, g).step) === JSON.stringify([pBase.ci, pBase.cj]), JSON.stringify(pebs))
   const one = St.brushBlock({ type: 'pebble', params: pp }, g)
   ok('1 × 1 is the set itself, as before', one.step === null && one.unit === null && one.ci === pBase.ci)
 
@@ -16806,24 +17237,19 @@ section('X × Y FOR EVERY PRODUCT')
   const gg = S().grid()
   const first = S().placeAt(Math.round(gg.cols / 2), Math.round(gg.rows / 2))
   const it = S().items
-  ok('one click places six separate baffle runs, in one group, all selected',
-    !!first && it.length === 6 && it.every((i) => i.type === 'baffles') && S().groups.length === 1
-    && it.every((i) => i.groupId === S().groups[0].id) && S().selectedIds.length === 6, `${it.length} placed`)
-  ok('and no placed run carries the brush\'s count', it.every((i) => !('cols' in i.params) && !('rows' in i.params)))
-  const zs = [...new Set(it.map((i) => i.cell[1]))].sort((a, c) => a - c)
-  ok('side by side, a fin\'s spacing apart', zs.length === 2 && zs[1] - zs[0] === it[0].cj + 100, JSON.stringify(zs))
+  ok('one click places ONE baffle run, even with a 3 × 2 left on the brush, selected',
+    !!first && it.length === 1 && it[0].type === 'baffles' && S().groups.length === 0 && S().selectedIds.length === 1, `${it.length} placed`)
+  ok('and the placed run carries no count', it.every((i) => !('cols' in i.params) && !('rows' in i.params)))
   S().undo()
-  ok('one undo takes all six back, and the group', S().items.length === 0 && S().groups.length === 0)
-  S().setBrush({ btype: Object.keys(BAFFLE_TYPES).find((k) => k !== S().brush.params.btype) })
-  ok('a new baffle type keeps the X × Y, which is asked above it', S().brush.params.cols === 3 && S().brush.params.rows === 2)
+  ok('one undo takes it back', S().items.length === 0 && S().groups.length === 0)
 
   // ---- the form
   const left = codeOf(fs.readFileSync('src/ui/LeftPanel.jsx', 'utf8'))
   const xyf = codeOf(fs.readFileSync('src/ui/XYField.jsx', 'utf8'))
-  ok('the field first on the Baffles, Fly and Pebble forms',
-    /<div className="space-y-3">\s*<XYField type=\{brush\.type\} params=\{brush\.params\} onChange=\{setBrush\} \/>\s*\{brush\.type === 'fly' \? <FlyFields/.test(left))
-  ok('each named for what it counts: runs, Flys, Pebbles',
-    /label: 'Runs X × Y', one: 'run', many: 'runs'/.test(xyf) && /label: 'Fly X × Y', one: 'Fly', many: 'Flys'/.test(xyf)
+  ok('no X × Y on any form but the tiles\' — the clouds\', Fly\'s and Pebble\'s gone too',
+    !/<XYField/.test(left) && !/XYField/.test(codeOf(fs.readFileSync('src/ui/CloudFields.jsx', 'utf8'))))
+  ok('each named for what it counts: Flys, Pebbles — and no "Runs X × Y" any more',
+    !/Runs X × Y|\bbaffles: \{/.test(xyf) && /label: 'Fly X × Y', one: 'Fly', many: 'Flys'/.test(xyf)
     && /label: 'Pebble X × Y', one: 'Pebble', many: 'Pebbles'/.test(xyf))
   ok('on the brush only — no set\'s editor and no group\'s has a count',
     ['EditModal', 'GroupPanel'].every((f) => !/XYField/.test(codeOf(fs.readFileSync(`src/ui/${f}.jsx`, 'utf8')))))
@@ -16889,16 +17315,17 @@ section('THE RANGE VIEWER — EVERY TILE RANGE AND ITS PRINTS')
 
   // ---- the button
   ok('"View in detail" is in the Range field, beside the range\'s hint, UNDER the list — the field is a <label>, whose text hands a click to its first button',
-    /<Field label="Range" locked=\{lock\('range'\)\}\s*summary=/.test(fields)
-    && /<Field label="Range"[^>]*>\s*<Select[\s\S]*?\/>\s*(?:\{\}\s*)?<div className="mt-1\.5 flex items-center justify-between gap-2">\s*<span data-range-hint[^>]*>\s*\{ranged \? tileTypeOf\(p\.ttype\)\.hint : null\}\s*<\/span>\s*<button[\s\S]*?data-range-detail[\s\S]*?View in detail\s*<\/button>\s*<\/div>\s*<\/Field>/.test(fields))
+    /<Field label="VMT Print Series" locked=\{lock\('range'\)\}\s*summary=/.test(fields)
+    && /<Field label="VMT Print Series"[^>]*>\s*<div data-tiles-range>\s*<Select[\s\S]*?\/>\s*<\/div>\s*(?:\{specRefused\?\.where === 'range' && \([\s\S]*?<\/Note>\s*\)\}\s*)?(?:\{\}\s*)?<div className="mt-1\.5 flex items-center justify-between gap-2">\s*<span data-range-hint[^>]*>\s*\{arte \? 'printed lay-in tile' : ranged \? tileTypeOf\(p\.ttype\)\.hint : null\}\s*<\/span>\s*<button[\s\S]*?data-range-detail[\s\S]*?View in detail\s*<\/button>\s*<\/div>\s*<\/Field>/.test(fields))
   ok('its click stops there: in the sidebar\'s form, a button clicked in a step is a choice and closes it',
     /data-range-detail\s*onClick=\{\(e\) => \{ e\.stopPropagation\(\); e\.preventDefault\(\); setViewing\(true\) \}\}/.test(fields))
+  // (the print alone there since — see THE TILE EDITOR: THE PRINT ALONE)
   ok('in the editor of a placed block and of a group too — they show the same TileFields',
-    /<TileFields params=\{item\.params\} onChange=\{patch\} \/>/.test(codeOf(fs.readFileSync('src/ui/TileEditor.jsx', 'utf8')))
-    && /if \(type === 'tiles'\) return <TileFields params=\{params\} onChange=\{onChange\} \/>/.test(codeOf(fs.readFileSync('src/ui/GroupPanel.jsx', 'utf8'))))
-  ok('a pick goes through the field\'s own onChange; closed after one, the form moves on from Range to the face chosen',
-    /const viewerPick = \(patch\) => \{ pickedInViewer\.current = true; return onChange\(patch\) \}/.test(fields)
-    && /const closeViewer = \(\) => \{\s*setViewing\(false\)\s*if \(pickedInViewer\.current\) steps\?\.chose\('Range'\)\s*pickedInViewer\.current = false\s*\}/.test(fields)
+    /<TileFields params=\{item\.params\} onChange=\{patch\} printOnly=\{printOnly\} \/>/.test(codeOf(fs.readFileSync('src/ui/TileEditor.jsx', 'utf8')))
+    && /if \(type === 'tiles'\) return <TileFields params=\{params\} onChange=\{onChange\} printOnly \/>/.test(codeOf(fs.readFileSync('src/ui/GroupPanel.jsx', 'utf8'))))
+  ok('a pick goes through the field\'s own change (setSpec: its onChange, unless a placed block\'s count would not fit the range); closed after one, the form moves on from Range to the face chosen',
+    /const viewerPick = \(patch\) => \{ pickedInViewer\.current = true; return setSpec\(patch, 'range'\) \}/.test(fields)
+    && /const closeViewer = \(\) => \{\s*setViewing\(false\)\s*if \(pickedInViewer\.current\) steps\?\.chose\('VMT Print Series'\)\s*pickedInViewer\.current = false\s*\}/.test(fields)
     && /<TileRangeViewer params=\{p\} onChange=\{viewerPick\} onPickSet=\{viewerPickSet\} onClose=\{closeViewer\} \/>/.test(fields))
   ok('a whole set picked with its range asks the NEW range\'s model whether the block repeats',
     /const pickSet = \(id, ttype = p\.ttype\) => \{\s*const set = \{ \.\.\.\(ttype !== p\.ttype \? \{ ttype \} : \{\}\), patternSet: id, pattern: `\$\{id\}_1` \}\s*const m = ttype === p\.ttype \? model : tileModelFor\(\{ \.\.\.p, ttype \}\)\s*if \(m && \(m\.tilesInFile \?\? 1\) !== 1\) return onChange\(set\)/.test(fields))
@@ -16907,8 +17334,9 @@ section('THE RANGE VIEWER — EVERY TILE RANGE AND ITS PRINTS')
   ok('a big modal, over everything — the placed block\'s editor is z-20',
     /return createPortal\(\s*<div\s*data-range-viewer\s*className="fixed inset-0 z-\[70\]/.test(viewer)
     && /max-h-\[880px\] w-full max-w-\[1200px\]/.test(viewer) && /document\.body,\s*\)/.test(viewer))
+  // (in the four main ranges' order since — see THE FOUR MAIN RANGES)
   ok('every range offered, in the Range list\'s order, with the list down the left to jump to',
-    /const offered = tileTypesOffered\(\)/.test(viewer) && /\{ranges\.map\(\(\{ t, count, misfit \}, i\) =>[\s\S]*?data-range-jump=\{t\.id\}/.test(viewer)
+    /const all = tileTypesOffered\(\)/.test(viewer) && /const offered = \[/.test(viewer) && /\{ranges\.map\(\(\{ t, count, misfit \}, i\) =>[\s\S]*?data-range-jump=\{t\.id\}/.test(viewer)
     && /\{ranges\.map\(\(\{ t, groups, count, misfit \}\) =>[\s\S]*?data-range-section=\{t\.id\}/.test(viewer))
   ok('each range\'s faces read off the lists the sidebar reads — veneers, perforations, a style\'s colours, sets, prints',
     ['woodsFor(size)', 'perforationsFor(size)', 'patternsInStyle(family, style)', 'patternSets(family)', 'patternsFor(family)'].every((x) => viewer.includes(x)))
@@ -16936,7 +17364,8 @@ section('THE RANGE VIEWER — EVERY TILE RANGE AND ITS PRINTS')
   // ---- what a pick does, through the brush
   S().clear()
   S().setProduct('tiles')
-  S().setBrush({ grid: tileGridsFor(null)[0], gridColour: Object.keys(T.GRID_COLOURS)[0], size: '600x600', thickness: 12 })
+  askTiles()
+  S().setBrush({ grid: tileGridsFor(null)[0], gridColour: Object.keys(T.GRID_COLOURS)[0], size: '600x600', thickness: 25 })
   const B = () => S().brush.params
   const veneer = woodsFor('600x600')[2]?.code
   const holes = perforationsFor('600x600')[4]?.code
@@ -16950,8 +17379,8 @@ section('THE RANGE VIEWER — EVERY TILE RANGE AND ITS PRINTS')
     const strip = T.patternsInStyle('univicstrip', 'Double Groove')[5]?.code
     S().setBrush({ ttype: 'univicstrip', pattern: strip })
     ok('a Univic Strip colour: it, in its style', B().ttype === 'univicstrip' && B().pattern === strip, String(strip))
-    ok('Embossed at 12 mm is a range the brush would drop — which is why the viewer greys it',
-      T.tileRangeMisfit('CT6', { size: '600x600', thickness: 12 }) === '40 mm only')
+    ok('Floral at 1200 × 600 is a range the brush would drop — which is why the viewer greys it',
+      T.tileRangeMisfit('CT5', { size: '1200x600', thickness: 25 }) === '600 × 600 only')
   }
   useStore.setState({ items: [], groups: [], selectedIds: [], selectedId: null })
 }
@@ -16971,7 +17400,8 @@ section('ROTATE WHILE MULTISELECTED — EACH ON ITS OWN CENTRE')
   ok('it turns everything selected, and says so for a moment when it cannot',
     /const turn = \(\) => \(rotateSelected\(\) \? setFull\(null\) : refused\('turn'\)\)/.test(bar)
     && /full === 'turn' && \(\s*<span data-rotate-full/.test(bar))
-  ok('and R does the same', /if \(k === 'r'\) \{ e\.preventDefault\(\); return s\.rotateSelected\(\) \}/.test(app))
+  // and says why when it cannot — see THE TURN THAT DID NOTHING
+  ok('and R does the same', /if \(k === 'r'\) \{\s*e\.preventDefault\(\)\s*const n = s\.selectedIds\.length \|\| 1\s*if \(!s\.rotateSelected\(\)\) s\.sayInBar\(s\.turnRefusedText\(n\)\)/.test(app))
   ok('one set and each of several land by the same rule — turnStep',
     /rotate\(id\) \{[\s\S]{0,200}return get\(\)\.update\(id, turnStep\(it, g\)\)/.test(store)
     && /const \{ rot, cell \} = turnStep\(it, g\)/.test(store))
@@ -17087,8 +17517,12 @@ section('ROTATE WHILE MULTISELECTED — EACH ON ITS OWN CENTRE')
   const g2 = fresh()
   S().setProduct('baffles')
   S().setBrush(defaultBaffleParams())
-  S().setBrush({ cols: 1, rows: 2 })
-  S().placeAt(Math.round(g2.cols / 2), Math.round(g2.rows / 2))
+  // two runs side by side, one click each — the baffles' X × Y that laid
+  // them in one is gone — a run's step apart, as the fill lays them
+  const mid2 = [Math.round(g2.cols / 2), Math.round(g2.rows / 2)]
+  S().placeAt(...mid2)
+  const { xyStep: stepOf } = await import('../src/lib/store.js')
+  S().placeAt(mid2[0], mid2[1] + stepOf(S().brush, g2).step[1])
   const pair = S().items.map((i) => i.id)
   const runFp = pair.length ? footprint(S().items[0], g2) : null
   if (pair.length === 2 && runFp.ci > runFp.cj) {
@@ -17110,12 +17544,18 @@ section('ROTATE WHILE MULTISELECTED — EACH ON ITS OWN CENTRE')
   // one of them alone is refused. Refused whole, nothing moved.
   const g3 = fresh()
   cloudBrush()
-  S().setBrush({ cols: 3, rows: 1 })
-  S().placeAt(Math.round(g3.cols / 2), Math.round(g3.rows / 2))
-  const trio = S().items.map((i) => i.id)
+  // Laid edge to edge as Fill lays them (no X × Y now, and a click snaps to
+  // 100 mm, which 1046 mm hexagons are not a multiple of): the whole ceiling
+  // filled, then three neighbours of one row kept.
+  S().fillCeiling(true)
+  const row0 = Math.min(...S().items.map((i) => i.cell[1]))
+  const trio = S().items.filter((i) => i.cell[1] === row0).sort((p, q) => p.cell[0] - q.cell[0]).slice(0, 3).map((i) => i.id)
+  S().removeMany(S().items.map((i) => i.id).filter((id) => !trio.includes(id)))
+  // placed ungrouped now: grouped here, for the group's rotate
+  S().selectMany(trio); S().groupSelected()
   if (trio.length === 3 && S().selectedGroup()) {
     const was = JSON.stringify(S().items)
-    ok('three clouds laid edge to edge (X × Y) are refused — turned, each would cross its neighbour',
+    ok('three clouds laid edge to edge (as Fill lays them) are refused — turned, each would cross its neighbour',
       S().rotateSelected() === false && JSON.stringify(S().items) === was
       && (useStore.setState({ selectedIds: [trio[1]], selectedId: trio[1] }), S().rotate(trio[1]) === false))
   } else {
@@ -17160,16 +17600,16 @@ section('PREVIEW COLLAPSES THE SIDEBAR AND THE PRESETS')
   ok('the presets slide down out of the view at the same pace, inert and taking no clicks',
     /inert=\{shows \? undefined : true\}/.test(car)
     && /transition-\[transform,opacity\] duration-300 ease-out motion-reduce:transition-none/.test(car)
-    && /: 'translate-y-\[calc\(100%\+24px\)\] opacity-0'/.test(car)
+    && /: 'translate-y-\[calc\(100%\*var\(--preset-k\)\+24px\)\] opacity-0'/.test(car)
     && /shows\s*\? 'translate-y-0 opacity-100 \[&_button\]:pointer-events-auto \[&_input\]:pointer-events-auto'/.test(car))
   // (Drawn on every product since saved layouts went to everyone.)
   ok('still mounted while away, so they can slide back rather than blink',
     !/if \(!shows\) return null/.test(car) && !/if \(!offered\) return null/.test(car))
   ok('while away they take no new pictures, and leave the BOM\'s lines no room',
     /if \(!shows \|\| folded\) \{ wantShots\(\[\]\); return \}/.test(car)
-    && /if \(!shows \|\| !box\.current\) \{ setStrip\(null\); return undefined \}/.test(car))
+    && /if \(!shows \|\| !box\.current \|\| !drawn\.current\) \{ setStrip\(null\); return undefined \}/.test(car))
   ok('the canvas takes the room: it is the flex-1 beside the sidebar',
-    /<LeftPanel \/>\s*<main className="relative min-w-0 flex-1">/.test(codeOf(fs.readFileSync('src/App.jsx', 'utf8'))))
+    /<LeftPanel \/>\s*<main className="relative min-w-0 flex-1" data-tour="view">/.test(codeOf(fs.readFileSync('src/App.jsx', 'utf8'))))
   // Then, on a screenshot with it ringed: "hide that too in preview mode".
   const sw = codeOf(fs.readFileSync('src/ui/ProductSwitcher.jsx', 'utf8'))
   ok('the Current product card goes too: off to the left with the sidebar, faded, inert, taking no clicks',
@@ -17336,10 +17776,11 @@ section('ONE PEBBLE AT A TIME — ITS OWN COLOUR, PAINTED OR EDITED')
   if (!PB.PEBBLE_MODELS.length) PB.applyPebbleManifest([{ id: 'pebble', name: 'Pebble', file: 'pebble/simplified/Pebble.glb', pebbles: 8, plan: { x: 2.207, z: 1.1 }, heightMm: 370 }])
   const cs = PB.pebbleColours().map((s) => s.code)
   if (cs.length < 3) {
-    ok('the Solid PET colours are loaded, for the per-pebble checks', false, String(cs.length))
+    ok('the Pebble\'s colours are there, for the per-pebble checks', false, String(cs.length))
   } else {
+    // (its ten Designer Textile shades: no PET on a Pebble since)
     const [A, B, C] = cs
-    const base = { model: 'pebble', family: 'pet-solid', colour: A, drop: 0.35, rot: 0 }
+    const base = { model: 'pebble', family: 'designer-textiles', colour: A, drop: 0.35, rot: 0 }
 
     // ---- the rule
     const r = PB.reconcilePebble({ ...base, pebbleOverrides: { 2: { colour: B }, 5: { colour: C }, 9: { colour: B }, 3: { colour: 'NOT-A-COLOUR' }, 4: { colour: A } } })
@@ -17353,11 +17794,11 @@ section('ONE PEBBLE AT A TIME — ITS OWN COLOUR, PAINTED OR EDITED')
     const item = { id: 'pb1', type: 'pebble', params: r }
     const picked = PT.pickPaint(item, 2)
     ok('picked off one pebble, the paint is THAT pebble\'s colour', picked.paint?.finish?.colour === B && picked.paint.product === 'pebble')
-    const paintC = { source: 'custom', product: null, finish: { family: 'pet-solid', colour: C } }
+    const paintC = { source: 'custom', product: null, finish: { family: 'designer-textiles', colour: C } }
     const one = PT.paintFor(paintC, item, St.reconcileFor ?? ((t) => (t === 'pebble' ? PB.reconcilePebble : (x) => x)), 0)
     ok('painting one pebble writes only its own colour, and keeps the others\'',
       one.ok && JSON.stringify(one.patch) === JSON.stringify({ pebbleOverrides: { 2: { colour: B }, 5: { colour: C }, 0: { colour: C } } }), JSON.stringify(one))
-    const paintA = { source: 'custom', product: null, finish: { family: 'pet-solid', colour: A } }
+    const paintA = { source: 'custom', product: null, finish: { family: 'designer-textiles', colour: A } }
     const back = PT.paintFor(paintA, item, () => PB.reconcilePebble, 2)
     ok('painting a pebble the Pebble\'s own colour takes its own away', back.ok && JSON.stringify(back.patch) === JSON.stringify({ pebbleOverrides: { 5: { colour: C } } }), JSON.stringify(back.patch))
     ok('a pebble already wearing the paint says so', PT.paintFor(paintC, item, () => PB.reconcilePebble, 5).same === true)
@@ -17391,7 +17832,7 @@ section('ONE PEBBLE AT A TIME — ITS OWN COLOUR, PAINTED OR EDITED')
     S().paintClick('pb1', 4, { onCeiling: true })
     ok('in Custom with nothing chosen, a pebble on the ceiling is no different from a set: it says so, and picks nothing',
       S().paint == null && JSON.stringify(pbItem().params) === before && /Choose a finish/.test(S().paintNote?.text ?? ''))
-    useStore.setState({ paint: { source: 'custom', product: null, finish: { family: 'pet-solid', colour: A } } })
+    useStore.setState({ paint: { source: 'custom', product: null, finish: { family: 'designer-textiles', colour: A } } })
     S().paintClick('pb1')
     ok('a click on the whole (the right click) paints the Pebble and clears its pebbles', pbItem().params.colour === A && Object.keys(pbItem().params.pebbleOverrides).length === 0)
     ok('sayPaint speaks in the paint bar\'s note', (S().sayPaint('x', false), S().paintNote?.text === 'x'))
@@ -17399,7 +17840,7 @@ section('ONE PEBBLE AT A TIME — ITS OWN COLOUR, PAINTED OR EDITED')
     // ---- the schedule and the chips
     S().update('pb1', { params: { pebbleOverrides: { 0: { colour: B }, 1: { colour: B }, 2: { colour: B } } } })
     const rows = St.buildSchedule(S().items).rows
-    const label = (code) => getSwatch('pet-solid', code)?.label ?? code
+    const label = (code) => getSwatch('designer-textiles', code)?.label ?? code
     ok('the schedule: ONE Pebble, its pebbles counted by colour', rows.length === 1 && rows[0].qty === 1
       && rows[0].finishLabel === `5 ${label(A)}, 3 ${label(B)}`, JSON.stringify(rows.map((x) => [x.qty, x.finishLabel])))
     const chips = St.bomChips(S().items)
@@ -17409,7 +17850,7 @@ section('ONE PEBBLE AT A TIME — ITS OWN COLOUR, PAINTED OR EDITED')
     // and that has to fail here, not stop the run.
     const litB = St.bomHighlightOf(S().items, chips.find((c) => c.colour === B)?.key ?? null).get('pb1') ?? null
     ok('and lighting one lights exactly those pebbles', JSON.stringify(litB) === '[0,1,2]', JSON.stringify(litB))
-    ok('the hover chip names the commonest colour, +1', JSON.stringify(IL.itemLabel(pbItem())) === JSON.stringify({ name: 'Pebble', code: designCode('pet-solid', A), more: 1 }), JSON.stringify(IL.itemLabel(pbItem())))
+    ok('the hover chip names the commonest colour, +1', JSON.stringify(IL.itemLabel(pbItem())) === JSON.stringify({ name: 'Pebble', code: designCode('designer-textiles', A), more: 1 }), JSON.stringify(IL.itemLabel(pbItem())))
     ok('and a mixed line\'s swatch is its colours side by side', SW.swatchSpec(rows[0]).kind === 'split' && SW.swatchSpec(rows[0]).colours.length === 2)
     S().update('pb1', { params: { pebbleOverrides: {} } })
     ok('a Pebble in one colour: one line, no label of its own, and one chip ×8',
@@ -17487,8 +17928,9 @@ section('ONE PEBBLE AT A TIME — ITS OWN COLOUR, PAINTED OR EDITED')
     && /onClick=\{\(\) => setOwn\(picked, sw\.code\)\}/.test(pk) && /onClick=\{\(\) => setOwn\(picked, null\)\}/.test(pk)
     && /if \(colour == null \|\| colour === p\.colour\) delete next\[index\]/.test(pk))
   ok('the pebble chosen is forgotten when the editor closes or moves to another set',
-    /closeEditor: \(\) => set\(\{ editId: null, editAnchor: null, pebblePick: null \}\)/.test(store)
-    && /editId: id, editAnchor: anchor, hoverId: null, hoverHeld: false, tool: 'select', pebblePick: null,/.test(store))
+    // (editZoom beside them since Edit zooms in — see THE EDIT BUTTON ZOOMS IN)
+    /closeEditor: \(\) => set\(\{ editId: null, editAnchor: null, editZoom: false, pebblePick: null \}\)/.test(store)
+    && /editId: id, editAnchor: anchor, editZoom: zoom === true, hoverId: null, hoverHeld: false, tool: 'select', pebblePick: null,/.test(store))
   ok('the hull lives in lib/hull.js now, and the drawing export still exports it',
     /export \{ convexHull, simplifyRing \}/.test(codeOf(fs.readFileSync('src/lib/dxf.js', 'utf8')))
     && /from '\.\/hull\.js'/.test(codeOf(fs.readFileSync('src/lib/pebble.js', 'utf8'))))
@@ -17713,7 +18155,10 @@ section('THE SET BEING BUILT, LIVE')
     // thinnest in z, and the view looks more along z than across or up.
     const { buildBaffleSet, disposeGroup } = await import('../src/lib/baffle.js')
     const { reconcile } = await import('../src/lib/store.js')
-    const set = buildBaffleSet(reconcile({ ...defaultBaffleParams(), btype: 'vmt', shape: 'standard', thickness: 25, width: 150, length: 1800, family: 'designer-textiles', colour: COLOUR_FAMILIES['designer-textiles'].swatches[0]?.code, count: 3, model: null }))
+    // worn in Designer Textiles after reconcile: wood draws on a canvas Node
+    // lacks, and VMT is Wood Classic alone now
+    const set = buildBaffleSet({ ...reconcile({ ...defaultBaffleParams(), btype: 'vmt', shape: 'standard', thickness: 25, width: 150, length: 2400, count: 3, model: null }),
+      family: 'designer-textiles', colour: COLOUR_FAMILIES['designer-textiles'].swatches[0]?.code })
     const fins = []
     set.updateMatrixWorld(true)
     set.traverse((o) => { if (o.isMesh && o.userData.finBlade) fins.push(new THREE.Box3().setFromObject(o)) })
@@ -17787,12 +18232,12 @@ section('THE SET BEING BUILT, LIVE')
   // appears without color": drawn from previewSpec, not only once placeable.
   ok('the set the sidebar is building — drawn as soon as there is something to draw, else the next question',
     /const brush = useStore\(\(s\) => s\.brush\)/.test(card)
-    && /const missing = productMissing\(brush\)\s*const ready = missing\.length === 0/.test(card)
+    && /const missing = productMissing\(brush(, \{ items \})?\)\s*const ready = missing\.length === 0/.test(card)
     && /const spec = previewSpec\(brush\)/.test(card)
     && /\{spec \? \([\s\S]*?<BuildPreviewView brush=\{\{ type: brush\.type, params: spec\.params \}\} grey=\{spec\.grey\} live=\{shown\} \/>[\s\S]*?\) : \([\s\S]*?Next: <span[^>]*>\{missing\[0\]\}<\/span>/.test(card))
   // A tile block's X × Y is the block itself, not several of it — see lib/xy.js.
   ok('  one of an X × Y, and the card says how many — not for a tile block, whose X × Y is the block',
-    /const counted = xyCounted\(brush\.type\)/.test(card)
+    /const counted = xyOffered\(brush\.type\)/.test(card)
     && /const nx = counted \? xyCount\(brush\.params\?\.cols \?\? 1\) : 1/.test(card)
     && /\{nx \* ny > 1 \? `One of \$\{nx\} × \$\{ny\} on a click` : ''\}/.test(card))
   ok('every product, by the same hooks its sets are built with',
@@ -17817,9 +18262,10 @@ section('THE SET BEING BUILT, LIVE')
   // Then "when it collapses, it should collapse horizontally towards the
   // sidebar instead of vertically": the card slides back into the sidebar,
   // clipped at its edge, and a slim tab is left there to pull it out.
-  ok('folded sideways into the sidebar, a tab left on its edge; remembered per viewer; nothing drawn while in',
-    /const KEY = 'ceiling\.buildPreview\.folded'/.test(card)
-    && /const fold = \(v\) => \{ setFolded\(v\); writeFolded\(v\); if \(!v\) wake\(\) \}/.test(card)
+  ok('folded sideways into the sidebar, a tab left on its edge; nothing drawn while in — and no longer remembered per viewer',
+    !/ceiling\.buildPreview\.folded|localStorage|writeFolded/.test(card)
+    && /const \[folded, setFolded\] = useState\(false\)/.test(card)
+    && /const fold = \(v\) => \{ setFolded\(v\); if \(!v\) wake\(\) \}/.test(card)
     && /const resting = !folded && !awake\s*const shown = !away && !folded && awake\s*const tab = !away && \(folded \|\| resting\)/.test(card)
     && /shown \? 'pointer-events-auto translate-x-0 opacity-100' : 'pointer-events-none -translate-x-full opacity-0'/.test(card)
     && /data-build-preview-fold\s*aria-expanded="true"\s*onClick=\{\(\) => fold\(true\)\}/.test(card)
@@ -17845,16 +18291,18 @@ section("THE PEBBLE IN THE FLY'S CLOTH")
   const PT = await import('../src/lib/paint.js')
   const St = await import('../src/lib/store.js')
   // Three since Statement Solution — see its own section.
-  ok('Solid Coloured PET and Designer Textiles, then Statement Solution', JSON.stringify(PB.PEBBLE_FAMILIES) === '["pet-solid","designer-textiles","statement-solution"]')
+  // (no Solid PET since — "in pebble, no solid pet")
+  ok('Designer Textiles, then Statement Solution — no Solid Coloured PET', JSON.stringify(PB.PEBBLE_FAMILIES) === '["designer-textiles","statement-solution"]')
   ok('  its textiles the Fly\'s ten FB3 shades, the same list', PB.PEBBLE_FABRICS === FL.FLY_FABRICS && PB.PEBBLE_FABRICS.length === 10)
   const cloth = PB.pebbleColours('designer-textiles')
-  ok('the swatches of a series: the ten shades, or the PET colours (PET when none is said)',
+  ok('the swatches of a series: the ten shades (the ten when none is said)',
     JSON.stringify(cloth.map((c) => c.code)) === JSON.stringify(FL.FLY_FABRICS) && cloth.every((c) => /^#[0-9a-f]{6}$/i.test(c.hex))
-    && PB.pebbleColours().length > 10 && PB.pebbleColours()[0].code === COLOUR_FAMILIES['pet-solid'].swatches[0].code)
-  const pet = PB.pebbleColours()[0].code
-  ok('a finish by its code says its series; asked in one series, it is not found in the other',
-    PB.pebbleColourOf('FB3_Rust_4')?.family === 'designer-textiles' && PB.pebbleColourOf(pet)?.family === 'pet-solid'
-    && PB.pebbleColourOf('FB3_Rust_4', 'pet-solid') === null && PB.pebbleColourOf(pet, 'designer-textiles') === null
+    && JSON.stringify(PB.pebbleColours().map((c) => c.code)) === JSON.stringify(FL.FLY_FABRICS))
+  // a PET colour, which no Pebble series has now
+  const pet = COLOUR_FAMILIES['pet-solid'].swatches[0].code
+  ok('a finish by its code says its series; a PET colour is in none of a Pebble\'s',
+    PB.pebbleColourOf('FB3_Rust_4')?.family === 'designer-textiles' && PB.pebbleColourOf(pet) === null
+    && PB.pebbleColourOf(pet, 'designer-textiles') === null
     && PB.pebbleColourOf(null) === null)
 
   // ---- reconcile
@@ -17865,9 +18313,10 @@ section("THE PEBBLE IN THE FLY'S CLOTH")
   ok('a shade outside the ten is dropped, and a PET colour on a textile Pebble',
     PB.reconcilePebble({ family: 'designer-textiles', colour: 'FB1_Red_1' }).colour === null
     && PB.reconcilePebble({ family: 'designer-textiles', colour: pet }).colour === null)
-  ok('PET still the start, and a PET Pebble keeps no shade of the cloth',
-    PB.defaultPebbleParams().family === 'pet-solid'
-    && JSON.stringify(PB.reconcilePebble({ model: 'pebble', family: 'pet-solid', colour: pet, pebbleOverrides: { 1: { colour: 'FB3_Rust_4' } } }).pebbleOverrides) === '{}')
+  ok('the cloth is the start now, and a Pebble saved in PET opens in it, reset, keeping no pebble\'s own',
+    PB.defaultPebbleParams().family === 'designer-textiles'
+    && (() => { const x = PB.reconcilePebble({ model: 'pebble', family: 'pet-solid', colour: pet, pebbleOverrides: { 1: { colour: 'FB3_Rust_4' } } })
+      return x.family === 'designer-textiles' && x.colour === PB.PEBBLE_RESET_FINISH.colour && JSON.stringify(x.pebbleOverrides) === '{}' })())
 
   // ---- the cloth on the pebbles
   const g = new THREE.BufferGeometry()
@@ -17904,7 +18353,8 @@ section("THE PEBBLE IN THE FLY'S CLOTH")
   ok('the sidebar asks the series, then the colour or fabric of it',
     // its own colour families, and — before placing — Statement Solution, the presets; leaving it says so
     /const series = \[\s*\.\.\.PEBBLE_OWN_FAMILIES\.map/.test(fields) && /data-pebble-series[\s\S]*?options=\{\[\{ value: '', label: 'Choose a series…' \}, \.\.\.series\]\}\s*onChange=\{pickSeries\}/.test(fields)
-    && /const pickSeries = \(v\) => onChange\(v === PRESET_SERIES \? \{ preset: '' \} : \{ family: v, preset: null \}\)/.test(fields)
+    && /if \(v === PRESET_SERIES\) return placed \? setWantsPresets\(true\) : onChange\(\{ preset: '' \}\)/.test(fields)
+    && /: \{ family: v, preset: null \}\)/.test(fields)
     && /const colours = pebbleColours\(family\)/.test(fields) && /label=\{cloth \? 'Fabric' : 'Colour'\}/.test(fields))
   ok('one pebble\'s own, in the editor, of the Pebble\'s series', /pebbleColours\(p\.family\)\.map/.test(codeOf(fs.readFileSync('src/ui/PebblePicker.jsx', 'utf8'))))
   // "when we are selecting finishes series, have it dropdown instead of
@@ -17923,15 +18373,17 @@ section("THE PEBBLE IN THE FLY'S CLOTH")
   }
 
   // ---- paint
-  const item = { id: 'pbt', type: 'pebble', params: PB.reconcilePebble({ model: 'pebble', family: 'pet-solid', colour: pet }) }
+  const item = { id: 'pbt', type: 'pebble', params: PB.reconcilePebble({ model: 'pebble', family: 'designer-textiles', colour: 'FB3_Green_7' }) }
   const rec = () => PB.reconcilePebble
   const rust = { source: 'custom', product: null, finish: { family: 'designer-textiles', colour: 'FB3_Rust_4' } }
   const whole = PT.paintFor(rust, item, rec, null)
-  ok('the cloth painted on a whole PET Pebble: its series and shade, its pebbles\' own cleared',
+  ok('the cloth painted on a whole Pebble: its series and shade, its pebbles\' own cleared',
     whole.ok && JSON.stringify(whole.patch) === JSON.stringify({ family: 'designer-textiles', colour: 'FB3_Rust_4', pebbleOverrides: {} }), JSON.stringify(whole))
-  const one = PT.paintFor(rust, item, rec, 3)
-  ok('but not on one pebble of it — a pebble keeps its Pebble\'s series, as a tile its block\'s range',
-    !one.ok && /One pebble can't change series — this Pebble is Solid Coloured PET/.test(one.why), JSON.stringify(one))
+  // (a PET Pebble to paint one pebble of is gone with PET; what PET paint
+  // meets now is a Pebble that does not come in it)
+  const one = PT.paintFor({ source: 'custom', product: null, finish: { family: 'pet-solid', colour: pet } }, item, rec, 3)
+  ok('but not PET, on one pebble or the whole — a Pebble does not come in it',
+    !one.ok && /Solid Coloured PET isn't offered on a Pebble/.test(one.why), JSON.stringify(one))
   const tItem = { ...item, params: PB.reconcilePebble({ model: 'pebble', family: 'designer-textiles', colour: 'FB3_Blue_2' }) }
   const own = PT.paintFor(rust, tItem, rec, 3)
   ok('on a Pebble in the cloth, one pebble takes a shade of its own', own.ok && JSON.stringify(own.patch) === JSON.stringify({ pebbleOverrides: { 3: { colour: 'FB3_Rust_4' } } }), JSON.stringify(own))
@@ -17955,7 +18407,7 @@ section("THE PEBBLE IN THE FLY'S CLOTH")
 }
 
 // ---------------------------------------------------------------------------
-section('THE PREVIEW, LIVE FROM THE FIRST ANSWER — AND THE X × Y, ALWAYS OPEN')
+section('THE PREVIEW, LIVE FROM THE FIRST ANSWER — AND THE X × Y, OPEN TO START WITH')
 {
   // Asked for: "the preview should happen live, for example, as soon as you
   // select a model, it appears without color if not selected any color, so it
@@ -17977,10 +18429,10 @@ section('THE PREVIEW, LIVE FROM THE FIRST ANSWER — AND THE X × Y, ALWAYS OPEN
     b0 && b0.grey && b0.typical
     && JSON.stringify(b0.params) === JSON.stringify({ ...St.reconcile(empty.params), rot: 0 })
     && b0.params.thickness != null && b0.params.length != null && b0.params.width != null && b0.params.shape != null)
-  const sized = { ...empty.params, shape: 'standard', rot: 0, spacing: 100, thickness: 25, length: 1800, width: 150 }
+  const sized = { ...empty.params, shape: 'standard', rot: 0, spacing: 100, thickness: 25, length: 2780, width: 150 }
   const b1 = P.previewSpec({ type: 'baffles', params: sized })
   ok('  every size chosen: drawn at them, no longer typical, still grey',
-    !b1.typical && b1.grey && b1.params.length === 1800 && b1.params.thickness === 25)
+    !b1.typical && b1.grey && b1.params.length === 2780 && b1.params.thickness === 25)
   const b2 = P.previewSpec({ type: 'baffles', params: { ...sized, family: 'pet-solid', colour: 'Coral Haze' } })
   ok('  a colour chosen: not grey', !b2.grey && !b2.typical && b2.params.colour === 'Coral Haze')
   ok('  a colour without its series is still grey', P.previewSpec({ type: 'baffles', params: { ...sized, colour: 'Coral Haze', family: null } }).grey)
@@ -17990,15 +18442,16 @@ section('THE PREVIEW, LIVE FROM THE FIRST ANSWER — AND THE X × Y, ALWAYS OPEN
   const shape = CL.cloudShapes()[0]
   const c1 = P.previewSpec({ type: 'clouds', params: { ...CL.defaultCloudParams(), shape } })
   const sizes = CL.sizesFor(shape)
-  ok('  a shape: drawn at a typical size it comes in — 1200 where it does — grey',
-    c1 && c1.typical && c1.grey && sizes.includes(c1.params.size)
+  // (in its colour, chosen for it: a cloud is no longer grey until coloured)
+  ok('  a shape: drawn at a typical size it comes in — 1200 where it does — in the colour chosen for it',
+    c1 && c1.typical && !c1.grey && sizes.includes(c1.params.size)
     && c1.params.size === (sizes.includes(1200) ? 1200 : sizes[Math.floor(sizes.length / 2)]), JSON.stringify({ c1, sizes }))
   const c2 = P.previewSpec({ type: 'clouds', params: { ...CL.defaultCloudParams(), shape, size: sizes[0] } })
   ok('  its size chosen: drawn at it, not typical', !c2.typical && c2.params.size === sizes[0])
 
   // ---- Fly, Pebble, tiles
   const f1 = P.previewSpec({ type: 'fly', params: FL.defaultFlyParams() })
-  ok('Fly: drawn at once, at its first size, grey', f1 && f1.typical && f1.grey && f1.params.size === FL.flySizes()[0])
+  ok('Fly: drawn at once, at its first size offered, grey', f1 && f1.typical && f1.grey && f1.params.size === FL.flySizesOffered()[0])
   ok('  a size and a fabric: neither', (() => { const f = P.previewSpec({ type: 'fly', params: { ...FL.defaultFlyParams(), size: FL.flySizes()[0], colour: 'FB3_Rust_4' } }); return !f.typical && !f.grey })())
   const pb = P.previewSpec({ type: 'pebble', params: PB.defaultPebbleParams() })
   ok('Pebble: drawn at once, grey; it has no size to choose', pb && pb.grey && !pb.typical && pb.params.model === PB.defaultPebbleModel())
@@ -18020,8 +18473,8 @@ section('THE PREVIEW, LIVE FROM THE FIRST ANSWER — AND THE X × Y, ALWAYS OPEN
   ok('  on the faces only — the tags the builders give them, as the DXF export reads them',
     JSON.stringify(P.FACE_TAGS) === JSON.stringify(DX.PART_TAG))
   const view = codeOf(fs.readFileSync('src/three/BuildPreviewView.jsx', 'utf8'))
-  ok('  put on every frame, and the face\'s own given back once a colour is chosen; never on a Pebble\'s white edge',
-    /if \(!o\.isMesh \|\| !o\.userData\?\.\[tag\] \|\| o\.userData\.pebbleEdge\) return/.test(view)
+  ok('  put on every frame, and the face\'s own given back once a colour is chosen; never on a Pebble\'s or a cloud\'s soft white edge',
+    /if \(!o\.isMesh \|\| !\(o\.userData\?\.\[tag\] \|\| o\.userData\?\.cloudFinish\) \|\| o\.userData\.pebbleEdge \|\| o\.userData\.cloudEdge\) return/.test(view)
     && /if \(o\.material !== GREY\) \{ o\.userData\.ownMaterial = o\.material; o\.material = GREY \}/.test(view)
     && /else if \(o\.userData\.ownMaterial\) \{\s*o\.material = o\.userData\.ownMaterial\s*delete o\.userData\.ownMaterial/.test(view))
   const card = codeOf(fs.readFileSync('src/ui/BuildPreview.jsx', 'utf8'))
@@ -18033,12 +18486,41 @@ section('THE PREVIEW, LIVE FROM THE FIRST ANSWER — AND THE X × Y, ALWAYS OPEN
 
   // ---- the X × Y
   const bitsSrc = codeOf(fs.readFileSync('src/ui/bits.jsx', 'utf8'))
-  ok('a step can be pinned: always open, with no header to fold it by',
-    /if \(pinned\) \{[\s\S]*?data-step-open="true"\s*data-step-pinned=""[\s\S]*?<div data-step-header /.test(bitsSrc)
-    && /if \(steps\) return <StepField [^>]*pinned=\{pinned\}/.test(bitsSrc))
+  // Then "make the X Y section collapsible too", and "the x y also has to
+  // collapse automatically like other inputs": open as a form starts, then
+  // shut by anything else opening — one section among the rest.
+  ok('a step can be pinned: open as the form starts, beside the first question',
+    // open as a form starts in the sidebar (pinnedOpen's default); the
+    // editor's Folds start it closed
+    /pinnedOpen = true,/.test(bitsSrc) && /const \[startOpen, setStartOpen\] = useState\(pinnedOpen\)/.test(bitsSrc)
+    && /isOpen: \(label, pinned = false\) => active === label \|\| \(pinned && startOpen\)/.test(bitsSrc)
+    && /useLayoutEffect\(\(\) => \{\s*const list = steps\(\)\s*setStartOpen\(pinnedOpen\)/.test(bitsSrc)
+    && /const open = steps\.isOpen\(label, pinned\)/.test(bitsSrc) && /data-step-pinned=\{pinned \? '' : undefined\}/.test(bitsSrc)
+    && /if \(steps\) return <StepField [^>]*pinned=\{pinned\}/.test(bitsSrc) && !/PinnedStep/.test(bitsSrc))
+  ok('  and it shuts like any other section: when another opens, when the form moves on, or by its own header',
+    /if \(!open \|\| pinned\) setStartOpen\(false\)/.test(bitsSrc)
+    && /setActive\(\(a\) => \(open \? \(a === label \? null : a\) : label\)\)/.test(bitsSrc)
+    && /setActive\(next\)\s*(\/\/[^\n]*\n\s*)?setStartOpen\(false\)/.test(bitsSrc)
+    && /open: \(label\) => \{ setStartOpen\(false\); setActive\(label\) \}/.test(bitsSrc)
+    && /onClick=\{\(\) => steps\.toggle\(label, pinned\)\}/.test(bitsSrc))
+  // Then "The XY quantity option has to collapse immediately after
+  // selection": its counts are typed, so Enter in the last box is the choice,
+  // and focus leaving the section shuts it — not Tab from X to Y, not a press
+  // inside it (its header, Fill), not the blur the box gives itself on Enter.
+  ok('the X × Y shuts once set: Enter in Y (the last box) is a choice — set, shut, the next question open',
+    /const onKeys = pinned \? \(e\) => \{\s*if \(e\.key !== 'Enter' \|\| e\.target\.tagName !== 'INPUT'\) return\s*entering\.current = false\s*const boxes = \[\.\.\.e\.currentTarget\.querySelectorAll\('input'\)\]\s*if \(e\.target === boxes\.at\(-1\)\) steps\.chose\(label\)/.test(bitsSrc)
+    && /onKeyDownCapture=\{onKeysFirst\} onKeyDown=\{onKeys\} onBlur=\{onLeave\}/.test(bitsSrc))
+  ok('  and focus leaving it shuts it, opening nothing — not Tab within it, a press inside it, or Enter\'s own blur',
+    /close: \(label\) => \{ setStartOpen\(false\); setActive\(\(a\) => \(a === label \? null : a\)\) \}/.test(bitsSrc)
+    && /const onLeave = pinned \? \(e\) => \{\s*if \(pressed\.current \|\| entering\.current\) return\s*if \(e\.relatedTarget && e\.currentTarget\.contains\(e\.relatedTarget\)\) return\s*steps\.close\(label\)/.test(bitsSrc)
+    && /onPointerDownCapture=\{pinned \? \(\) => \{ pressed\.current = true;/.test(bitsSrc)
+    && /onClickCapture=\{pinned \? \(\) => \{ clearTimeout\(pressedEnd\.current\); pressedEnd\.current = setTimeout\(\(\) => \{ pressed\.current = false \}, 0\) \}/.test(bitsSrc))
+  ok('  its hooks before the early return, so a section that locks and unlocks keeps its hooks in order',
+    /const pressed = useRef\(false\)\s*const pressedEnd = useRef\(null\)\s*const entering = useRef\(false\)\s*(\/\/[^\n]*\n\s*)*if \(locked\) return null/.test(bitsSrc))
   ok('every product\'s X × Y is pinned — the four\'s and the tiles\'',
     /<Field pinned label=\{words\.label\}/.test(codeOf(fs.readFileSync('src/ui/XYField.jsx', 'utf8')))
-    && /<Field\s*pinned\s*label="Tiles X × Y"/.test(codeOf(fs.readFileSync('src/ui/TileFields.jsx', 'utf8'))))
+    // the tiles' waits for the size above it now, pinned all the same
+    && /<Field\s*pinned\s*locked=\{lock\('xy'\)\}\s*label="Tiles X × Y"/.test(codeOf(fs.readFileSync('src/ui/TileFields.jsx', 'utf8'))))
 }
 
 // ---------------------------------------------------------------------------
@@ -18071,21 +18553,24 @@ section("THE EDITOR'S CHOICES AS DROPDOWNS")
     /return \(\s*<div className="grid gap-1\.5" style=\{\{ gridTemplateColumns: `repeat\(\$\{cols\}, minmax\(0, 1fr\)\)` \}\}>\s*\{options\.map\(\(o\) => \(\s*<Button/.test(choiceBody))
 
   // The editor, and only the editor
-  ok('the editor turns it on, round everything in its tab panel',
-    /id="edit-tab-panel"[^>]*>\s*(\{\s*\}\s*)?<DropdownChoices\.Provider value>\s*\{tab === 'schedule' \? <Schedule \/>/.test(edit)
-    && edit.indexOf('</DropdownChoices.Provider>') > edit.indexOf('<DropdownChoices.Provider value>'))
+  // THEN TURNED OFF: "make the edit view ui mimic to the isolate view ui …
+  // like buttons and all wherever applicable" — the editor's choices are
+  // buttons, as Isolate's are. Choice keeps the switch, unused.
+  ok('the editor no longer turns it on: its choices are buttons, as Isolate\'s',
+    !/DropdownChoices/.test(codeOf(edit)) && /id="edit-tab-panel"[^>]*>\s*(?:\{\s*\}\s*)*\{tab === 'schedule' \? <Schedule only=/.test(edit))
   const uiFiles = fs.readdirSync('src/ui').filter((f) => f.endsWith('.jsx'))
   const providers = uiFiles.filter((f) => /DropdownChoices\.Provider/.test(codeOf(fs.readFileSync(`src/ui/${f}`, 'utf8'))))
-  ok('  and nothing else does — the sidebar and Isolate keep their buttons',
-    JSON.stringify(providers) === JSON.stringify(['EditModal.jsx']), providers.join(', '))
+  ok('  and nothing else does — buttons everywhere',
+    JSON.stringify(providers) === JSON.stringify([]), providers.join(', '))
   const readers = Object.fromEntries(uiFiles.map((f) => [f, (codeOf(fs.readFileSync(`src/ui/${f}`, 'utf8')).match(/useContext\(DropdownChoices\)/g) ?? []).length]).filter(([, n]) => n))
-  // bits.jsx twice: Choice, and HeightStepper (the editor's height slider —
-  // EDITOR HEIGHT SLIDER).
-  ok('only Choice, the height slider and the baffle type and shape read it — never a swatch',
-    JSON.stringify(readers) === JSON.stringify({ 'BaffleFields.jsx': 2, 'bits.jsx': 2 }), JSON.stringify(readers))
+  // bits.jsx once: Choice. HeightStepper read it too, for the editor's height
+  // slider, until the sidebar had the slider as well (EDITOR HEIGHT SLIDER).
+  ok('only Choice and the baffle type and shape read it — never a swatch',
+    JSON.stringify(readers) === JSON.stringify({ 'BaffleFields.jsx': 2, 'bits.jsx': 1 }), JSON.stringify(readers))
   ok('  the swatch grids are the swatch grids they were',
     /export const SWATCHES = 'grid grid-cols-5 gap-2'/.test(bits)
-    && /export const SWATCH = 'aspect-square w-full rounded-md ring-offset-2 ring-offset-surface transition'/.test(bits))
+    // (its first class the zoom's marker since — see A ZOOMED-IN POP)
+    && /export const SWATCH = 'swatch-zoom aspect-square w-full rounded-md ring-offset-2 ring-offset-surface transition'/.test(bits))
 
   // The baffle type and shape draw their own buttons, so they draw their own dropdowns
   const typeF = baf.slice(baf.indexOf('function TypeField('), baf.indexOf('function ShapeField('))
@@ -18104,7 +18589,9 @@ section("THE EDITOR'S CHOICES AS DROPDOWNS")
     && /\) : \(\s*<div className="grid grid-cols-3 gap-1\.5">/.test(shapeF))
   ok('a typed spacing or height reads "Other — typed below" in its dropdown',
     /value=\{p\.spacing\}\s*options=\{mmOpts\(opts\)\}\s*custom="Other — typed below"/.test(baf)
-    && /value=\{p\.width\}\s*options=\{widths\.map\(\(v\) => \(\{ value: v, label: String\(v\) \}\)\)\}\s*custom="Other — typed below"/.test(baf))
+    // the height's, only where the shape is sold as a range (Flow): Standard
+    // and Tapered are the baffle collection sheet's heights alone
+    && /value=\{p\.width\}\s*options=\{widths\.map\(\(v\) => \(\{ value: v, label: String\(v\) \}\)\)\}\s*custom=\{depthRange \? 'Other — typed below' : undefined\}/.test(baf))
 }
 
 // ---------------------------------------------------------------------------
@@ -18270,7 +18757,7 @@ section('STATEMENT SOLUTION — the Pebble\'s third series')
     `${fam?.swatches.length}`)
   ok('  asked of the material builder, it is a plain board in its colour — never speckle',
     /if \(fam\.kind === 'print' \|\| fam\.kind === 'statement'\) \{/.test(fs.readFileSync('src/lib/baffle.js', 'utf8')))
-  ok('the Pebble\'s third series', JSON.stringify(PB.PEBBLE_FAMILIES) === '["pet-solid","designer-textiles","statement-solution"]'
+  ok('the Pebble\'s series after Designer Textiles (third, until PET went)', JSON.stringify(PB.PEBBLE_FAMILIES) === '["designer-textiles","statement-solution"]'
     && PB.pebbleColours('statement-solution') === fam.swatches)
   if (statementMap) {
     ok('a code in two series is found in the one asked for — FB3_Blue_2 is one of the Fly\'s ten and in Circular Rhythm',
@@ -18283,16 +18770,17 @@ section('STATEMENT SOLUTION — the Pebble\'s third series')
     const r = PB.reconcilePebble({ model: 'pebble', family: 'statement-solution', colour: 'WP-OR-01_A', drop: 0.7, rot: 90,
       // a PET colour on one pebble too (a document edited by hand): the reset clears it as well
       pebbleOverrides: { 1: { colour: 'FB5_Rust_3' }, 2: { colour: 'Teal' }, 4: { colour: 'SR-NC-03_B' } } })
-    ok('a Pebble mixed by hand in Statement Solution is reset: Solid PET Dune, its pebbles\' own gone — its height and turn kept',
-      r.family === 'pet-solid' && r.colour === 'Dune' && JSON.stringify(r.pebbleOverrides) === '{}' && r.drop === 0.7 && r.rot === 90
-      && JSON.stringify(PB.PEBBLE_RESET_FINISH) === '{"family":"pet-solid","colour":"Dune"}', JSON.stringify(r))
+    // (the default fabric is a Designer Textile now — it was Solid PET Dune)
+    ok('a Pebble mixed by hand in Statement Solution is reset: the first of the Fly\'s ten shades, its pebbles\' own gone — its height and turn kept',
+      r.family === 'designer-textiles' && r.colour === 'FB3_Blue_2' && JSON.stringify(r.pebbleOverrides) === '{}' && r.drop === 0.7 && r.rot === 90
+      && JSON.stringify(PB.PEBBLE_RESET_FINISH) === '{"family":"designer-textiles","colour":"FB3_Blue_2"}', JSON.stringify(r))
     // and so before the manifest lands
     SS.applyStatementManifest({ collections: [], textures: [] }); applyStatementSwatches([])
     const early = PB.reconcilePebble({ family: 'statement-solution', colour: 'WP-OR-01_A' })
     SS.applyStatementManifest(statementMap); applyStatementSwatches(SS.statementSwatches())
-    ok('  and so is one read before the manifest has landed', early.family === 'pet-solid' && early.colour === 'Dune')
-    ok('  the series an ordinary Pebble can wear: Solid PET and Designer Textiles — Statement Solution is presets only',
-      JSON.stringify(PB.PEBBLE_OWN_FAMILIES) === '["pet-solid","designer-textiles"]')
+    ok('  and so is one read before the manifest has landed', early.family === 'designer-textiles' && early.colour === 'FB3_Blue_2')
+    ok('  the series an ordinary Pebble can wear: Designer Textiles — Statement Solution is presets only',
+      JSON.stringify(PB.PEBBLE_OWN_FAMILIES) === '["designer-textiles"]')
   }
 
   // ---- how they go on
@@ -18373,8 +18861,8 @@ section('THE PRODUCT VIEW RESTS WHEN NOT IN USE — it fades and minimises')
   ok('  coming into use wakes it; leaving it starts the wait',
     /if \(now === using\.current\) return\s*using\.current = now\s*if \(now\) wake\(\)\s*else rest\(\)/.test(card)
     && /idle\.current = setTimeout\(\(\) => \{ idle\.current = null; setAwake\(false\) \}, IDLE_MS\)/.test(card))
-  ok('any change to the set being built brings it out, and it rests again later unless in use',
-    /useEffect\(\(\) => \{ wake\(\) \}, \[brush\]\)/.test(card)
+  ok('any change to the set being built brings it out — folded by hand too — and it rests again later unless in use',
+    /useEffect\(\(\) => \{ setFolded\(false\); wake\(\) \}, \[brush\]\)/.test(card)
     && /const wake = \(\) => \{\s*clearTimeout\(idle\.current\)\s*idle\.current = null\s*setAwake\(true\)\s*if \(!using\.current\) rest\(\)\s*\}/.test(card))
   ok('resting is the fold done for it: the card in the sidebar, faded, inert, drawing nothing; the tab out — and not written down',
     /const resting = !folded && !awake/.test(card)
@@ -18384,9 +18872,694 @@ section('THE PRODUCT VIEW RESTS WHEN NOT IN USE — it fades and minimises')
     && !/setFolded\(true\)|writeFolded\(true\)|fold\(true\)\s*\}, IDLE_MS/.test(card.slice(card.indexOf('const rest = '), card.indexOf('const wake = '))))
   ok('  its tab comes out once the card has gone, so the two do not cross',
     /style=\{tab \? \{ transitionDelay: resting \? `\$\{FADE_MS - 200\}ms` : '150ms' \} : undefined\}/.test(card))
-  ok('a click on the tab brings it out; a fold by hand stays folded however the sidebar is used',
-    /const fold = \(v\) => \{ setFolded\(v\); writeFolded\(v\); if \(!v\) wake\(\) \}/.test(card)
+  ok('a click on the tab brings it out; a fold by hand holds however the sidebar is used, until the set changes',
+    /const fold = \(v\) => \{ setFolded\(v\); if \(!v\) wake\(\) \}/.test(card)
     && /const shown = !away && !folded && awake/.test(card))
+  // "the product view is not opening automatically in many scenarios, fix
+  // that": it stayed in after a product was picked on the start screen, after
+  // the editor closed and after Preview — found by walking each with a mouse.
+  ok('it comes out again on the way back to the ceiling: the editor closed, Preview left, the start screen or sign-in gone',
+    /const behind = useStore\(\(s\) => !!s\.landing \|\| s\.signIn != null\)/.test(card)
+    && /const wasAway = useRef\(away \|\| behind\)/.test(card)
+    && /const now = away \|\| behind\s*if \(wasAway\.current && !now\) wake\(\)\s*wasAway\.current = now\s*\}, \[away, behind\]\)/.test(card))
+}
+
+{
+  // "vertical horizontal direction needs to be visually represented in the
+  // product view, right now, either its horizontal or vertical, it looks the
+  // same". The run is turned by its direction as BaffleSet turns a placed one,
+  // and a note on the view names which way it lies.
+  const card = codeOf(fs.readFileSync('src/ui/BuildPreview.jsx', 'utf8'))
+  const view = codeOf(fs.readFileSync('src/three/BuildPreviewView.jsx', 'utf8'))
+  const set = codeOf(fs.readFileSync('src/three/BaffleSet.jsx', 'utf8'))
+  ok('the product view turns a baffle run to its direction, as the ceiling does',
+    /const turn = \(\(params\.rot \?\? 0\) \* Math\.PI\) \/ 180/.test(view)
+    && /<group rotation=\{\[0, turn, 0\]\}>\s*<group position=\{\[0, dropOffset, 0\]\}>\s*<primitive object=\{group\} \/>\s*<\/group>\s*\{ruler && <SuspensionRuler ruler=\{ruler\} \/>\}\s*<\/group>/.test(view)
+    && /rotation=\{\[0, \(\(item\.rot \?\? 0\) \* Math\.PI\) \/ 180, 0\]\}/.test(set))
+  ok('  its ruler measured in the run\'s own frame, so it stays at the front fin\'s end once turned',
+    /if \(group\.parent\) box\.applyMatrix4\(group\.parent\.matrixWorld\.clone\(\)\.invert\(\)\)/.test(view))
+  const PV = await import('../src/lib/buildPreview.js')
+  const spec0 = PV.previewSpec({ type: 'baffles', params: { ...emptyParamsFor('baffles'), btype: 'blade', rot: 90 } })
+  ok('  the direction reaches the view: previewSpec carries rot', spec0?.params?.rot === 90, JSON.stringify(spec0?.params?.rot))
+  ok('and a note names it, as the Direction field does — only once chosen, and only for baffles',
+    /const lies = brush\.type === 'baffles' && brush\.params\?\.rot != null\s*\? \(brush\.params\.rot % 180 === 0 \? 'Vertical' : 'Horizontal'\)\s*: null/.test(card)
+    && /\{lies && <span data-build-preview-direction=\{lies\.toLowerCase\(\)\} className=\{NOTE\}>\{lies\} run<\/span>\}/.test(card))
+}
+
+// ---------------------------------------------------------------------------
+section('THE EDIT WINDOW: FOLDED FIELDS, EDIT OR BOM PLAIN, A NEW TYPE HANGS AFRESH')
+{
+  // Asked for together: "collapse the fields in edit modal by default for
+  // better UI"; "improve UI so as to users can determine better if they are
+  // in edit mode or BOM (in edit modal)"; "reset suspension height for all
+  // the fins in the baffle when the type of baffle is changed". And "remove
+  // box baffle suspension height", then "bring back box baffle suspension
+  // height": a Box asks it as every baffle does.
+  const bitsSrc = codeOf(fs.readFileSync('src/ui/bits.jsx', 'utf8'))
+  const modal = codeOf(fs.readFileSync('src/ui/EditModal.jsx', 'utf8'))
+  const groupSrc = codeOf(fs.readFileSync('src/ui/GroupPanel.jsx', 'utf8'))
+  const left = codeOf(fs.readFileSync('src/ui/LeftPanel.jsx', 'utf8'))
+  const fields = codeOf(fs.readFileSync('src/ui/BaffleFields.jsx', 'utf8'))
+  const finSrc = codeOf(fs.readFileSync('src/ui/FinEditor.jsx', 'utf8'))
+  const view = codeOf(fs.readFileSync('src/three/BuildPreviewView.jsx', 'utf8'))
+  const CAT = await import('../src/lib/catalog.js')
+  const St = await import('../src/lib/store.js')
+
+  // --- folded ---------------------------------------------------------------
+  ok('Folds: the sidebar\'s sections, every one closed — a choice closes its own and opens nothing, nothing cut off, the X × Y closed too',
+    /export function Folds\(\{ resetKey = null, children \}\) \{\s*return <Steps resetKey=\{resetKey\} chain=\{false\} cut=\{false\} pinnedOpen=\{false\} className="">\{children\}<\/Steps>/.test(bitsSrc)
+    && /export function Steps\(\{ frontier = null, resetKey = null, chain = true, cut = true, pinnedOpen = true,/.test(bitsSrc)
+    // and Steps honours each: a choice walks on only with `chain`, the cut-off
+    // only with `cut`, the X × Y open to start only with `pinnedOpen`
+    && /const next = chain && i >= 0 \? list\.slice\(i \+ 1\)\.find\(answerable\) \?\? null : null/.test(bitsSrc)
+    && /const first = cut \? box\.current\?\.querySelector\(/.test(bitsSrc)
+    && /const \[startOpen, setStartOpen\] = useState\(pinnedOpen\)/.test(bitsSrc))
+  // THEN OPEN, as Isolate shows them: "make the edit view ui mimic to the
+  // isolate view ui" — every field open, not folded
+  ok('  the editor no longer folds a set\'s fields: open, as Isolate shows them',
+    !/<Folds\b/.test(modal) && /\{isTile \? <TileEditor item=\{item\} printOnly \/>/.test(modal) && /: <SetEditor item=\{item\} \/>\}/.test(modal))
+  ok('  and a group\'s shared fields the same',
+    /<Folds resetKey=\{items\.map\(\(i\) => i\.id\)\.join\('\|'\)\}>\s*<GroupFields items=\{items\} \/>\s*<\/Folds>/.test(groupSrc))
+  ok('  the sidebar\'s form is as it was: chained, cut off, its X × Y open to start',
+    /<Steps frontier=\{missing\[0\] \?\? null\} resetKey=\{`\$\{brush\.type\}:\$\{brushResets\}`\}>/.test(left)
+    && !/<Folds/.test(left))
+
+  ok('  a fin\'s one field, folded, says its height and whose it is',
+    /summary=\{`\$\{Math\.max\(Math\.round\(\(ov\.drop \?\? p\.drop\) \* 1000\), drop\.min\)\} mm · \$\{ov\.drop == null \? "the set's" : 'this fin'\}`\}/.test(finSrc))
+
+  // --- Edit or BOM ----------------------------------------------------------
+  ok('Edit or BOM: a two-part switch, the chosen half in the accent with its icon',
+    /role="tablist" aria-label="Editor" className="grid grid-cols-2 gap-1 rounded-lg bg-fill p-1"/.test(modal)
+    && /\(tab === key \? 'bg-accent text-on-accent shadow-sm' : 'text-txt-3 hover:bg-surface hover:text-txt'\)/.test(modal)
+    && /\{key === 'edit' \? <PencilIcon className="h-3\.5 w-3\.5" \/> : <ListIcon \/>\}/.test(modal))
+  // (the BOM of what is edited since, not the ceiling's — "bom should only
+  // show the bom of the module in the edit modal")
+  ok('  the header says which — EDITING or BILL OF MATERIALS — over the set (or the several) either way',
+    /data-edit-mode=\{tab\}/.test(modal)
+    && /\{tab === 'edit' \? \(multi \? `Editing \$\{picked\.length\} together` : 'Editing'\) : 'Bill of materials'\}/.test(modal)
+    && /\{multi \? group\?\.name \?\? describe\(picked\) : name\}/.test(modal) && !/'This ceiling'/.test(modal))
+  ok('  and a line under the switch says what the tab does',
+    /data-edit-mode-note/.test(modal) && /Changes show on the ceiling as you make them\./.test(modal)
+    && /'Read only: this set, counted\. Switch to Edit to change it\.'/.test(modal))
+
+  // --- Box: its suspension height, back --------------------------------------
+  ok('a Box asks its suspension height like every baffle: the set\'s field, a fin\'s slider, the product view\'s ruler',
+    /const showDrop = true/.test(fields) && !/fixedDrop|asksDrop/.test(fields + finSrc + view)
+    && !Object.values(CAT.BAFFLE_TYPES).some((t) => t.fixedDrop)
+    && /<SliderStepper\s+value=\{Math\.max\(Math\.round\(\(ov\.drop \?\? p\.drop\) \* 1000\), drop\.min\)\}/.test(finSrc)
+    && /if \(!group\) return null/.test(view))
+
+  // --- a new type hangs afresh ----------------------------------------------
+  reset()
+  S().setProduct('baffles')
+  S().setBrush({ btype: 'blade' })
+  const id = S().placeAt(...at(10, 10))
+  ok('a run to re-type', !!id)
+  if (id) {
+    S().update(id, { params: { drop: 0.8 } })
+    S().updateFinOf(id, 1, { drop: 0.6 })
+    const colour = S().items.find((i) => i.id === id).params.colour
+    S().updateFinOf(id, 2, { drop: 0.9, colour })
+    const before = S().items.find((i) => i.id === id).params
+    ok('  hung at 800 mm, fin 2 at 600, fin 3 at 900 in a colour of its own',
+      before.drop === 0.8 && before.finOverrides[1]?.drop === 0.6 && before.finOverrides[2]?.drop === 0.9, JSON.stringify(before.finOverrides))
+    S().update(id, { params: { btype: 'vmt' } })
+    const after = S().items.find((i) => i.id === id).params
+    ok('a new type: the run back to the standard 450 mm, and no fin with a height of its own',
+      after.btype === 'vmt' && after.drop === 0.45 && Object.values(after.finOverrides).every((o) => o.drop == null),
+      JSON.stringify({ drop: after.drop, ov: after.finOverrides }))
+    ok('  a fin keeps what else it had (fin 3 its colour); one left with nothing is gone (fin 2)',
+      after.finOverrides[2]?.colour === colour && after.finOverrides[1] == null, JSON.stringify(after.finOverrides))
+    S().update(id, { params: { drop: 0.7 } })
+    S().update(id, { params: { btype: 'vmt', count: 6 } })
+    ok('  the same type again is not a new one: the height stays',
+      S().items.find((i) => i.id === id).params.drop === 0.7, String(S().items.find((i) => i.id === id).params.drop))
+    S().update(id, { params: { btype: 'blade', drop: 0.6 } })
+    ok('  and a patch that names a height itself has the last word', S().items.find((i) => i.id === id).params.drop === 0.6,
+      String(S().items.find((i) => i.id === id).params.drop))
+    S().undo()
+    ok('  one undo step', S().items.find((i) => i.id === id).params.btype === 'vmt')
+  }
+  ok('  withoutFinDrops: heights out, the rest kept, an empty fin dropped',
+    JSON.stringify(St.withoutFinDrops({ 0: { drop: 0.5 }, 1: { drop: 0.6, colour: 'x' }, 2: { hidden: true } })) === JSON.stringify({ 1: { colour: 'x' }, 2: { hidden: true } })
+    && JSON.stringify(St.withoutFinDrops(undefined)) === '{}')
+}
+
+// ---------------------------------------------------------------------------
+section('NO SINGLE FIN, NO SPIN, NO ROOM SETTINGS, NO DARK BUTTON — AND "x MODELS PLACED"')
+{
+  // Asked for together: "remove single fin edit functionality altogether in
+  // baffles"; "remove spin button"; "remove wall EDITING functionality(keep
+  // walls button)" (checked in WALLS, AND NOTHING TO EDIT BEHIND IT); "remove
+  // dark mode button"; "enhance 'x' placed text on the top bar , maybe do 'x
+  // models placed'".
+  const setEd = codeOf(fs.readFileSync('src/ui/SetEditor.jsx', 'utf8'))
+  const bset = codeOf(fs.readFileSync('src/three/BaffleSet.jsx', 'utf8'))
+  const fview = codeOf(fs.readFileSync('src/three/FocusView.jsx', 'utf8'))
+  const chooser = codeOf(fs.readFileSync('src/ui/FocusChooser.jsx', 'utf8'))
+  const fmodal = codeOf(fs.readFileSync('src/ui/FocusModal.jsx', 'utf8'))
+  const bar = codeOf(fs.readFileSync('src/ui/TopBar.jsx', 'utf8'))
+  const app = codeOf(fs.readFileSync('src/App.jsx', 'utf8'))
+  const scene = codeOf(fs.readFileSync('src/three/Scene.jsx', 'utf8'))
+  const srcFiles = fs.readdirSync('src', { recursive: true }).filter((f) => /\.(jsx?|mjs)$/.test(f))
+    .map((f) => [f, fs.readFileSync(`src/${f}`, 'utf8')])
+
+  // --- no single fin --------------------------------------------------------
+  ok('no single fin in the editor: no picker, no fin panel — the whole set, always',
+    !/FinPicker|FinEditor|selectedFin|finOpen/.test(setEd) && /<Panel title=\{`Whole set — all \$\{item\.params\.count\} fins`\} tour="edit-finish">/.test(setEd)
+    && /<Note>Every fin takes this finish\.<\/Note>/.test(setEd))
+  ok('  nothing imports the fin editor any more',
+    !srcFiles.some(([f, c]) => !/FinEditor\.jsx$/.test(f) && /from '\.\/FinEditor\.jsx'/.test(c)),
+    srcFiles.filter(([f, c]) => !/FinEditor\.jsx$/.test(f) && /FinEditor\.jsx/.test(c)).map(([f]) => f).join(', '))
+  ok('  a click on a fin on the ceiling selects the set, never the fin',
+    !/selectFin|selectedFin|finIndex/.test(bset) && /select\(item\.id, \{/.test(bset))
+  ok('  Isolate: opened whole, with no Single fin to ask about or switch to, and no fin picked in its view',
+    /const hasParts = item\?\.type === 'tiles'$/m.test(chooser) && /const isRun = isTile$/m.test(fmodal)
+    && !/pickFin|selectFinOf|<FinHighlight/.test(fview))
+  // in the store: a baffle asked to Isolate opens whole (the chooser opens it
+  // straight away when there is nothing to ask)
+  reset()
+  S().setProduct('baffles')
+  S().setBrush({ btype: 'blade' })
+  const bid = S().placeAt(...at(10, 10))
+  ok('  a baffle opens in Isolate whole', !!bid && S().openFocus(bid) && S().focusSolo === false && S().selectedFin == null)
+  S().closeFocus()
+
+  // --- no spin ----------------------------------------------------------------
+  ok('no Spin button, no turntable state, and the camera never turns itself',
+    !/aria-label="Spin"|setSpin|\bspin\b/.test(bar) && !/setSpin|\[spin,/.test(app) && !/spin=/.test(app)
+    // (with nothing steering, only an orthographic camera's standoff is kept)
+    && /if \(!w\) \{\s*controls\.autoRotate = false/.test(scene) && !/autoRotate = (true|spin)|\{ spin \}|spin=\{spin\}/.test(scene))
+
+  // --- no dark button ---------------------------------------------------------
+  ok('no Dark button: nothing in the bar switches the theme, and the app opens in the house theme',
+    !/toggleTheme|'Switch to the old dark theme'/.test(bar) && S().theme === 'light')
+
+  // --- x models placed --------------------------------------------------------
+  ok('the count says "x models placed": the number bold, one model, several models, none yet',
+    /data-placed-count=\{items\.length\}/.test(bar)
+    && /<span className="font-semibold tabular-nums text-txt">\{items\.length\}<\/span> \{items\.length === 1 \? 'model' : 'models'\} placed/.test(bar)
+    && /: 'No models placed yet'\}/.test(bar) && !/\{items\.length\} placed/.test(bar))
+  ok('  a pill, gone below 1200 px as the count was', /rounded-full border border-line bg-fill px-2\.5/.test(bar)
+    && /className="mr-1 hidden h-7 [^"]*min-\[1200px\]:inline-flex"/.test(bar))
+}
+
+// ---------------------------------------------------------------------------
+section('CTRL/CMD+C PLACES COPIES; VIVID CLOUD SERIES CHIPS; CLOUD TEXTILES BY FAMILY')
+{
+  // Asked for together: "ctrl/command C copies the current selection and
+  // start the placing functionality for them. so they don't have to
+  // ctrl/command V"; "make the thumbnails' colors not-faded in color section";
+  // "the flow in designer textiles in clouds = designer textiles -> color ->
+  // family -> choose fabric … also make the fabric options thumb larger";
+  // "remove alignment from edit modal when grouped together" (checked with
+  // Auto align, above).
+  const St = await import('../src/lib/store.js')
+  const GR = await import('../src/lib/grid.js')
+  const app = codeOf(fs.readFileSync('src/App.jsx', 'utf8'))
+  const grid = codeOf(fs.readFileSync('src/three/CeilingGrid.jsx', 'utf8'))
+  const notice = codeOf(fs.readFileSync('src/ui/PickNotice.jsx', 'utf8'))
+
+  // --- copy and place -------------------------------------------------------
+  ok('Ctrl/Cmd+C copies what is selected and starts placing it; Ctrl/Cmd+V starts placing it again — not over chosen text, not in Isolate',
+    /if \(mod && e\.key\.toLowerCase\(\) === 'c'\) \{\s*if \(window\.getSelection\?\.\(\)\?\.toString\(\)\) return\s*if \(s\.focusId \|\| !\(s\.selectedIds\.length \|\| s\.selectedId\)\) return/.test(app)
+    && /return s\.copySelected\(\)/.test(app)
+    && /if \(mod && e\.key\.toLowerCase\(\) === 'v'\) \{\s*if \(!s\.clipboard \|\| s\.focusId\) return/.test(app) && /return s\.setTool\('paste'\)/.test(app)
+    && app.indexOf("e.key.toLowerCase() === 'c'") < app.indexOf('if (!id || e.ctrlKey || e.metaKey) return'))
+  ok('  a ghost of the copy follows the pointer, from the same pastedItems a click uses; a click lays it',
+    /function PasteGhost\(\{ g \}\)/.test(grid) && /const \{ items \} = pastedItems\(clip, hoverCell\[0\], hoverCell\[1\], g\)/.test(grid)
+    && /const colour = ok \? PLACE_COLOUR\.ok : PLACE_COLOUR\.no/.test(grid.slice(grid.indexOf('function PasteGhost(')))
+    && /else if \(tool === 'paste'\) useStore\.getState\(\)\.pasteAt\(c\[0\], c\[1\]\)/.test(grid) && /<PasteGhost g=\{g\} \/>/.test(grid))
+  ok('  the sidebar\'s Shortcuts list names it', /Ctrl\+C copy, then click to place it<br \/>/.test(codeOf(fs.readFileSync('src/ui/LeftPanel.jsx', 'utf8'))))
+  ok('  and the notice says so, with a way out',
+    /: pasting\s*\? \['paste', `Placing a copy\$\{pasting > 1 \? ` of \$\{pasting\} sets` : ''\} — click the ceiling to put it down\. Esc or`, 'Stop', \(\) => setTool\('select'\)\]/.test(notice))
+
+  reset()
+  S().setProduct('baffles')
+  S().setBrush({ btype: 'blade' })
+  const a = S().placeAt(...at(10, 10))
+  ok('a set to copy', !!a)
+  if (a) {
+    S().setTool('select')
+    S().select(a)
+    const took = S().copySelected()
+    ok('copySelected: takes the selection and switches to placing it', took === 1 && S().tool === 'paste' && S().clipboard?.items.length === 1
+      && S().selectedIds.length === 0, JSON.stringify({ took, tool: S().tool }))
+    const g = S().grid()
+    const before = S().items.length
+    const fp = GR.footprint(S().items.find((i) => i.id === a), g)
+    // on top of the original: refused, nothing changes
+    ok('  pasteAt on top of the original lays nothing', S().pasteAt(fp.i0 + 1, fp.j0 + 1).length === 0 && S().items.length === before)
+    const far = [g.cols - 2, g.rows - 2]
+    const made = S().pasteAt(...far)
+    const copy = S().items.find((i) => i.id === made[0])
+    ok('  pasteAt somewhere free lays one copy, a new id, the same spec', made.length === 1 && S().items.length === before + 1 && copy && copy.id !== a
+      && JSON.stringify(copy.params) === JSON.stringify(S().items.find((i) => i.id === a).params), JSON.stringify(made))
+    const [si, sj] = S().clipboard.step
+    const d = St.pasteDelta(S().clipboard, ...far, g)
+    ok('  moved in whole snap steps, and kept on the ceiling', d[0] % si === 0 && d[1] % sj === 0
+      && GR.footprint(copy, g).i0 + GR.footprint(copy, g).ci <= g.cols && GR.footprint(copy, g).j0 + GR.footprint(copy, g).cj <= g.rows, JSON.stringify({ d, si, sj }))
+    S().undo()
+    // the copy goes, and only the copy: the original's own step stays done
+    ok('  one undo step takes the copy back, and only the copy', S().items.length === before
+      && S().items.some((i) => i.id === a) && !S().items.some((i) => i.id === made[0]))
+    // whole snap steps, worked in the middle of a ceiling where nothing is clamped
+    ok('  a copy moves in whole snap steps, centred on the pointer — and is kept on the ceiling',
+      JSON.stringify(St.pasteDelta({ step: [100, 100], ci: 300, cj: 200, corner: [1000, 1000] }, 2537, 2611, { cols: 7500, rows: 7000 })) === '[1400,1500]'
+      && JSON.stringify(St.pasteDelta({ step: [100, 100], ci: 300, cj: 200, corner: [1000, 1000] }, 7499, 0, { cols: 7500, rows: 7000 })) === '[6200,-1000]',
+      JSON.stringify(St.pasteDelta({ step: [100, 100], ci: 300, cj: 200, corner: [1000, 1000] }, 2537, 2611, { cols: 7500, rows: 7000 })))
+  }
+  if (a && S().items.some((i) => i.id === a)) {
+    const g = S().grid()
+    // a whole group comes as a group of its own, named a copy (4 m in: the
+    // first set is a 2400 mm run now, and at 3 m the two would overlap)
+    const b2 = S().placeAt(...at(40, 10))
+    S().setTool('select')
+    S().selectMany([a, b2].filter(Boolean))
+    S().groupSelected()
+    const gidA = S().items.find((i) => i.id === a).groupId
+    S().selectGroup(gidA)
+    S().copySelected()
+    const pasted = S().pasteAt(g.cols - 2, Math.round(g.rows / 2))
+    const newGroup = pasted.length ? S().items.find((i) => i.id === pasted[0]).groupId : null
+    ok('  a whole group comes as a group of its own, named a copy', pasted.length === 2 && newGroup && newGroup !== gidA
+      && / copy$/.test(S().groups.find((gr) => gr.id === newGroup)?.name ?? ''), JSON.stringify({ pasted, groups: S().groups }))
+    S().setTool('select')
+  }
+
+  // --- vivid chips ----------------------------------------------------------
+  const CS = await import('../src/lib/cloudSeries.js')
+  const cf = codeOf(fs.readFileSync('src/ui/CloudFields.jsx', 'utf8'))
+  // whatever is loaded now goes back afterwards, for the checks after these
+  const was = { designs: [...CS.SERIES_DESIGNS], colours: [...CS.SERIES_COLOURS], panels: [...CS.SERIES_PANELS] }
+  CS.applyCloudSeriesManifest({ designs: ['CL-01', 'CL-04'], colours: ['Red'], panels: [
+    { design: 'CL-01', shape: 'hexagon', colour: 'Red', hex: '#dec0b5', ink: '#c18875' },
+    { design: 'CL-04', shape: 'hexagon', colour: 'Red', hex: '#be755c', ink: '#9e4123' },
+  ] })
+  ok('Cloud Series chips: the print\'s ink, not its pale average — the design in hand\'s, else the strongest',
+    CS.seriesInk('CL-01', 'hexagon', 'Red') === '#c18875' && CS.seriesHex('CL-01', 'hexagon', 'Red') === '#dec0b5'
+    && CS.seriesChip('Red', 'CL-01', 'hexagon') === '#c18875' && CS.seriesChip('Red', null, 'hexagon') === '#9e4123'
+    && /style=\{\{ background: seriesChip\(c, design, shape\) \?\? '#888' \}\}/.test(cf))
+  CS.applyCloudSeriesManifest({ designs: ['CL-01'], colours: ['Red'], panels: [{ design: 'CL-01', shape: 'hexagon', colour: 'Red', hex: '#dec0b5' }] })
+  ok('  a manifest built before the ink keeps the average', CS.seriesChip('Red', null, 'hexagon') === '#dec0b5')
+  CS.applyCloudSeriesManifest(was)
+  const py = fs.readFileSync('scripts/build-cloud-series.py', 'utf8')
+  ok('  the ink is measured when the panels are built, and --ink-only measures it alone',
+    /def ink_hex\(im, keep=0\.25, probe=96\):/.test(py) && /'ink': ink_hex\(im\) or avg,/.test(py)
+    && /if '--ink-only' in args:\s*ink_only\(\)/.test(py))
+  const man = path.join('..', 'assets', 'textures', 'clouds', 'cloud-series', 'manifest.json')
+  if (fs.existsSync(man)) {
+    const m = JSON.parse(fs.readFileSync(man, 'utf8'))
+    ok('  every built panel carries its ink', m.panels.length > 0 && m.panels.every((q) => /^#[0-9a-f]{6}$/.test(q.ink ?? '')),
+      `${m.panels.filter((q) => q.ink).length} of ${m.panels.length}`)
+  }
+
+  // --- Designer Textile by family (clouds) -----------------------------------
+  const tex = codeOf(fs.readFileSync('src/ui/TextileColourPicker.jsx', 'utf8'))
+  ok('Designer Textile for clouds: a Colour family dropdown first, then that family\'s colours alone, then larger fabrics',
+    /export default function TextileColourPicker\(\{ colour, onChange, field = 'colour', byFamily = false \}\)/.test(tex)
+    && /\{byFamily && \(\s*<Field label="Colour family" hint=\{family\?\.name \?\? '—'\} summary=\{family\?\.name \?\? null\}>/.test(tex)
+    && /<Select\s+value=\{familyId \?\? ''\}/.test(tex)
+    && /const shownGroups = byFamily \? \(family \? \[family\] : \[\]\) : groups/.test(tex)
+    && /\{\(!byFamily \|\| family\) && \(\s*<Field label="Colour"/.test(tex)
+    && /<TextileColourPicker colour=\{p\.colour\} onChange=\{onChange\} byFamily \/>/.test(cf))
+  ok('  baffles and tiles keep every colour on screen',
+    !/byFamily/.test(codeOf(fs.readFileSync('src/ui/BaffleFields.jsx', 'utf8')) + codeOf(fs.readFileSync('src/ui/TileFields.jsx', 'utf8'))))
+}
+
+// ---------------------------------------------------------------------------
+section('ONE OF A PRESET, BY A SECOND CLICK; THE SIDEBAR\'S FORM TURNS PLACE ON')
+{
+  // Asked for together: "make users be able to edit individual clouds in
+  // presets too (or move them too)"; "ON the place mode automatically whenever
+  // u change something on the sidebar".
+  const st = codeOf(fs.readFileSync('src/lib/store.js', 'utf8'))
+  const sb = codeOf(fs.readFileSync('src/ui/SelectionBar.jsx', 'utf8'))
+  const lp = codeOf(fs.readFileSync('src/ui/LeftPanel.jsx', 'utf8'))
+
+  // --- into a group, one at a time -------------------------------------------
+  reset()
+  S().setProduct('clouds')
+  S().applyPreset('cloud-green-hive')
+  const ids = S().items.map((i) => i.id)
+  const gp = S().groups[0]?.id
+  ok('a preset placed as one group', ids.length > 1 && !!gp && S().items.every((i) => i.groupId === gp), `${ids.length} sets`)
+  if (ids.length > 1 && gp) {
+    const [a, b] = ids
+    S().setTool('select')
+    S().select(a, { press: true })
+    ok('a first click takes the whole preset', S().selectedIds.length === ids.length)
+    // the press on one of the whole group selected: the group is kept for a drag
+    S().select(a, { press: true })
+    ok('  a press on one of it, the whole group selected, keeps the group — a drag moves it all',
+      S().selectedIds.length === ids.length && S().pressHeld === 'one' && S().dragSet(a).length === ids.length)
+    // …and let go without moving, it is that one alone
+    S().beginDrag(a)
+    S().endDrag()
+    ok('  let go without moving (a second click): that one alone', JSON.stringify(S().selectedIds) === JSON.stringify([a]) && S().pressHeld === false,
+      JSON.stringify(S().selectedIds))
+    ok('  and a drag of it moves it alone', S().dragSet(a).length === 1)
+    S().select(b, { press: true })
+    ok('  another of the same preset: that one alone, not the group again', JSON.stringify(S().selectedIds) === JSON.stringify([b]))
+    S().select(null)
+    S().select(b, { press: true })
+    ok('  after clicking off, a click takes the whole group again', S().selectedIds.length === ids.length)
+    // not a press (a list, the schedule): the group, as before
+    S().select(a)
+    ok('  a select that is not a press on the ceiling still takes the group', S().selectedIds.length === ids.length)
+    S().select(null)
+  }
+  ok('the code: the drill-in only for a press, not shift- or alt-clicks; endDrag narrows past the group for it',
+    /if \(press && !additive && !only && members\.length\) \{/.test(st)
+    && /if \(whole\) return \{ \.\.\.sel\(family\), pressHeld: 'one', tool: 'select' \}/.test(st)
+    && /if \(inside\) return \{ \.\.\.sel\(\[id\]\), tool: 'select' \}/.test(st)
+    && /if \(!moved && narrow\) get\(\)\.select\(d\.id, \{ only: narrow === 'one' \}\)/.test(st))
+  ok('  and the bar says how, while a whole group is selected',
+    /\{group && !said && \(\s*<span data-group-hint[^>]*>\s*Click one again to edit or move it on its own\s*<\/span>/.test(sb))
+
+  // --- the form turns Place on ------------------------------------------------
+  ok('every answer in the sidebar\'s form goes through `answer`: the brush, then Place on and any editor closed',
+    /const answer = \(patch\) => \{\s*setBrush\(patch\)\s*const s = useStore\.getState\(\)\s*if \(s\.editId != null\) s\.closeEditor\(\)\s*if \(s\.tool !== 'place'\) s\.setTool\('place'\)\s*\}/.test(lp)
+    // five, one form each: the X × Y fields that made seven are gone (the
+    // baffles', then the Fly's and Pebble's)
+    && (lp.match(/onChange=\{answer\}/g) ?? []).length === 5 && !/onChange=\{setBrush\}/.test(lp),
+    `${(lp.match(/onChange=\{answer\}/g) ?? []).length} fields through answer`)
+}
+
+// ---------------------------------------------------------------------------
+section('A CLICK ON THE SPACE ROUND THE CEILING LETS THE SELECTION GO')
+{
+  // Asked for: "if model selected, deselect it even if click outside on the
+  // space around ceiling grid". The ceiling's plane did it on bare ceiling;
+  // past its edge nothing took the click. The view's own miss does it now.
+  const sc = codeOf(fs.readFileSync('src/three/Scene.jsx', 'utf8'))
+  const miss = sc.slice(sc.indexOf('onPointerMissed={(e) => {'), sc.indexOf('onCreated={(state) => {'))
+  ok('the view\'s missed click: left button only, not while Space pans — the editor closes, the turn handles come off, the selection goes',
+    /if \(!isLeft\(e\)\) return/.test(miss) && /if \(s\.spacePan\) return/.test(miss)
+    && /if \(s\.editId != null\) s\.closeEditor\(\)/.test(miss) && /if \(s\.turnPick\) s\.setTurnPick\(null\)/.test(miss)
+    && /if \(s\.selectedIds\.length \|\| s\.selectedId != null\) s\.select\(null\)/.test(miss)
+    && /import \{ isLeft \} from '\.\/pointer\.js'/.test(sc))
+  // r3f calls the miss only for a click that hit nothing and moved 2 px or
+  // less — read off the library, so an upgrade that changed it is seen here
+  const ev = fs.readdirSync('node_modules/@react-three/fiber/dist').find((f) => /^events-.*\.esm\.js$/.test(f))
+  const lib = ev ? fs.readFileSync(`node_modules/@react-three/fiber/dist/${ev}`, 'utf8') : ''
+  ok('  only a click, not a drag: r3f misses a click that hit nothing within 2 px',
+    /if \(isClickEvent && !hits\.length\) \{\s*if \(delta <= 2\) \{\s*pointerMissed\(event, internal\.interaction\);\s*if \(onPointerMissed\) onPointerMissed\(event\);/.test(lib), ev ?? 'no r3f events file')
+}
+
+// ---------------------------------------------------------------------------
+section('A SILHOUETTE GRID IS WHITE ONLY')
+{
+  // Asked for: "in ceiling tiles, there should only be white grid option when
+  // silhouette".
+  const T = await import('../src/lib/tiles.js')
+  const tf = codeOf(fs.readFileSync('src/ui/TileFields.jsx', 'utf8'))
+  ok('a Silhouette grid comes in white alone; the Tegular grids in both',
+    JSON.stringify(T.gridColoursFor('silhouette')) === '["white"]'
+    && JSON.stringify(T.gridColoursFor(15)) === '["black","white"]' && JSON.stringify(T.gridColoursFor(24)) === '["black","white"]')
+  const base = { ...T.emptyTileParams(), size: '600x600', thickness: 25, ttype: 'wood-classic', wood: 'WD-NC-05' }
+  const sil = T.reconcileTile({ ...base, grid: 'silhouette', gridColour: 'black' })
+  const silBlank = T.reconcileTile({ ...base, grid: 'silhouette', gridColour: null })
+  const teg = T.reconcileTile({ ...base, grid: 15, gridColour: 'black' })
+  ok('  a Silhouette set black is put right, and one with no colour yet is given white — the one answer',
+    sil.grid === 'silhouette' && sil.gridColour === 'white' && silBlank.grid === 'silhouette' && silBlank.gridColour === 'white'
+    && teg.grid === 15 && teg.gridColour === 'black', JSON.stringify([sil.grid, sil.gridColour, silBlank.gridColour, teg.grid, teg.gridColour]))
+  ok('  the Grid colour field offers what the grid comes in',
+    /options=\{gridColoursFor\(p\.grid\)\.map\(\(id\) => GRID_COLOURS\[id\]\)\.map\(\(c\) => \(\{/.test(tf) && /cols=\{gridColoursFor\(p\.grid\)\.length\}/.test(tf))
+  const PR = await import('../src/lib/presets.js')
+  const presetsSrc = fs.readFileSync('src/lib/presets.js', 'utf8')
+  ok('  and the Silhouette preset is white', !/grid: 'silhouette', gridColour: 'black'/.test(presetsSrc) && /grid: 'silhouette', gridColour: 'white'/.test(presetsSrc))
+}
+
+// ---------------------------------------------------------------------------
+section('THE X × Y AS A TABLE PICKER, IN A MODAL')
+{
+  // Asked for: "instead of X Y thing, can we have something like a table
+  // selector? like in word?" — and then "make it a modal, the rows and
+  // columns are expanding right now as user hover it, make the default ones
+  // fixed, the rows and columns would be the same as the quantity. … if the
+  // combination is eligible, it will show green cells, and red cells if not
+  // in real time".
+  const XYp = await import('../src/lib/xy.js')
+  const TLp = await import('../src/lib/tiles.js')
+  // and then "the rows and columns will be the same as the quantity i told
+  // u": no cap of 16 on the tiles' — the block's limit is the Quantity's own.
+  ok('the grid is fixed: the quantity each way; the limit where there is no quantity',
+    XYp.pickerSpan(8, 16) === 8 && XYp.pickerSpan(16, 16) === 16 && XYp.pickerSpan(40, 16) === 16
+    && XYp.pickerSpan(null, 12) === 12 && XYp.pickerSpan(undefined, 12) === 12 && XYp.pickerSpan(0, 12) === 12
+    && !('PICKER_LEAST' in XYp))
+  ok('  THE TILES\' GRID IS THE QUANTITY EACH WAY, whatever it is: 24 is 24 × 24, 104 is 104 × 104, 2000 is 2000 × 2000',
+    XYp.pickerSpan(TLp.tileQuantity(20, '600x600'), TLp.TILE_FIELD.max) === 24
+    && XYp.pickerSpan(TLp.tileQuantity(100, '600x600'), TLp.TILE_FIELD.max) === 104
+    && XYp.pickerSpan(TLp.tileQuantity(12, '1200x600'), TLp.TILE_FIELD.max) === 12
+    && XYp.pickerSpan(TLp.TILE_QUANTITY_MAX, TLp.TILE_FIELD.max) === TLp.TILE_QUANTITY_MAX)
+  ok('  a block may be as long as the Quantity may be; Fill and the layout presets keep blocks of 16 at most',
+    TLp.TILE_FIELD.max === TLp.TILE_QUANTITY_MAX && TLp.TILE_FILL_MAX === 16 && TLp.clampField(24) === 24
+    && /Math\.ceil\(w \/ TILE_FILL_MAX\)/.test(fs.readFileSync('src/lib/store.js', 'utf8'))
+    && /Math\.floor\(n \/ Math\.ceil\(n \/ TILE_FILL_MAX\)\)/.test(fs.readFileSync('src/lib/presets.js', 'utf8')))
+  const fitT0 = performance.now()
+  const bigFit = TLp.tileBlockFit({ size: '600x600', cols: 2000, rows: 2000 }, 0, 2000)
+  const fitMs = performance.now() - fitT0
+  ok('  fitting a block to what is left walks only what it can take, not the 2000 × 2000 the limit allows',
+    !!bigFit && bigFit.cols * bigFit.rows === 2000 && fitMs < 200
+    && /for \(let c = TILE_FIELD\.min; c <= Math\.min\(TILE_FIELD\.max, left\); c\+\+\)/.test(fs.readFileSync('src/lib/tiles.js', 'utf8'))
+    && /for \(let r = TILE_FIELD\.min; r <= Math\.min\(TILE_FIELD\.max, Math\.floor\(left \/ c\)\); r\+\+\)/.test(fs.readFileSync('src/lib/tiles.js', 'utf8'))
+    && JSON.stringify(TLp.tileBlockFit({ size: '600x600', cols: 4, rows: 4 }, 0, 8)) === '{"cols":4,"rows":2}',
+    JSON.stringify({ bigFit, fitMs }))
+  const tp = codeOf(fs.readFileSync('src/ui/TablePicker.jsx', 'utf8'))
+  ok('  it does not grow: no reach; span × span from the start, DRAWN AS A PATTERN — one SVG, no node a square',
+    !/reach/.test(tp) && !/data-cell/.test(tp) && !/Array\.from\(\{ length: span \* span/.test(tp)
+    && /<svg data-picker-board data-pitch=\{pitch\} width=\{size\} height=\{size\}/.test(tp)
+    && /<pattern id=\{`\$\{uid\}-\$\{id\}`\} width=\{pitch\} height=\{pitch\} patternUnits="userSpaceOnUse">/.test(tp)
+    && /<rect width=\{size\} height=\{size\} fill=\{`url\(#\$\{uid\}-sq\)`\} \/>/.test(tp)
+    && /const size = span \* pitch - GAP/.test(tp))
+  // pitchFor, run as written
+  const pitchSrc = ['GAP', 'CONTENT', 'MIN_PITCH', 'MAX_PITCH'].map((k) => tp.match(new RegExp(`const ${k} = \\d+`))?.[0]).join('\n')
+    + '\n' + (tp.match(/const pitchFor = \(span\) => [^\n]+/)?.[0] ?? '')
+  const pitchFor = new Function(`${pitchSrc}; return pitchFor`)()
+  // Then "make the modal expand if the rows are more": no fixed 360 × 360
+  // window — the modal is as wide as the grid and its window as high, as far
+  // as the screen goes; only past the screen does the window scroll.
+  // (Custom's grid; Custom is off for now — see CUSTOM IS OFF below)
+  // (420 px now — "the grid selector needs to be bigger" — it was 360)
+  ok('  the squares as big as fit 420 px, 15 px at least; a bigger grid GROWS THE MODAL, and scrolls only past the screen',
+    pitchFor(8) === 39 && pitchFor(12) === 35 && pitchFor(16) === 26 && pitchFor(20) === 21 && pitchFor(24) === 18 && pitchFor(2000) === 18
+    && !/const VIEW\b/.test(tp)
+    && /style=\{\{ width: `min\(\$\{tab === 'custom' \? Math\.max\(CONTENT, size \+ gutter\) : CONTENT\}px, calc\(100vw - 72px\)\)` \}\}/.test(tp)
+    && /className="mx-auto min-h-0 max-w-full overflow-auto overscroll-contain rounded-sm"\s*style=\{\{ width: size \+ gutter \}\}/.test(tp)
+    && /className="flex max-h-\[calc\(100vh-32px\)\] flex-col overflow-hidden rounded-xl/.test(tp)
+    && /data-picker-content\s*className="flex min-h-0 flex-col"/.test(tp)
+    && /setScrolls\(v\.scrollWidth > v\.clientWidth \+ 1 \|\| v\.scrollHeight > v\.clientHeight \+ 1\)/.test(tp)
+    && /setGutter\(v\.scrollHeight > v\.clientHeight \+ 1 \? v\.offsetWidth - v\.clientWidth : 0\)/.test(tp)
+    && /new ResizeObserver\(check\)/.test(tp)
+    && /\{tab === 'custom' && scrolls && <span data-picker-scroll-hint/.test(tp) && /onScroll=\{onViewScroll\}/.test(tp),
+    [8, 12, 16, 20, 24].map(pitchFor).join())
+  ok('  everything else in the modal keeps its height while the grid\'s window gives way',
+    ['<header className="flex shrink-0', 'data-picker-note className="mb-3 mt-1 h-4 shrink-0', 'className="mb-2.5 flex shrink-0 gap-1',
+      'className="h-[168px] shrink-0', 'className="mb-2 mt-2 h-[50px] shrink-0', 'className="mt-3 flex shrink-0'].every((k) => tp.includes(k)))
+  ok('the form has a button — the count, a small grid of it, Change… — that opens the grid in a modal',
+    /data-picker-open\s*aria-haspopup="dialog"\s*aria-expanded=\{open\}/.test(tp)
+    && /onClick=\{\(e\) => \{ e\.stopPropagation\(\); e\.preventDefault\(\); setOpen\(true\) \}\}/.test(tp)
+    && /<MiniGrid cols=\{cols\} rows=\{rows\} good=\{good\} \/>/.test(tp) && /\{none \? 'Choose…' : 'Change…'\}<\/span>/.test(tp)
+    && /\{open && \(\s*<PickerModal/.test(tp))
+  ok('  a portal, every press, click and focus change stopped at its edge, so the form behind reads none of them',
+    /return createPortal\(\s*<div\s*data-picker-modal/.test(tp) && /document\.body,\s*\)/.test(tp)
+    && /onMouseDown=\{stop\}\s*onFocus=\{stop\}\s*onBlur=\{stop\}/.test(tp)
+    && /onBlur=\{\(e\) => \{ if \(e\.relatedTarget\?\.closest\?\.\('\[data-picker-modal\]'\)\) e\.stopPropagation\(\) \}\}/.test(tp))
+  ok('  Escape closes it alone, heard first; Tab stays in it; a click on the dimmed page closes it',
+    /if \(e\.key === 'Escape'\) \{ e\.preventDefault\(\); e\.stopPropagation\(\); onClose\(false\); return \}/.test(tp)
+    && /window\.addEventListener\('keydown', key, true\)/.test(tp)
+    && /if \(pressed\.current && e\.target === e\.currentTarget\) onClose\(false\)/.test(tp))
+  ok('the block lit, green when it can be placed and red when not, as the pointer moves',
+    /const good = !shown \|\| ok\(shown\.c, shown\.r\)/.test(tp)
+    && /\{shown && \(\s*<rect\s*data-picker-lit=\{good \? 'ok' : 'no'\}/.test(tp)
+    && /width=\{shown\.c \* pitch\}\s*height=\{shown\.r \* pitch\}\s*fill=\{`url\(#\$\{uid\}-\$\{good \? 'ok' : 'no'\}\)`\}/.test(tp)
+    && /\{square\('ok', \{ fill: '#10b981', stroke: '#059669' \}\)\}/.test(tp) && /\{square\('no', \{ fill: '#ef4444', stroke: '#dc2626' \}\)\}/.test(tp)
+    && /if \(p && \(p\.c !== hover\?\.c \|\| p\.r !== hover\?\.r\)\) \{ setHover\(p\); setKeyed\(null\) \}/.test(tp))
+  ok('  and the line above says which, and red, why', /data-picker-verdict=\{good \? 'ok' : 'no'\}/.test(tp)
+    && /const reason = good \|\| !shown \? null : upper\(why\?\.\(shown\.c, shown\.r\) \?\? `\$\{n\} \$\{word\(n\)\} can't be placed`\)/.test(tp)
+    && /\{reason && <p data-picker-why className="mt-1 line-clamp-2 /.test(tp))
+  // Then: "when i hover over cells, the modal is kinda shaking", "the modal
+  // will have two tabs, one is like custom and the other will have options
+  // for presets … 1x16, 16x1, 8x2", and "there should be a confirm button".
+  ok('a click on green SELECTS it, kept; on red, nothing; Confirm sets it, closes the modal and moves the form on',
+    /const select = \(p\) => \{\s*if \(!p \|\| !ok\(p\.c, p\.r\)\) return false\s*setSel\(\{ c: p\.c, r: p\.r \}\)\s*setMine\(tab === 'custom' \? \{ c: p\.c, r: p\.r \} : null\)/.test(tp)
+    && /const confirm = \(p = sel\) => \{\s*if \(!p \|\| !ok\(p\.c, p\.r\)\) return\s*if \(p\.c !== cols \|\| p\.r !== rows\) onPick\(\{ cols: p\.c, rows: p\.r \}\)\s*onClose\(true\)\s*\}/.test(tp)
+    && /if \(picked\) steps\?\.chose\(label\)/.test(tp)
+    && /onClick=\{\(e\) => select\(e\.detail > 0 \? at\(e\) : \(keyed \?\? base\)\)\}/.test(tp)
+    && /data-picker-confirm\s*disabled=\{!selGood\}/.test(tp) && /onClick=\{\(\) => confirm\(\)\}/.test(tp)
+    && /data-picker-cancel\s*onClick=\{\(\) => onClose\(false\)\}/.test(tp)
+    && !/onPick\(/.test(tp.slice(tp.indexOf('const select = '), tp.indexOf('const confirm = '))))
+  // Then "remove the suggestion cells from custom": Custom shows only its
+  // own pick and what is lit — not the count set before, not a preset from
+  // the other tab, and no tint of the selection under the block lit.
+  ok('  CUSTOM SHOWS ONLY WHAT IS DONE IN IT: its own pick or the block lit; no tinted selection anywhere',
+    /const base = tab === 'custom' \? mine : sel/.test(tp) && /const shown = hover \?\? keyed \?\? base/.test(tp)
+    && /const \[mine, setMine\] = useState\(null\)/.test(tp)
+    && !/inSel|data-sel|bg-emerald-500\/20/.test(tp)
+    && (tp.slice(tp.indexOf('function Board'), tp.indexOf('const upper')).match(/<rect\b/g) ?? []).length === 3
+    && /Move over the squares<\/span>/.test(tp) && /const from = keyed \?\? hover \?\? base \?\? \{ c: 1, r: 1 \}/.test(tp)
+    && /data-picker-selected/.test(tp))
+  ok('  the keys: arrows within the grid, Home; Enter confirms (the lit block, if green)', /ArrowRight: \{ c: from\.c \+ 1, r: from\.r \}/.test(tp)
+    && /setKeyed\(\{ c: fit\(move\.c\), r: fit\(move\.r\) \}\)/.test(tp)
+    && /const fit = \(v\) => Math\.min\(span, Math\.max\(1, v\)\)/.test(tp)
+    && /const p = keyed && ok\(keyed\.c, keyed\.r\) \? keyed : sel\s*confirm\(p\)/.test(tp))
+  ok('NOTHING IN THE MODAL CHANGES SIZE as the pointer moves: one width, the tools, the count line and the reason each a fixed height',
+    /const CONTENT = 420/.test(tp) && /style=\{\{ width: `min\(\$\{tab === 'custom' \? Math\.max\(CONTENT, size \+ gutter\) : CONTENT\}px, calc\(100vw - 72px\)\)` \}\}/.test(tp)
+    && /data-picker-tools=\{tab\} className="h-\[168px\] shrink-0 overflow-y-auto"/.test(tp)
+    && /className="mb-2 mt-2 h-\[50px\] shrink-0 overflow-hidden" aria-live="polite"/.test(tp)
+    && /export const pitchFor = \(span\) => Math\.min\(MAX_PITCH, Math\.max\(MIN_PITCH, Math\.floor\(\(CONTENT \+ GAP\) \/ span\)\)\)/.test(tp)
+    && !/transition-colors duration-75/.test(tp))
+  // Then "default mode is preset in this", and "have the confirm cancel
+  // button on top of modal".
+  ok('it opens on Presets', /const \[tab, setTab\] = useState\('presets'\)/.test(tp))
+  const head = tp.slice(tp.indexOf('<header'), tp.indexOf('</header>'))
+  ok('  Cancel and Confirm at the top, beside the title, where the × was; no footer of buttons',
+    /<h2 id="xy-picker-title"/.test(head) && head.indexOf('data-picker-cancel') > head.indexOf('<h2') && head.indexOf('data-picker-confirm') > head.indexOf('data-picker-cancel')
+    && tp.indexOf('</header>') < tp.indexOf('role="tablist"') && !/<footer/.test(tp) && !/data-picker-close/.test(tp)
+    && tp.indexOf('data-picker-selected') > tp.indexOf('data-picker-view'))
+  // "keep presets tab on the left and custom on right"
+  ok('TWO TABS kept in the code, Presets on the left and Custom on the right',
+    /\{tabBtn\('presets', 'Presets'\)\}\s*\{tabBtn\('custom', 'Custom'\)\}/.test(tp) && /role="tab"\s*data-picker-tab=\{t\}\s*aria-selected=\{tab === t\}/.test(tp))
+  // Then: "dont show custom for now", and "in presets, we dont have to show
+  // all cells, just show a visual representation of what it might look like".
+  ok('CUSTOM IS OFF: no tab bar shown, and the Custom grid\'s window only for Custom',
+    /export const CUSTOM_TAB = false/.test(tp) && /\{CUSTOM_TAB && \(\s*<div role="tablist"/.test(tp)
+    && /\{tab === 'custom' && \(\s*<div\s*ref=\{view\}\s*data-picker-viewport/.test(tp)
+    && /\{tab === 'custom' && scrolls && <span data-picker-scroll-hint/.test(tp)
+    && !/data-picker-view\b/.test(tp))
+  ok('  THE PRESETS SHOW THE BLOCK, not the grid: its picture, of the one moved over or the one selected',
+    /\{tab !== 'custom' && <BlockPreview block=\{shown \?\? sel\} good=\{good\} uid=\{uid\} measure=\{measure\} aspect=\{aspect\} \/>\}/.test(tp)
+    && /data-picker-preview\s*data-c=\{c\}\s*data-r=\{r\}/.test(tp)
+    && /const caption = \[`\$\{c\} across`, `\$\{r\} down`, measure\?\.\(c, r\)\]\.filter\(Boolean\)\.join\(' · '\)/.test(tp)
+    && /const gap = p >= 14 \? 3 : p >= 7 \? 2 : p >= 4 \? 1 : 0/.test(tp)
+    && /\{gap > 0 \? \(/.test(tp) && /style=\{\{ height: PREVIEW_H, padding: PREVIEW_PAD \}\}/.test(tp))
+  // previewPitch, run as written
+  const pvSrc = tp.match(/export function previewPitch\(c, r, w, h\) \{[\s\S]*?\n\}/)?.[0].replace('export ', '') ?? ''
+  const previewPitch = new Function(`${pvSrc}; return previewPitch`)()
+  const pw = 360 - 28
+  const ph = 220 - 28 - 18
+  ok('  the squares as big as the picture lets the whole block be, up to 36 px: 4 × 4 at 39 apart, 1 × 24 at 7¼, 2000 × 1 a line',
+    previewPitch(4, 4, pw, ph) === 39 && Math.abs(previewPitch(1, 24, pw, ph) - 174 / 24) < 1e-9 && previewPitch(2000, 1, pw, ph) < 1
+    && Math.abs(previewPitch(16, 1, pw, ph) - pw / 16) < 1e-9,
+    [previewPitch(4, 4, pw, ph), previewPitch(1, 24, pw, ph), previewPitch(2000, 1, pw, ph)].join())
+  ok('  the tiles\' picture says what the block measures, off their module',
+    /measure=\{mod && p\.size \? \(c, r\) => `\$\{Math\.round\(c \* mod\.x\)\} × \$\{Math\.round\(r \* mod\.z\)\} mm` : null\}/.test(codeOf(fs.readFileSync('src/ui/TileFields.jsx', 'utf8')))
+    && /eligible=\{eligible\} why=\{why\} counts=\{counts\} measure=\{measure\}/.test(tp))
+  ok('  Presets: a count, and every block of it that fits (the tiles\' without the single lines) — moved over, it shows on the grid; clicked, it is selected',
+    /const every = counts\.top == null \? \[\] : blocksOf\(count, span\)/.test(tp)
+    && /onPointerEnter=\{\(\) => setHover\(b\)\}\s*onPointerLeave=\{\(\) => setHover\(null\)\}\s*onClick=\{\(\) => select\(b\)\}/.test(tp)
+    && /aria-pressed=\{on\}/.test(tp) && /<CountField value=\{count\} counts=\{counts\}/.test(tp))
+  const blocksOfSrc = tp.slice(tp.indexOf('export function blocksOf'), tp.indexOf('function countsFrom'))
+  // blocksOf, run as written (the .jsx itself can't be imported here)
+  const blocksOf = new Function(`${blocksOfSrc.replaceAll('export ', '')}; return blocksOf`)()
+  const pairsOf = new Function(`${blocksOfSrc.replaceAll('export ', '')}; return pairsOf`)()
+  ok('  the blocks of 16 on 16: 1 × 16, 2 × 8, 4 × 4, 8 × 2, 16 × 1; of 40, no 1 × 40 or 2 × 20; of 13 on 12, none',
+    blocksOf(16, 16).map((b) => `${b.c}x${b.r}`).join() === '1x16,2x8,4x4,8x2,16x1'
+    && blocksOf(40, 16).map((b) => `${b.c}x${b.r}`).join() === '4x10,5x8,8x5,10x4'
+    && blocksOf(13, 12).length === 0 && blocksOf(6, 12).length === 4,
+    JSON.stringify(blocksOf(16, 16)))
+  // Then "place the 1x80, and 80x1 under or over each other, same for others"
+  const ids = (ps) => ps.map((pr) => pr.map((b) => `${b.c}x${b.r}`).join('/')).join(' ')
+  ok('  EACH BLOCK OVER ITS TURNED TWIN: the pairs of 16 — 1 × 16 / 16 × 1, 2 × 8 / 8 × 2, 4 × 4 alone; of 80, five pairs',
+    ids(pairsOf(blocksOf(16, 16))) === '1x16/16x1 2x8/8x2 4x4'
+    && ids(pairsOf(blocksOf(80, 80))) === '1x80/80x1 2x40/40x2 4x20/20x4 5x16/16x5 8x10/10x8'
+    && ids(pairsOf(blocksOf(6, 12))) === '1x6/6x1 2x3/3x2'
+    && /\{pairsOf\(blocks\)\.map\(\(pair\) => \(\s*<div key=\{`\$\{pair\[0\]\.c\}x\$\{pair\[0\]\.r\}`\} data-picker-pair=\{pair\.map\(\(b\) => `\$\{b\.c\}x\$\{b\.r\}`\)\.join\(' '\)\} className="flex min-w-\[64px\] flex-col gap-1">/.test(tp)
+    && /data-picker-presets className="flex flex-wrap items-start gap-x-1\.5 gap-y-3"/.test(tp)
+    && /className=\{`h-7 w-full rounded-md border/.test(tp),
+    ids(pairsOf(blocksOf(16, 16))))
+  const tfp = codeOf(fs.readFileSync('src/ui/TileFields.jsx', 'utf8'))
+  ok('the tiles: green is what can go down now — no more than is left of the quantity, the total in its multiples; a placed block, the multiples',
+    /eligible=\{brush\s*\? \(c, r\) => c \* r <= left && tileCountAllowed\(c \* r, rule, onCeiling\)\s*: \(c, r\) => tileCountAllowed\(c \* r, rule, Infinity\)\}/.test(tfp)
+    && /why=\{brush\s*\? \(c, r\) => tileCountRuleText\(p, onCeiling, c \* r, batch\)\s*: \(c, r\) => tileCountRuleText\(p, Infinity, c \* r\)\}/.test(tfp))
+  ok('  the tiles\' Presets count: on the brush, what may go down — the first block the rule allows, in its multiples, to what is left — starting at what is left',
+    /counts=\{brush\s*\? \{ min: tileFirstBlock\(rule, onCeiling\), max: left, step: rule\.step, start: left \}\s*: \{ min: rule\.step, max: Math\.max\(TILE_FILL_MAX, nx, nz\) \*\* 2, step: rule\.step \}\}/.test(tfp)
+    && TLp.tileFirstBlock(TLp.tileCountRule({ size: '600x600' }), 0) === 8 && TLp.tileFirstBlock(TLp.tileCountRule({ size: '600x600' }), 7) === 1)
+  // the rule as the picker reads it: 16 to place, none up, 600 × 600
+  const rule = TLp.tileCountRule({ size: '600x600' })
+  const el = (c, r) => c * r <= 16 && TLp.tileCountAllowed(c * r, rule, 0)
+  ok('  at 16 to place: 4 × 2, 2 × 4, 4 × 4 green; 3 × 3 and 5 × 4 red, each saying why',
+    el(4, 2) && el(2, 4) && el(4, 4) && el(8, 2) && !el(3, 3) && !el(5, 4) && !el(1, 1)
+    && /multiples of 8/.test(TLp.tileCountRuleText({ size: '600x600' }, 0, 9, 16))
+    && /quantity, 16/.test(TLp.tileCountRuleText({ size: '600x600' }, 0, 20, 16)))
+  const xyf = codeOf(fs.readFileSync('src/ui/XYField.jsx', 'utf8'))
+  ok('  the other products have no quantity: no eligible given, so all green', !/eligible=/.test(xyf) && /onPick=\{onChange\}/.test(xyf))
+}
+
+// ---------------------------------------------------------------------------
+section("THE FLY'S SERIES IN THE EDITOR, AND ITS TURN TIP")
+{
+  // Asked for, of the Fly: "add a disclaimer saying u can double click on
+  // individual fly and rotate it", and "add options to change series in edit
+  // modal".
+  const ff = codeOf(fs.readFileSync('src/ui/FlyFields.jsx', 'utf8'))
+  const ffRaw = fs.readFileSync('src/ui/FlyFields.jsx', 'utf8')
+  // FIRST, not last: "i cannot see the tip" — at the end of the form it was
+  // hidden with every question after the first unanswered one (the Steps
+  // cut-off). Then "the tip is on sidebar, very few people could see it, put
+  // it somewhere else": over the ceiling, under the selection bar, whenever a
+  // Fly is selected; the editor keeps it at the head of the Fly's fields.
+  const form = ff.slice(ff.indexOf('export default function FlyFields'))
+  const lp = codeOf(fs.readFileSync('src/ui/LeftPanel.jsx', 'utf8'))
+  const sb = codeOf(fs.readFileSync('src/ui/SelectionBar.jsx', 'utf8'))
+  ok('the tip is over the ceiling: under the selection bar whenever a Fly is selected, and not while a wing has the handles',
+    /const flyTip = useStore\(\(s\) => s\.turnPick == null\s*&& s\.selectedIds\.some\(\(id\) => s\.items\.find\(\(i\) => i\.id === id\)\?\.type === 'fly'\)\)/.test(sb)
+    && /\{flyTip && !said && \(\s*<span data-fly-turn-hint/.test(sb)
+    && /<b className="font-semibold text-txt">Tip:<\/b> double-click any single fly to rotate it on its own/.test(sb)
+    && /import \{ TurnPanel, TurnIcon \} from '\.\/PieceTurnFields\.jsx'/.test(sb))
+  ok('  no longer in the sidebar; the editor keeps it, first in the Fly\'s fields',
+    !/TurnTip/.test(lp) && /<div className="space-y-3" data-fly-fields data-fly-preset-placed=\{[^}]*\}>\s*(\{\}\s*)*\{placed && <TurnTip \/>\}/.test(form)
+    && (ff.match(/<TurnTip \/>/g) ?? []).length === 1 && (form.match(/\n  return \(/g) ?? []).length === 1)
+  ok('  saying a double-click on one fly of a placed Fly rotates it on its own, with handles',
+    /data-fly-turn-tip/.test(ff) && /double-click any single fly of a placed Fly to rotate it on its\s+own\. Handles appear on it to turn it\./.test(ffRaw))
+  const flySet = codeOf(fs.readFileSync('src/three/FlySet.jsx', 'utf8'))
+  ok('  and it is so: a double-click on a wing puts the turn handles on it',
+    /const onDoubleClick = \(e\) => \{[\s\S]*?useStore\.getState\(\)\.setTurnPick\(\{ id: item\.id, index: at \}\)/.test(flySet)
+    && /onDoubleClick=\{onDoubleClick\}/.test(flySet))
+  ok('in the editor the series is a view: choosing one shows its fabrics or presets, changing nothing yet',
+    /if \(placed\) return setSeriesView\(v && v !== ownSeries \? v : null\)/.test(ff)
+    && /const shownSeries = placed && seriesView \? seriesView : ownSeries/.test(ff)
+    && /const presetSeries = shownSeries === FLY_PRESET_SERIES/.test(ff) && /data-fly-series-pending/.test(ff))
+  ok('  a fabric picked brings the Fly into that series, out of a preset; a preset picked replaces what it wore',
+    /onChange\(placed && \(isPreset \|\| shownSeries !== family\)\s*\? \{ family: shownSeries, preset: null, colour: key, wingOverrides: \{\} \}\s*: \{ colour: key \}\)/.test(ff)
+    && /onClick=\{\(\) => pickFabric\(key\)\}/.test(ff)
+    && /const pickPreset = \(id\) => \{\s*setSeriesView\(null\)\s*onChange\(\{ preset: id \}\)\s*\}/.test(ff))
+  {
+    const FLm = await import('../src/lib/fly.js')
+    reset()
+    const [f0, f1] = FLm.FLY_FABRICS
+    const own = FLm.reconcileFly({ size: 8, family: 'designer-textiles', colour: f0 })
+    useStore.setState({ items: [{ id: 'fser1', type: 'fly', cell: [40, 40], rot: 0, params: own }] })
+    const fly = () => S().items.find((i) => i.id === 'fser1')
+    S().update('fser1', { params: { preset: 'earthbound' } })
+    const asPreset = fly()?.params
+    ok('the store: a placed Fly 8 given a preset in the editor wears it',
+      asPreset?.preset === 'earthbound' && asPreset.size === 8 && asPreset.family === 'statement-solution',
+      JSON.stringify(asPreset && [asPreset.preset, asPreset.size, asPreset.family]))
+    S().update('fser1', { params: { family: 'designer-textiles', preset: null, colour: f1, wingOverrides: {} } })
+    const back = fly()?.params
+    ok('  and back to Designer Textiles with a fabric: no preset left, the fabric worn, no wing of the preset\'s textures kept',
+      !!back && back.preset == null && back.family === 'designer-textiles' && back.colour === f1
+      && Object.keys(back.wingOverrides ?? {}).length === 0,
+      JSON.stringify(back && [back.preset, back.family, back.colour, back.wingOverrides]))
+    reset()
+  }
+}
+
+// ---------------------------------------------------------------------------
+section('THE EDIT MODAL AT THE FAR RIGHT; THE PENCIL SAYS EDIT')
+{
+  // Asked for: "when opening the edit modal, the edit modal will open on the
+  // far right by default", and "the pencil icon button on hovering will also
+  // have edit label now". The far right is checked with the modal above
+  // (EDIT MODAL); here the pencil.
+  const chip = codeOf(fs.readFileSync('src/three/EditChip.jsx', 'utf8'))
+  // Then: "it should hav the edit text always" — shown at rest, not only on
+  // hover; and since, "only edit should be seen" — see THE EDIT BUTTON ALONE.
+  ok('the button always says "Edit" beside the pencil — not hidden until hovered',
+    /<span data-edit-word aria-hidden="true" className="text-\[12px\] font-semibold leading-none">Edit<\/span>\s*<\/button>/.test(chip)
+    && !/max-w-0|opacity-0|group-hover:|group-focus-visible:/.test(chip) && !/hover:scale-110/.test(chip))
 }
 
 // ---------------------------------------------------------------------------
@@ -18448,13 +19621,16 @@ section('PRESETS FOR CEILING TILES, FLY AND PEBBLE')
   const PB = await import('../src/lib/pebble.js')
   if (!PB.PEBBLE_MODELS.length) PB.applyPebbleManifest([{ id: 'pebble', name: 'Pebble', file: 'pebble/simplified/Pebble.glb', pebbles: 8, plan: { x: 2.207, z: 1.1 }, heightMm: 370 }])
   const WANT = {
-    tiles: ['Wood ceiling', 'Wood chequer', 'Perforated ceiling', 'Floral feature', 'HeraBoard bands'],
+    // (HeraBoard is Nest now: "Change heraboard name to nest in ceiling tiles")
+    tiles: ['Wood ceiling', 'Wood chequer', 'Perforated ceiling', 'Floral feature', 'Nest bands'],
     // Then the four Fly designs (FLY DESIGNS, at the end).
     fly: ['Fly field', 'Fly flock', 'Fly row', 'Centre cluster', 'Perimeter ring',
       'Flower · Pale Blue', 'Flower · Mid Blue', '2 Formation · Olive Stripe', '3 Formation · Sea Mist', 'Random · Sage Mosaic',
       'Large Round · Evergreen', 'Small Round · Navy Zigzag', 'Flow Wave Full · Blue Streak',
       'Flow Wave Half · Toffee Stripe', '2 Ring Rounded · Russet Check', '2 Ring Small Rounded · Rust Blush',
-      '2 Module Chandelier · Ash Fade', 'Sunflower · Steel Bloom'],
+      '2 Module Chandelier · Ash Fade', 'Sunflower · Steel Bloom',
+      // then the custom designs of single flies, the two the bar shows
+      'Zigzag · Blue', 'Two flowers · Blue', 'Ring · Green'],
     // "Sunwashed" and "Woodland row" removed, as the user chose: they placed
     // Pebbles mixed by hand in Statement Solution, which is presets only now.
     // Then the Pebble's own design: Way Flow Full is the Pebble's ("this model
@@ -18465,8 +19641,9 @@ section('PRESETS FOR CEILING TILES, FLY AND PEBBLE')
     ok(`${type}: its presets, by name`, JSON.stringify(PR.presetsFor(type).map((p) => p.label)) === JSON.stringify(labels),
       PR.presetsFor(type).map((p) => p.label).join(', '))
   }
-  ok('every product has presets now — five each, the Fly eighteen (its five and its thirteen designs), the Pebble four (its three and Sea Glass)',
-    ['baffles', 'clouds', 'tiles'].every((t) => PR.presetsFor(t).length === 5) && PR.presetsFor('fly').length === 18
+  ok('every product has presets now — five each (the clouds thirteen, from pictures), the Fly twenty-one (its five, its thirteen designs and its three of single flies), the Pebble four (its three and Sea Glass)',
+    ['baffles', 'tiles'].every((t) => PR.presetsFor(t).length === 5) && PR.presetsFor('clouds').length === 13
+    && PR.presetsFor('fly').length === 21
     && PR.presetsFor('pebble').length === 4)
 
   // placed through the product's own reconcile and footprint
@@ -18493,7 +19670,10 @@ section('PRESETS FOR CEILING TILES, FLY AND PEBBLE')
       ok(`${pr.key}: places ${r.items.length} in the default room, none dropped, each ready to order, its finish kept`,
         // Of the type it PLACES: a Fly design's card is in the Fly's bar and
         // lays Pebble-drawn items (placesOf).
-        r.items.length > 0 && r.skipped === 0 && r.items.every((it) => it.type === PR.placesOf(pr) && !missing[PR.placesOf(pr)](it.params).length) && kept,
+        // (Ready to order as a spec: a tile preset lays its own wall-to-wall
+        // blocks, as a fill does, so the 8, 12, 16 ... count asked of a block
+        // placed by hand is not asked of it — tileMissingFields' `count`.)
+        r.items.length > 0 && r.skipped === 0 && r.items.every((it) => it.type === PR.placesOf(pr) && !missing[PR.placesOf(pr)](it.params, { count: false }).length) && kept,
         `${r.items.length} placed, ${r.skipped} dropped`)
     }
   }
@@ -18508,14 +19688,14 @@ section('PRESETS FOR CEILING TILES, FLY AND PEBBLE')
   const tiled = wood.reduce((a, it) => a + it.params.cols * it.params.rows * 0.36, 0)
   const zone = g.cols * g.pitch * g.rows * g.pitch
   ok('a tiled ceiling covers it: more than nine tenths of the zone, in blocks of at most 16 a side',
-    wood.length >= 1 && wood.every((it) => it.params.cols <= T.TILE_FIELD.max && it.params.rows <= T.TILE_FIELD.max) && tiled / zone > 0.9,
+    wood.length >= 1 && wood.every((it) => it.params.cols <= T.TILE_FILL_MAX && it.params.rows <= T.TILE_FILL_MAX) && tiled / zone > 0.9,
     `${wood.length} of ${wood[0]?.params.cols} x ${wood[0]?.params.rows}, ${(tiled / zone * 100).toFixed(1)}%`)
   const big = { ...g, cols: 20000, rows: 9000 }
   const bigRoom = { ...room, ceiling: { ...room.ceiling } }
   const blocks = St.presetPlacements('tile-chequer', bigRoom, big, null, new Set()).items
   const sides = blocks.map((b) => [b.params.cols, b.params.rows].join('x'))
   ok('  on a ceiling too big for one block, blocks of at most 16 a side, all one size, edge to edge',
-    blocks.length >= 2 && blocks.every((b) => b.params.cols <= T.TILE_FIELD.max && b.params.rows <= T.TILE_FIELD.max)
+    blocks.length >= 2 && blocks.every((b) => b.params.cols <= T.TILE_FILL_MAX && b.params.rows <= T.TILE_FILL_MAX)
     && new Set(sides).size === 1
     && blocks.some((a) => blocks.some((b) => b !== a && b.cell[0] === a.cell[0] + a.ci && b.cell[1] === a.cell[1])), `${blocks.length} of ${sides[0]}`)
   // every module that fits is laid: blocks split evenly, not a 16 and what is left over
@@ -18531,7 +19711,7 @@ section('PRESETS FOR CEILING TILES, FLY AND PEBBLE')
     !!a && !!b && a.cell[1] === b.cell[1] && lastA !== firstB && [lastA, firstB].sort().join() === 'WD-NC-24,WD-NC-35', `${lastA} | ${firstB}`)
   const bands = St.presetPlacements('tile-heraboard', room, g, null, new Set()).items[0]?.params ?? null
   const rowOf = (k) => Math.floor(k / bands.cols)
-  ok('HeraBoard in bands: whole rows alternate, Oat and Latte',
+  ok('Nest (was HeraBoard) in bands: whole rows alternate, Oat and Latte',
     !!bands && [0, 1, 2, 3].map((r) => T.tileFinishOf(bands, r * bands.cols + 3).pattern).join() === 'CT7-Oat,CT7-Latte,CT7-Oat,CT7-Latte'
     && Object.keys(bands.tileOverrides).every((k) => rowOf(Number(k)) % 2 === 1))
   const floral = St.presetPlacements('tile-floral', room, g, null, new Set()).items
@@ -18599,8 +19779,12 @@ section('FILL THE REST OF THE CEILING, OR THE WHOLE OF IT')
     const left = Math.min(...xs); const right = g.cols - (Math.max(...xs) + one.ci)
     const top = Math.min(...ys); const bottom = g.rows - (Math.max(...ys) + one.cj)
     const [si] = G.snapStepOf(brush, g)
-    ok(`${k}: the whole ceiling, one grid stepped as its X × Y steps, centred, none overlapping`,
-      whole.length > 1 && JSON.stringify(blk.step) === JSON.stringify(step) && onLattice && clean(whole)
+    // (the baffles have no X × Y now — their brush lays one run — but the fill
+    // steps them as one did: a fin's spacing apart)
+    // (no product has an X × Y count now — each brush lays one — but the fill
+    // steps them as one did: edge to edge, the runs a fin's spacing apart)
+    ok(`${k}: the whole ceiling, one grid stepped as ${k === 'baffles' ? 'runs are, a fin\'s spacing apart' : 'pieces are, edge to edge'}, centred, none overlapping`,
+      whole.length > 1 && blk.step === null && onLattice && clean(whole)
       // centred: what is left over split either side, the near one rounded down onto the snap step
       && left <= right && right - left < 2 * si && top <= bottom && bottom - top < 2 * si
       && whole.every((it) => it.type === k && it.params.cols == null && it.params.rows == null),
@@ -18634,6 +19818,15 @@ section('FILL THE REST OF THE CEILING, OR THE WHOLE OF IT')
   ok('the rest: the whole ceiling\'s own grid, less the places a set is in the way of',
     rest.every((it) => wholeKeys.has(key(it))) && rest.length === whole.length - skipped.length && skipped.length > 0
     && clean([...rest, hand]), `${rest.length} of ${whole.length}, ${skipped.length} in the way`)
+  // A hexagon is measured as a hexagon (layers.js), and the fill tests each
+  // place as the set it would be: so it skips only what placing by hand would
+  // refuse, not every place whose box touches the hexagon's box.
+  ok('  and it skips only what placing by hand would refuse: a place whose box overlaps the hexagon\'s but whose hexagon does not is filled',
+    shape !== 'hexagon' || whole.some((it) => {
+      const a = G.footprint(it, g); const b = G.footprint(hand, g)
+      const boxes = a.i0 < b.i0 + b.ci && b.i0 < a.i0 + a.ci && a.j0 < b.j0 + b.cj && b.j0 < a.j0 + a.cj
+      return boxes && !G.overlaps(a, b) && rest.some((r) => key(r) === key(it))
+    }))
   const ob = ['37,35']
   const blockedFill = St.fillPlacements(BR.clouds, g, { whole: true, blocked: ob })
   ok('an obstruction keeps its place clear, whole ceiling or rest', blockedFill.length < whole.length
@@ -18646,7 +19839,7 @@ section('FILL THE REST OF THE CEILING, OR THE WHOLE OF IT')
   const mi = Math.round(600 / 1000 / g.pitch)
   const modules = (list) => list.reduce((n, it) => n + it.params.cols * it.params.rows, 0)
   ok('tiles: the whole ceiling in blocks of its modules, on the lattice a placed block snaps to, every module that fits',
-    tw2.length >= 1 && tw2.every((it) => it.cell[0] % mi === 0 && it.cell[1] % mi === 0 && it.params.cols <= T.TILE_FIELD.max && it.params.rows <= T.TILE_FIELD.max)
+    tw2.length >= 1 && tw2.every((it) => it.cell[0] % mi === 0 && it.cell[1] % mi === 0 && it.params.cols <= T.TILE_FILL_MAX && it.params.rows <= T.TILE_FILL_MAX)
     && modules(tw2) === Math.floor(g.cols / mi) * Math.floor(g.rows / mi) && clean(tw2) && tw2.every((it) => !Object.keys(it.params.tileOverrides).length),
     `${tw2.length} blocks, ${modules(tw2)} modules`)
   const handTile = { id: 'ht', ...tw2[0], params: { ...BR.tiles.params }, ...T.tileCells(BR.tiles.params, g.pitch), cell: [mi * 3, mi * 2] }
@@ -18685,7 +19878,7 @@ section('FILL THE REST OF THE CEILING, OR THE WHOLE OF IT')
   ok('  by every product\'s X × Y, on the brush only',
     /<FillButtons type=\{type\} \/>\s*<\/Field>/.test(codeOf(fs.readFileSync('src/ui/XYField.jsx', 'utf8')))
     && /\{brush && <FillButtons type="tiles" \/>\}/.test(codeOf(fs.readFileSync('src/ui/TileFields.jsx', 'utf8')))
-    && /<TileFields params=\{brush\.params\} onChange=\{setBrush\} brush \/>/.test(codeOf(fs.readFileSync('src/ui/LeftPanel.jsx', 'utf8'))))
+    && /<TileFields params=\{brush\.params\} onChange=\{answer\} brush \/>/.test(codeOf(fs.readFileSync('src/ui/LeftPanel.jsx', 'utf8'))))
 }
 
 
@@ -18925,7 +20118,7 @@ section('THE FLY IN STATEMENT SOLUTION, A WING AT A TIME')
   ok('the Fly\'s fields: a Series — its ten shades, or Statement Solution, the presets — then its Fabric; one series, no Series row',
     /<Field label="Series"/.test(ff) && /data-fly-series/.test(ff)
     && /\.\.\.FLY_OWN_FAMILIES\.map\(\(f\) => \(\{ value: f, label: COLOUR_FAMILIES\[f\]\?\.label \?\? f \}\)\)/.test(ff)
-    && /const pickSeries = \(v\) => onChange\(v === FLY_PRESET_SERIES \? \{ preset: '' \} : \{ family: v, preset: null \}\)/.test(ff)
+    && /onChange\(v === FLY_PRESET_SERIES \? \{ preset: '' \} : \{ family: v, preset: null \}\)/.test(ff)
     && /options=\{\[\{ value: '', label: 'Choose a series…' \}, \.\.\.series\]\}\s*onChange=\{pickSeries\}/.test(ff)
     && /\{series\.length > 1 && \(\s*<Field label="Series"/.test(ff)
     && /<Field label="Fabric"/.test(ff) && !/StatementPicker/.test(ff))
@@ -18935,118 +20128,153 @@ section('THE FLY IN STATEMENT SOLUTION, A WING AT A TIME')
 }
 
 // ---------------------------------------------------------------------------
-section('X × Y, GROUPED OR UNGROUPED')
+section('X × Y AND FILL LAND UNGROUPED; PRESETS GROUPED')
 {
-  // Asked for: "when multiple models are place together through x y
-  // functionality, we want to give user either the option to keep them
-  // grouped or in ungrouped manner". Grouped, as it always was, unless chosen.
-  const wasGrouped = S().xyGrouped
-  ok('grouped to start, as it always was', wasGrouped === true)
-  const fresh = () => { reset({ cols: 2, rows: 2 }); useStore.setState({ groups: [], selectedIds: [] }) }
+  // Asked for first: "whenever we are placing models as a group, they should
+  // be grouped on placing (they can be ungrouped later on)". Then: "when
+  // placing models, make them ungrouped by default". The Grouped | Ungrouped
+  // choice under the X × Y stays gone; what one click or a Fill lays down
+  // lands as separate sets (landLoose), all selected, and Group makes them
+  // one. A layout preset still lands as one group (landAsGroup), its sets
+  // reached one at a time by a second click.
+  ok('no Grouped | Ungrouped choice is left in the store, nor its kept setting',
+    S().xyGrouped === undefined && S().setXyGrouped === undefined
+    && !/xyGrouped|univ\.xyGrouped/.test(codeOf(fs.readFileSync('src/lib/store.js', 'utf8'))))
+  // clouds, 2 × 2: no product has an X × Y count now — the baffles' went
+  // ("remove x y thing from baffle altogether"), then the clouds', Fly's and
+  // Pebble's ("remove x y thing from fly, pebble and clouds too") — so a 2 × 2
+  // on the brush lays one, and four are laid one click each
+  const Cg = await import('../src/lib/clouds.js')
+  const cloudBrush = (cols, rows) => {
+    const shape = Cg.cloudShapes().includes('hexagon') ? 'hexagon' : Cg.cloudShapes()[0]
+    return { type: 'clouds', params: Cg.reconcileCloud({ ...Cg.defaultCloudParams(), shape, size: Cg.sizesFor(shape)[0], family: 'cloud-series', colour: 'CL-04_Blue', cols, rows }) }
+  }
+  const fresh = () => { reset(); useStore.setState({ brush: cloudBrush(2, 2), groups: [], selectedIds: [] }) }
   const g0 = S().grid()
   const mid = [Math.round(g0.cols / 2), Math.round(g0.rows / 2)]
   const groupIds = () => [...new Set(S().items.map((i) => i.groupId ?? null))]
 
+  // four, a cloud and a hair apart each way, one click each; then all four selected
+  const layFour = () => {
+    const c = productCells(S().brush, g0.pitch)
+    const ids = [[0, 0], [1, 0], [0, 1], [1, 1]].map(([a, b]) => S().placeAt(mid[0] + a * (c.ci + 20), mid[1] + b * (c.cj + 20))).filter(Boolean)
+    S().selectMany(ids)
+    return ids
+  }
   fresh()
-  S().setXyGrouped(true)
-  S().placeAt(...mid)
-  ok('Grouped: a 2 × 2 lands as four sets in one named group, all selected',
-    S().items.length === 4 && groupIds().length === 1 && !!groupIds()[0]
-    && S().groups.length === 1 && S().groups[0].id === groupIds()[0] && /^Group \d+$/.test(S().groups[0].name)
-    && S().selectedIds.length === 4, JSON.stringify([groupIds(), S().groups]))
-
-  fresh()
-  S().setXyGrouped(false)
-  ok('choosing Ungrouped is kept', S().xyGrouped === false)
   const first = S().placeAt(...mid)
-  ok('Ungrouped: four sets, none in a group, no group made, all four selected',
-    S().items.length === 4 && groupIds().length === 1 && groupIds()[0] === null && S().groups.length === 0
-    && S().selectedIds.length === 4 && first === S().items[0].id, JSON.stringify([groupIds(), S().groups]))
-  ok('  laid out exactly as Grouped lays them', (() => {
-    const loose = S().items.map((i) => i.cell.join()).join('|')
-    fresh(); S().setXyGrouped(true); S().placeAt(...mid)
-    const kept = S().items.map((i) => i.cell.join()).join('|')
-    return loose === kept
-  })())
-  fresh(); S().setXyGrouped(false); S().placeAt(...mid)
-  ok('  one undo takes all four away', (S().undo(), S().items.length === 0))
-  fresh(); S().setXyGrouped(false); S().placeAt(...mid)
-  {
+  ok('a 2 × 2 left on the brush lays ONE set, in no group, selected',
+    S().items.length === 1 && groupIds().length === 1 && groupIds()[0] === null
+    && S().groups.length === 0 && S().selectedIds.length === 1 && first === S().items[0].id && !S().selectedGroup(),
+    JSON.stringify([S().items.length, groupIds(), S().groups]))
+  ok('  one undo takes it away', (S().undo(), S().items.length === 0 && S().groups.length === 0))
+  fresh()
+  ok('  four laid one by one are four separate sets, in no group', layFour().length === 4 && S().groups.length === 0 && groupIds()[0] === null,
+    String(S().items.length))
+  const dragOne = () => {
     const it = S().items[0]
     const before = S().items.map((i) => i.cell.join())
     const step = Math.round(0.1 / g0.pitch)
     let moved = 0
-    for (const [di, dj] of [[0, 30 * step], [0, -30 * step], [30 * step, 0], [-30 * step, 0]]) {
-      S().beginDrag(it.id); S().dragTo(it.id, it.cell[0] + di, it.cell[1] + dj); S().endDrag()
-      moved = S().items.map((i) => i.cell.join()).filter((c, k) => c !== before[k]).length
-      if (moved) break
+    // near enough that four together stay on the ceiling, far enough to clear
+    for (const d of [3, 10, 30]) {
+      for (const [di, dj] of [[0, d * step], [0, -d * step], [d * step, 0], [-d * step, 0]]) {
+        S().beginDrag(it.id); S().dragTo(it.id, it.cell[0] + di, it.cell[1] + dj); S().endDrag()
+        moved = S().items.map((i) => i.cell.join()).filter((c, k) => c !== before[k]).length
+        if (moved) return moved
+      }
     }
-    ok('  dragging one, all four selected, moves that one alone', moved === 1, String(moved))
+    return moved
+  }
+  ok('  while all four are selected, dragging one moves the four', dragOne() === 4)
+  {
+    useStore.setState({ selectedIds: [S().items[0].id], selectedId: S().items[0].id })
+    ok('  one selected on its own drags alone', dragOne() === 1)
+    S().selectMany(S().items.map((i) => i.id))
+    S().groupSelected()
+    S().select(S().items[0].id)
+    ok('  and Group makes them one: a click takes the four, and they drag as one',
+      S().groups.length === 1 && S().selectedIds.length === 4 && dragOne() === 4)
   }
 
-  // laid next to a group already there, Ungrouped leaves that group alone
+  // laid beside sets already there, a set of its own
   fresh()
-  S().setXyGrouped(true); S().placeAt(mid[0] - 3000, mid[1])
+  layFour()
   const before = S().groups.map((gr) => gr.id).join()
-  S().setXyGrouped(false); S().placeAt(mid[0] + 1500, mid[1])
-  ok('Ungrouped beside a group: the group stands, the new four join nothing',
-    S().items.length === 8 && S().groups.map((gr) => gr.id).join() === before
-    && S().items.slice(4).every((i) => !i.groupId) && S().items.slice(0, 4).every((i) => i.groupId === S().groups[0].id))
+  S().placeAt(mid[0] - 3000, mid[1])
+  ok('another beside them: five separate sets, no group made, the new one selected',
+    S().items.length === 5 && S().groups.length === 0 && before === '' && S().items.every((i) => !i.groupId)
+    && S().selectedIds.length === 1,
+    JSON.stringify([S().items.length, S().groups]))
 
-  // the fill buttons by the X × Y follow it
+  // one alone is no group
+  reset(); useStore.setState({ brush: cloudBrush(1, 1), groups: [] })
+  S().placeAt(...mid)
+  ok('a 1 × 1 is one set, in no group', S().items.length === 1 && !S().items[0].groupId && S().groups.length === 0)
+
+  // the fill buttons by the X × Y
   fresh(); useStore.setState({ brush: { ...S().brush, params: { ...S().brush.params, cols: 1, rows: 1 } } })
-  S().setXyGrouped(false)
-  const loose = S().fillCeiling(true).placed
-  ok('Fill, Ungrouped: every set on its own, no group made', loose > 1 && S().items.every((i) => !i.groupId) && S().groups.length === 0 && S().selectedIds.length === loose)
-  S().setXyGrouped(true)
-  const tight = S().fillCeiling(true).placed
-  ok('  Grouped: all of them one group', tight === loose && groupIds().length === 1 && !!groupIds()[0] && S().groups.length === 1)
+  const n = S().fillCeiling(true).placed
+  ok('Fill whole ceiling: separate sets, no group, all of them selected', n > 1 && groupIds().length === 1 && groupIds()[0] === null
+    && S().groups.length === 0 && S().selectedIds.length === n, String(n))
   {
-    // a tile's X × Y is its own block, and no choice sits by its fill buttons
+    fresh(); useStore.setState({ brush: { ...S().brush, params: { ...S().brush.params, cols: 1, rows: 1 } } })
+    S().placeAt(...mid)
+    const kept = S().items[0].id
+    const rest = S().fillCeiling(false).placed
+    const mine = S().items.filter((i) => i.id !== kept)
+    ok('  Fill rest: the new sets separate too, the set already up as it was', rest > 1 && mine.length === rest
+      && mine.every((i) => !i.groupId) && !S().items[0].groupId && S().groups.length === 0)
+  }
+  {
     const T = await import('../src/lib/tiles.js')
     fresh()
     useStore.setState({ brush: { type: 'tiles', params: T.reconcileTile({ ...T.emptyTileParams(), grid: 24, gridColour: 'black', size: '600x600', thickness: 25, ttype: 'wood-classic', wood: 'WD-NC-05', cols: 2, rows: 2 }) } })
-    S().setXyGrouped(false)
     // big enough for several blocks: a tile fill gathers modules into blocks of up to 16 a side
     S().setCeiling({ w: 24, l: 24 })
-    const n = S().fillCeiling(true).placed
+    const t = S().fillCeiling(true).placed
     useStore.setState({ ceilingOverride: null })
-    ok('  tile blocks fill as one group whatever was chosen for the others — no choice by their fill',
-      n > 1 && groupIds().length === 1 && !!groupIds()[0] && S().groups.length === 1
-      && !/XYField|data-xy-group/.test(codeOf(fs.readFileSync('src/ui/TileFields.jsx', 'utf8'))), String(n))
-    S().setXyGrouped(true)
+    ok('  tile blocks fill ungrouped too', t > 1 && groupIds().length === 1 && groupIds()[0] === null && S().groups.length === 0, String(t))
   }
 
-  // remembered per viewer: written as it is chosen, read when the store starts
-  const kept = new Map()
-  const was = globalThis.localStorage
-  globalThis.localStorage = { getItem: (k) => kept.get(k) ?? null, setItem: (k, v) => kept.set(k, String(v)), removeItem: (k) => kept.delete(k) }
-  S().setXyGrouped(false)
-  const wrote = kept.get('univ.xyGrouped')
-  const again = (await import('../src/lib/store.js?xyGrouped=0')).useStore.getState().xyGrouped
-  kept.set('univ.xyGrouped', '1')
-  const yes = (await import('../src/lib/store.js?xyGrouped=1')).useStore.getState().xyGrouped
-  kept.clear()
-  const none = (await import('../src/lib/store.js?xyGrouped=none')).useStore.getState().xyGrouped
-  globalThis.localStorage = { getItem: () => { throw new Error('blocked') }, setItem: () => { throw new Error('blocked') } }
-  const blocked = (await import('../src/lib/store.js?xyGrouped=blocked')).useStore.getState().xyGrouped
-  let threw = false
-  try { S().setXyGrouped(true) } catch { threw = true }
-  if (was === undefined) delete globalThis.localStorage; else globalThis.localStorage = was
-  ok('remembered per viewer: kept as it is chosen, read back when the app starts; grouped with nothing kept or storage blocked',
-    wrote === '0' && again === false && yes === true && none === true && blocked === true && !threw && S().xyGrouped === true,
-    JSON.stringify({ wrote, again, yes, none, blocked, threw }))
+  // presets: every one placed as one group named for it, nothing selected
+  for (const key of ['cloud-green-hive', 'blade-field', 'fly-field', 'pebble-field']) {
+    reset()
+    const preset = (await import('../src/lib/presets.js')).getPreset(key)
+    S().setProduct(preset.type)
+    const r = S().applyPreset(key)
+    ok(`preset ${key}: placed as one group named "${preset.label}", nothing selected`,
+      r.placed > 1 && groupIds().length === 1 && !!groupIds()[0] && S().groups.length === 1
+      && S().groups[0].name === preset.label && S().selectedIds.length === 0,
+      JSON.stringify([r, S().groups]))
+  }
+  ok('  and Ungroup frees a preset\'s sets where they are', (() => {
+    const cells = S().items.map((i) => i.cell.join()).join('|')
+    const gr = S().groups[0]
+    return !!gr && S().ungroup(gr.id) && S().groups.length === 0 && S().items.every((i) => !i.groupId)
+      && S().items.map((i) => i.cell.join()).join('|') === cells
+  })())
+  {
+    // a tile preset is one block: one piece alone is no group
+    reset()
+    S().setProduct('tiles')
+    askTiles()
+    const r = S().applyPreset('tile-floral')
+    ok('  a preset of one piece (a tile preset\'s one block) is that piece, in no group',
+      r.placed === 1 && !S().items[0]?.groupId && S().groups.length === 0, JSON.stringify(r))
+  }
 
   const xf = codeOf(fs.readFileSync('src/ui/XYField.jsx', 'utf8'))
-  ok('chosen under the count, above the fill buttons: Grouped and Ungrouped, the chosen one lit and pressed',
-    /const grouped = useStore\(\(s\) => s\.xyGrouped\)/.test(xf) && /const setGrouped = useStore\(\(s\) => s\.setXyGrouped\)/.test(xf)
-    && xf.indexOf('data-xy-group') > xf.indexOf('onChange({ rows })') && xf.indexOf('data-xy-group') < xf.indexOf('<FillButtons')
-    && /\[true, 'Grouped',/.test(xf) && /\[false, 'Ungrouped',/.test(xf)
-    && /active=\{grouped === v\}\s*aria-pressed=\{grouped === v\}/.test(xf) && /onClick=\{\(\) => setGrouped\(v\)\}/.test(xf))
-  ok('  and every product\'s X × Y says what each does',
-    ['clouds', 'baffles', 'fly', 'pebble'].every((k) => new RegExp(`\\b${k}: \\{\\s*label: [^\\n]*\\n\\s*help: '[^\\n]*Grouped, they land as one group[^\\n]*Ungrouped, each is one on its own\\.'`).test(xf))
-    && !/Ungroup to move one on its own/.test(xf))
-  S().setXyGrouped(wasGrouped)
+  ok('the X × Y field has no Grouped | Ungrouped buttons, and the fill buttons still sit under the count',
+    !/data-xy-group|setXyGrouped|xyGrouped|'Ungrouped'/.test(xf)
+    && xf.indexOf('<FillButtons') > xf.indexOf('onChange({ rows })'))
+  ok('  and every product\'s X × Y says each lands on its own, and Group makes them one',
+    ['clouds', 'fly', 'pebble'].every((k) => new RegExp(`\\b${k}: \\{\\s*label: [^\\n]*\\n\\s*help: '[^\\n]*Each lands as a set of its own, to edit or move alone; select several and Group makes them one\\.'`).test(xf))
+    && !/They land as one group/.test(xf))
+  const stc = codeOf(fs.readFileSync('src/lib/store.js', 'utf8'))
+  ok('  one helper lays them ungrouped — X × Y, a tile block, Fill, a block\'s tiles when one changes range — and a preset alone is grouped',
+    (stc.match(/landLoose\(/g) ?? []).length === 5 && (stc.match(/landAsGroup\(/g) ?? []).length === 2
+    && /set\(\(s\) => landAsGroup\(add \? s : \{ items: \[\], groups: \[\] \}, items, \{ name: preset\?\.label, select: false \}\)\)/.test(stc))
 }
 
 // ---------------------------------------------------------------------------
@@ -19198,7 +20426,7 @@ section('PEBBLE PRINT LAB — a print on each pebble, named and saved as files')
     /createImageBitmap\(blob, \{ imageOrientation: 'flipY' \}\)/.test(page) && /tex\.flipY = false/.test(page)
     && /tex\.wrapS = THREE\.ClampToEdgeWrapping/.test(page) && /tex\.colorSpace = THREE\.SRGBColorSpace/.test(page))
   ok('  saves through the API, and loads the Pebble itself rather than waiting for the view to be measured',
-    /fetch\('\/api\/pebble-designs', \{\s*method: 'POST'/.test(page) && /useEffect\(\(\) => \{ if \(modelId\) loadPebbleModel\(modelId\) \}, \[modelId\]\)/.test(page))
+    /fetch\(`\$\{API\}\/pebble-designs`, \{\s*method: 'POST'/.test(page) && /useEffect\(\(\) => \{ if \(modelId\) loadPebbleModel\(modelId\) \}, \[modelId\]\)/.test(page))
   const view = codeOf(fs.readFileSync('src/lab/LabView.jsx', 'utf8'))
   ok('  and the chosen pebble glows only while it has no print — a glow would tint the print being judged',
     /const glowing = selected != null && !placements\[selected\] \? selected : null/.test(view) && /if \(i === glowing\)/.test(view))
@@ -19410,8 +20638,8 @@ section('PEBBLE PRESETS — a finished design on every pebble, locked once place
   ok('an ordinary Pebble carries no preset at all — one saved before presets reads back exactly as written',
     !('preset' in plain) && !('preset' in PB.reconcilePebble({ model: 'pebble', family: 'pet-solid', colour: 'Teal' })))
   const withdrawn = PB.reconcilePebble({ model: 'pebble', family: 'statement-solution', colour: 'FB-PT-58', pebbleOverrides: { 1: { colour: 'WP-YL-01_B' } }, preset: 'no-such-preset' })
-  ok('a preset nobody knows any more unlocks it — and, Statement Solution being presets only, it is reset to Solid PET Dune',
-    !('preset' in withdrawn) && withdrawn.family === 'pet-solid' && withdrawn.colour === 'Dune' && JSON.stringify(withdrawn.pebbleOverrides) === '{}', JSON.stringify(withdrawn))
+  ok('a preset nobody knows any more unlocks it — and, Statement Solution being presets only, it is reset to the default fabric',
+    !('preset' in withdrawn) && withdrawn.family === 'designer-textiles' && withdrawn.colour === 'FB3_Blue_2' && JSON.stringify(withdrawn.pebbleOverrides) === '{}', JSON.stringify(withdrawn))
 
   // --- in the store: placed, edited, painted, grouped, scheduled ------------------------------------------
   reset()
@@ -19534,12 +20762,15 @@ section('PEBBLE PRESETS — a finished design on every pebble, locked once place
 
   // --- the panel ---------------------------------------------------------------------------------------
   const fields = codeOf(fs.readFileSync('src/ui/PebbleFields.jsx', 'utf8'))
-  ok('the panel offers Statement Solution — the presets — as its third series before placing, and not in the editor of a placed Pebble',
-    /\.\.\.\(placed \? \[\] : \[\{ value: PRESET_SERIES, label: COLOUR_FAMILIES\['statement-solution'\]\?\.label \?\? 'Statement Solution' \}\]\)/.test(fields)
+  // THEN IN THE EDITOR TOO: "in pebble edit modal, there is no statement
+  // solution, it should be there" — see STATEMENT SOLUTION IN THE PEBBLE'S EDITOR
+  ok('the panel offers Statement Solution — the presets — as a series before placing, and in the editor of a placed Pebble too',
+    /\{ value: PRESET_SERIES, label: COLOUR_FAMILIES\['statement-solution'\]\?\.label \?\? 'Statement Solution' \},/.test(fields)
+    && !/placed \? \[\] :/.test(fields)
     && /\{presetSeries \? \(\s*<Field label="Preset"[\s\S]*?<PebblePresetPicker value=\{p\.preset\} onPick=\{\(id\) => onChange\(\{ preset: id \}\)\} \/>/.test(fields))
-  ok('  a PLACED preset shows its design and asks only its height — no series, no texture',
-    /const fixed = placed && !!preset/.test(fields) && /if \(fixed\) \{[\s\S]*?<PebblePresetPicker value=\{preset\.id\} \/>[\s\S]*?\{height\}\s*<\/div>\s*\)\s*\}/.test(fields)
-    && fields.indexOf('if (fixed) {') < fields.indexOf('data-pebble-series'))
+  ok('  a PLACED preset shows its series and its preset, which can be changed — no locked view of the design alone',
+    !/const fixed = placed && !!preset/.test(fields) && !/if \(fixed\) \{/.test(fields)
+    && /locked=\{placed \? null : lock\('colour'\)\}/.test(fields))
   const pk = codeOf(fs.readFileSync('src/ui/PebblePicker.jsx', 'utf8'))
   // A preset's pieces could not be picked at all; now they can, to be turned
   // (PIECE TURNS) — still never given a colour.
@@ -19934,14 +21165,17 @@ section('FLY PRESETS — a finished design on every wing, locked once placed')
 
   // --- the panel ---------------------------------------------------------------------------------------
   const ffields = codeOf(fs.readFileSync('src/ui/FlyFields.jsx', 'utf8'))
-  ok('the Fly panel offers Statement Solution — the presets — as a series before placing, and not in the editor of a placed Fly',
-    /\.\.\.\(placed \? \[\] : \[\{ value: FLY_PRESET_SERIES, label: COLOUR_FAMILIES\['statement-solution'\]\?\.label \?\? 'Statement Solution' \}\]\)/.test(ffields)
-    && /\{presetSeries \? \(\s*<Field label="Preset"[\s\S]*?<FlyPresetPicker value=\{p\.preset\} onPick=\{\(id\) => onChange\(\{ preset: id \}\)\} \/>/.test(ffields))
+  // and then "add options to change series in edit modal": in the editor too,
+  // but a placed single fly — see THE FLY'S SERIES IN THE EDITOR
+  ok('the Fly panel offers Statement Solution — the presets — as a series, before placing and in the editor (not for a placed single fly)',
+    /\.\.\.\(singlePlaced \? \[\] : \[\{ value: FLY_PRESET_SERIES, label: COLOUR_FAMILIES\['statement-solution'\]\?\.label \?\? 'Statement Solution' \}\]\)/.test(ffields)
+    && /const singlePlaced = placed && isSingleFly\(p\)/.test(ffields)
+    && /\{presetSeries \? \(\s*<Field label="Preset"[\s\S]*?<FlyPresetPicker value=\{seriesView \? null : p\.preset\} onPick=\{pickPreset\} \/>/.test(ffields))
   ok('  a preset sets its size: the Size field says so instead of offering one',
     /\{preset \? \(\s*<Note>Fly \{preset\.size\} — the size \{preset\.name\} is made for\.<\/Note>/.test(ffields))
-  ok('  a PLACED preset shows its design and asks only its height — no size, no series, no texture',
-    /const fixed = placed && !!preset/.test(ffields) && /if \(fixed\) \{[\s\S]*?<FlyPresetPicker value=\{preset\.id\} \/>[\s\S]*?\{height\}\s*<\/div>\s*\)\s*\}/.test(ffields)
-    && ffields.indexOf('if (fixed) {') < ffields.indexOf('data-fly-series'))
+  ok('  a PLACED preset no longer stops at its design: the series and the presets are there to change it (its size still the preset\'s)',
+    !/const fixed = placed && !!preset/.test(ffields) && !/if \(fixed\) \{/.test(ffields)
+    && /data-fly-preset-placed=\{placed && preset \? preset\.id : undefined\}/.test(ffields))
   ok('  the editor and a group\'s panel both tell the Fly\'s fields the Fly is placed',
     /<FlyFields placed params=\{item\.params\}/.test(codeOf(fs.readFileSync('src/ui/EditModal.jsx', 'utf8')))
     && /<FlyFields placed params=\{params\}/.test(codeOf(fs.readFileSync('src/ui/GroupPanel.jsx', 'utf8'))))
@@ -20000,7 +21234,7 @@ section('npm run share — a public link to a production build, through a Cloudf
   const vite = codeOf(fs.readFileSync('vite.config.js', 'utf8'))
   ok('the preview port is defined once, with the other two, and the preview proxies /api and /assets as dev does (no proxy of its own)',
     ports.PREVIEW_PORT === Number(process.env.PREVIEW_PORT ?? 5191) && /preview: \{ port: PREVIEW_PORT, strictPort: true, host: true \}/.test(vite)
-    && !/preview:[^}]*proxy/.test(vite) && /proxy: \{ '\/api': toApi\(\), '\/assets': toApi\(\) \}/.test(vite))
+    && !/preview:[^}]*proxy/.test(vite) && /proxy: \{ '\/ceiling\/api': toApi\(\), '\/api': toApi\(\), '\/assets': toApi\(\) \}/.test(vite))
   const share = codeOf(fs.readFileSync('scripts/share.mjs', 'utf8'))
   ok('npm run share: built first (unless --no-build), the running API reused or one started, the preview, then the tunnel',
     /"share": "node scripts\/share\.mjs"/.test(fs.readFileSync('package.json', 'utf8'))
@@ -20383,8 +21617,7 @@ section('THE FLOWER — two presets at the bottom of the Pebble\'s, on a model o
   const fields = fs.readFileSync('src/ui/PebbleFields.jsx', 'utf8')
   ok('the panel says what the Flower is in its own words — wings, no rails — and heads its preset "Flower · …"',
     /\? `\$\{entry\.pebbles\} felt \$\{PRESET_MODELS\[entry\.id\]\.parts\} round a centre\.`\s*: `\$\{entry\.pebbles\} pebbles on two rails, hung from four fixings\.`/.test(fields)
-    && /<Field label="Preset" hint=\{presetName\(preset\)\}>/.test(fields) && /hint=\{preset \? presetName\(preset\) : '—'\}/.test(fields)
-    && /A preset: every \{PRESET_MODELS\[preset\.model\]\?\.part \?\? 'pebble'\}&apos;s texture is set/.test(fields))
+    && /hint=\{preset \? presetName\(preset\) : '—'\}/.test(fields))
   const plan = fs.readFileSync('src/ui/PebblePicker.jsx', 'utf8')
   ok('  and the editor\'s plan of a placed Flower says "Wings", "its wings keep their textures"',
     /\$\{presetName\(preset\)\} is a preset: its \$\{PRESET_MODELS\[preset\.model\]\?\.parts \?\? 'pebbles'\} keep their textures/.test(plan)
@@ -20701,7 +21934,8 @@ section('FLY DESIGNS — the four in the Fly\'s layout presets, named as the Fly
   const keyOf = (id) => BAR(id) + '-' + id
   const fly = PR.presetsFor('fly')
   ok('the Fly\'s bar: its five layouts, then its thirteen designs in the order asked for (Sea Glass not among them), each named as the design is',
-    same(fly.map((p) => p.key), ['fly-field', 'fly-flock', 'fly-row', 'fly-cluster', 'fly-ring', ...DESIGNS.filter(([id]) => BAR(id) === 'fly').map(([id]) => keyOf(id))])
+    // (then the two custom designs of single flies — CUSTOM FLY DESIGNS)
+    same(fly.filter((p) => !p.custom).map((p) => p.key), ['fly-field', 'fly-flock', 'fly-row', 'fly-cluster', 'fly-ring', ...DESIGNS.filter(([id]) => BAR(id) === 'fly').map(([id]) => keyOf(id))])
     && DESIGNS.every(([id]) => PR.getPreset(keyOf(id))?.label === PP.presetLabel(PP.pebblePresetFor(id))), fly.map((p) => p.key).join())
   ok('  the Pebble\'s bar: its three layouts, then Way Flow Full · Sea Glass',
     same(PR.presetsFor('pebble').map((p) => p.key), ['pebble-field', 'pebble-drift', 'pebble-cluster', 'pebble-sea-glass']), PR.presetsFor('pebble').map((p) => p.key).join())
@@ -20736,7 +21970,7 @@ section('FLY DESIGNS — the four in the Fly\'s layout presets, named as the Fly
   S().setProduct('fly')
   const flyBrush = JSON.stringify(S().brush)
   const { placed } = S().applyPreset('fly-sea-mist')
-  ok('clicked, it lays its field and LEAVES THE BRUSH ON THE FLY — it is the Fly\'s bar; a card of the product\'s own still adopts it',
+  ok('clicked, it lays its field and LEAVES THE BRUSH ON THE FLY — it is the Fly\'s bar, and no preset fills the fields now',
     placed > 0 && S().items.every((it) => it.type === 'pebble' && it.params.preset === 'sea-mist')
     && S().brush.type === 'fly' && JSON.stringify(S().brush) === flyBrush, JSON.stringify(S().brush))
   const one = S().items[0]
@@ -21488,7 +22722,8 @@ section('STEEL BLOOM — the Sunflower\'s fourteen wings: the SR-NC-04 streak on
     PP.PRESET_MODELS.sunflower?.presetOnly === true && PP.PRESET_MODELS.sunflower.hanging === 'wire'
     && PP.presetLabel(sb) === 'Sunflower · Steel Bloom' && PP.presetParts(sb) === '14 wings')
   ok('  and its card is the last in the Fly\'s bar, laying the Pebble-drawn design; none in the Pebble\'s bar',
-    PR.presetsFor('fly').at(-1)?.key === 'fly-steel-bloom' && PR.placesOf(PR.getPreset('fly-steel-bloom')) === 'pebble'
+    // (last of the designs: the two custom designs of single flies come after)
+    PR.presetsFor('fly').filter((p) => !p.custom).at(-1)?.key === 'fly-steel-bloom' && PR.placesOf(PR.getPreset('fly-steel-bloom')) === 'pebble'
     && !PR.presetsFor('pebble').some((x) => x.key === 'fly-steel-bloom'))
   ok('  built from the bended folder\'s Sunflower, stood up the usual way',
     BF.HELPER_PEBBLES.find((m) => m.name === 'Sunflower')?.up === '+z'
@@ -21531,10 +22766,10 @@ section('PIECE TURNS — one pebble or wing of a placed set spun and tilted, in 
   const FL = await import('../src/lib/fly.js')
   const same = (a, b) => JSON.stringify(a) === JSON.stringify(b)
 
-  ok('tidied: a spin wrapped into 0–359, a tilt held to ±45, whole degrees; the level, a stray key and a piece past the set\'s count dropped',
+  ok('tidied: a spin wrapped into 0–359, a tilt held to ±30 ("blue and red line can only tilt 30 degrees, green can 360"), whole degrees; the level, a stray key and a piece past the set\'s count dropped',
     same(PT.cleanPieceTurns({ 0: { spin: -5, tilt: 60 }, 1: { spin: 0, tilt: 0 }, x: { spin: 3 }, 9: { spin: 10 }, 2: { spin: 370.4, tilt: -12.6 } }, 8),
-      { 0: { spin: 355, tilt: 45 }, 2: { spin: 10, tilt: -13 } })
-    && PT.PIECE_TILT_MAX === 45 && PT.PIECE_STEP === 5)
+      { 0: { spin: 355, tilt: 30 }, 2: { spin: 10, tilt: -13 } })
+    && PT.PIECE_TILT_MAX === 30 && PT.PIECE_STEP === 5)
   ok('  one piece set, or put back level, the rest kept as they were',
     same(PT.withPieceTurn({ 1: { spin: 90, tilt: 0 } }, 3, { tilt: 20 }), { 1: { spin: 90, tilt: 0 }, 3: { spin: 0, tilt: 20 } })
     && same(PT.withPieceTurn({ 1: { spin: 90, tilt: 0 } }, 1, { spin: 0 }), {})
@@ -21610,12 +22845,12 @@ section('TURN HANDLES — Fusion\'s Move/Copy for one pebble or wing: two tilts 
   const same = (a, b) => JSON.stringify(a) === JSON.stringify(b)
   const near = (a, b, e = 1e-9) => a.length === b.length && a.every((x, i) => Math.abs(x - b[i]) < e)
 
-  ok('three angles, as Fusion offers them: Tilt X (red), Tilt Z (blue) — each held to ±45 — and Spin (green), free',
-    same(PT.TURN_KEYS.map((k) => [k.key, k.axis, k.label, k.limit]), [['tilt', 'X', 'Tilt X', 45], ['roll', 'Z', 'Tilt Z', 45], ['spin', 'Y', 'Spin', null]])
+  ok('three angles, as Fusion offers them: Tilt X (red), Tilt Z (blue) — each held to ±30 — and Spin (green), free all the way round',
+    same(PT.TURN_KEYS.map((k) => [k.key, k.axis, k.label, k.limit]), [['tilt', 'X', 'Tilt X', 30], ['roll', 'Z', 'Tilt Z', 30], ['spin', 'Y', 'Spin', null]])
     && same(PT.TURN_KEYS.map((k) => k.colour), ['#e5484d', '#3e7bfa', '#2fa36b']))
-  ok('  the new tilt is tidied like the old: whole degrees, held to ±45; a roll of 0 is not written, so a turn saved before it comes back exactly',
+  ok('  the new tilt is tidied like the old: whole degrees, held to ±30; a roll of 0 is not written, so a turn saved before it comes back exactly',
     same(PT.cleanPieceTurns({ 0: { spin: 10, tilt: 5, roll: 60.4 }, 1: { roll: -12.6 }, 2: { spin: 20, tilt: 3, roll: 0 }, 3: { roll: 0 } }),
-      { 0: { spin: 10, tilt: 5, roll: 45 }, 1: { spin: 0, tilt: 0, roll: -13 }, 2: { spin: 20, tilt: 3 } })
+      { 0: { spin: 10, tilt: 5, roll: 30 }, 1: { spin: 0, tilt: 0, roll: -13 }, 2: { spin: 20, tilt: 3 } })
     && same(PB.reconcilePebble({ model: 'pebble', family: 'pet-solid', pieceTurns: { 4: { roll: 30 } } }).pieceTurns, { 4: { spin: 0, tilt: 0, roll: 30 } }))
 
   // The renderer and the plan: one turn, Euler 'YXZ' (spin, tilt, roll).
@@ -21651,11 +22886,52 @@ section('TURN HANDLES — Fusion\'s Move/Copy for one pebble or wing: two tilts 
   ok('  and a ring does not move while its own angle changes (the protractor holds still mid-drag)',
     ['tilt', 'roll'].every((k) => same(PT.ringBasis(turn)[k], PT.ringBasis({ ...turn, [k]: turn[k] + 30 })[k])))
 
-  ok('a drag: one angle moved, whole degrees; Shift snaps to 15°; a tilt stops at ±45, a spin wraps round',
+  ok('a drag: one angle moved, whole degrees; Shift snaps to 15°; a tilt stops at ±30, a spin wraps round',
     same(PT.turnBy({ spin: 10, tilt: 0, roll: 0 }, 'tilt', 12.4), { spin: 10, tilt: 12, roll: 0 })
     && same(PT.turnBy({ spin: 10, tilt: 0, roll: 0 }, 'roll', 23, { snap: true }), { spin: 10, tilt: 0, roll: 30 })
-    && PT.turnBy({ tilt: 40 }, 'tilt', 30).tilt === 45 && PT.turnBy({ roll: -40 }, 'roll', -30).roll === -45
+    && PT.turnBy({ tilt: 20 }, 'tilt', 30).tilt === 30 && PT.turnBy({ roll: -20 }, 'roll', -30).roll === -30
+    && PT.turnBy({ spin: 0 }, 'spin', 200).spin === 200 && PT.turnBy({ spin: 200 }, 'spin', 200).spin === 40
     && PT.turnBy({ spin: 350 }, 'spin', 25).spin === 15 && PT.turnBy({ spin: 5 }, 'spin', -20).spin === 345 && PT.PIECE_SNAP === 15)
+  // THE FACE'S SLOPE FROM THE CEILING: "it looks more than 30 degree, are u
+  // taking the right plane of reference?" Each angle was counted from how the
+  // piece hangs in its model; a Fly's wing already leans 6.4°, and the two
+  // tilts add.
+  const lean = [0, Math.cos(6.4 * Math.PI / 180), Math.sin(6.4 * Math.PI / 180)]
+  const r1 = (v) => Math.round(v * 10) / 10
+  ok('a face\'s slope from the ceiling: Tilt X 30 is 30°, both tilts 30 are 41.4°, a spin changes nothing; a wing leaning 6.4° tilted 30 its way is 36.4°',
+    PT.PIECE_SLOPE_MAX === 30 && r1(PT.slopeOf({ tilt: 30 })) === 30 && r1(PT.slopeOf({ roll: -30 })) === 30
+    && r1(PT.slopeOf({ tilt: 30, roll: 30 })) === 41.4 && r1(PT.slopeOf({ spin: 123, tilt: 30, roll: 30 })) === 41.4
+    && r1(PT.slopeOf({}, lean)) === 6.4 && r1(PT.slopeOf({ tilt: 30 }, lean)) === 36.4 && r1(PT.slopeOf({ tilt: -30 }, lean)) === 23.6,
+    [PT.slopeOf({ tilt: 30, roll: 30 }), PT.slopeOf({ tilt: 30 }, lean)].map(r1).join(' / '))
+  const tipped = []
+  for (let x = -0.3; x <= 0.3001; x += 0.05) for (let z = -0.2; z <= 0.2001; z += 0.05) tipped.push(PT.turnPoint([x, -0.08 + (x * z * 0), z], { tilt: 12 }))
+  const nrm = PT.planeNormal(tipped)
+  ok('  a face found from its points: the best-fit plane\'s normal, facing up — a panel tipped 12° slopes 12°',
+    r1(Math.acos(nrm[1]) * 180 / Math.PI) === 12 && nrm[1] > 0 && same(PT.planeNormal([[0, 0, 0]]), [0, 1, 0]))
+  ok('an angle held so the face is no more than 30° from the ceiling, the nearest whole degree that is: a wing leaning 6.4° tilts 23 its way, 30 the other',
+    PT.heldAngle({}, 'tilt', 30, lean) === 23 && PT.heldAngle({}, 'tilt', -30, lean) === -30 && PT.heldAngle({}, 'tilt', 30) === 30)
+  ok('  and both tilts together: Tilt Z 20 leaves Tilt X 22; Tilt Z 30 leaves it none; a spin is only wrapped',
+    PT.heldAngle({ roll: 20 }, 'tilt', 30) === 22 && PT.heldAngle({ roll: 30 }, 'tilt', 30) === 0
+    && PT.heldAngle({ roll: 30 }, 'tilt', -12) === 0 && PT.heldAngle({ tilt: 30, roll: 30 }, 'spin', 400) === 40)
+  ok('  a drag is held the same way, the piece\'s own face given',
+    PT.turnBy({}, 'tilt', 40, { base: lean }).tilt === 23 && PT.turnBy({ roll: 20 }, 'tilt', 40).tilt === 22
+    && PT.turnBy({ tilt: 30 }, 'roll', -40).roll === 0 && PT.turnBy({ tilt: 30, roll: 0 }, 'spin', 90).spin === 90)
+  {
+    const th = codeOf(fs.readFileSync('src/three/TurnHandles.jsx', 'utf8'))
+    const tb = codeOf(fs.readFileSync('src/ui/PieceTurnFields.jsx', 'utf8'))
+    const pbSrc = codeOf(fs.readFileSync('src/lib/pieceBase.js', 'utf8'))
+    ok('  the handles give the drag the piece\'s own face, and the angle box says its slope from the ceiling',
+      /d\.base = pieceBase\(item, index\) \?\? UP/.test(th) && /turnBy\(d\.start, d\.key, d\.sum \* DEG, \{ snap, base: d\.base \}\)/.test(th)
+      && /data-turn-slope/.test(th) && /slopeOf\(turn, pieceBase\(item, index\) \?\? UP\)/.test(th))
+    ok('  a typed tilt is held the same, and the boxes say the slope',
+      /withPieceTurn\(turns, index, \{ \[key\]: heldAngle\(t, key, v, base\) \}\)/.test(tb) && /const base = pieceBase\(item, index\) \?\? UP/.test(tb)
+      && /data-piece-slope/.test(tb) && /\{PIECE_SLOPE_MAX\}° at most, both tilts together/.test(tb))
+    ok('  each piece\'s face measured as its model loads, a wing\'s and a pebble\'s, and looked up by set and number',
+      ['src/lib/fly.js', 'src/lib/pebble.js'].every((f) => /normal: planeNormal\(pts3\),/.test(codeOf(fs.readFileSync(f, 'utf8')))
+        && /pts3\.push\(\[pos\.getX\(k\), pos\.getY\(k\), pos\.getZ\(k\)\]\)/.test(codeOf(fs.readFileSync(f, 'utf8'))))
+      && /flyModel\(flyModelFor\(item\.params\)\?\.id\)/.test(pbSrc) && /pebbleModel\(item\.params\?\.model\)/.test(pbSrc)
+      && /return model\?\.outlines\?\.\[index\]\?\.normal \?\? null/.test(pbSrc))
+  }
   ok('  said in words: "Tilt X 10°, Spin 30°", or level',
     PT.turnSaid({ spin: 30, tilt: 10 }) === 'Tilt X 10°, Spin 30°' && PT.turnSaid({}) === 'level')
 
@@ -21670,7 +22946,7 @@ section('TURN HANDLES — Fusion\'s Move/Copy for one pebble or wing: two tilts 
     && /d\.mode = Math\.abs\(e\.ray\.direction\.dot\(n\)\) > EDGE_ON \? 'plane' : 'travel'/.test(h))
   ok('  a drag is one undo step, the camera held still, heard on the window so it goes on off the canvas; one angle changed, by turnBy',
     /beginGesture\(\)\s*if \(controls\) controls\.enabled = false/.test(h) && /window\.addEventListener\('pointermove', onMove\)/.test(h)
-    && /const next = turnBy\(d\.start, d\.key, d\.sum \* DEG, \{ snap \}\)/.test(h) && /endGesture\(\)\s*if \(controls\) controls\.enabled = true/.test(h))
+    && /const next = turnBy\(d\.start, d\.key, d\.sum \* DEG, \{ snap(, base: d\.base)? \}\)/.test(h) && /endGesture\(\)\s*if \(controls\) controls\.enabled = true/.test(h))
   // The quarter facing the camera, worked out the same way in the test as in
   // the handles (the .jsx is not importable under Node).
   const fs0 = /export function facingStart\(d, u, v\) \{\s*const su = d\.dot\(u\) >= 0\s*const sv = d\.dot\(v\) >= 0\s*return su \? \(sv \? 0 : 270\) : \(sv \? 90 : 180\)\s*\}/.test(h)
@@ -21839,25 +23115,83 @@ section('TURNING INTO SOMETHING — red while a dragged piece touches anything; 
   ok('what it already touches where the drag starts is left out of that drag, so a drag from there is not red for ever',
     !clash4({ tilt: -20 }) && !clash4({ tilt: -22 }))
 
-  // SWEPT, not just where it is now: tipped on past the rail the slab is clear
-  // of it again — but it got there through the rail. A drag is red from the
-  // first angle that touches, on, until it comes back before it.
-  const sweep = TC.makeSweep(clash, {}, 'tilt')
-  const path = [0, -5, -10, -30, -40, -10, 5, 20]
-  const reds = path.map((a) => sweep(a))
-  ok('swept: past the rail it stays red (though clear of it there), and back before it, not — each angle on the way tested',
-    !clash({ tilt: -30 }) && JSON.stringify(reds) === JSON.stringify([false, false, false, true, true, false, false, false]),
+  // THE PIECE IS ITS SOLID, not a slab: "even tho it can rotate, its very
+  // limited, even tho the fly/pebble is not touching any hardware it says its
+  // touching". A slab was the outline in plan between the lowest and highest
+  // points; round a wing hung off level it held air, and rails and neighbours
+  // clear of the wing were inside it.
+  const box = TC.prismPlanes(square(0, 0, 0.2), -0.09, -0.07)
+  ok('a slab is still taken, as its prism: six planes, and the same inside and outside as before',
+    box.length === 24 && TC.touchesSolid(piece, [0.1, -0.08, -0.1]) && TC.touchesSolid(piece, [0.2015, -0.08, 0])
+    && !TC.touchesSolid(piece, [0.21, -0.08, 0]) && !TC.touchesSolid(piece, [0, -0.06, 0]) && TC.touchesSolid(piece, [0, -0.068, 0]))
+  // A wing 0.4 × 0.4, 20 mm thick, hung 6° off level (tipped about X): its
+  // solid is the box's planes turned; its old slab the outline of its corners
+  // in plan between their lowest and highest points.
+  const hang = { spin: 0, tilt: 6, roll: 0 }
+  const corners = []
+  for (const x of [-0.2, 0.2]) for (const y of [-0.09, -0.07]) for (const z of [-0.2, 0.2]) corners.push(PT.turnPoint([x, y, z], hang))
+  const turnedPlanes = []
+  for (let i = 0; i < box.length; i += 4) {
+    const n = PT.turnPoint([box[i], box[i + 1], box[i + 2]], hang)
+    turnedPlanes.push(n[0], n[1], n[2], box[i + 3])
+  }
+  const xs = corners.map((q) => q[0]); const ys = corners.map((q) => q[1]); const zs = corners.map((q) => q[2])
+  const wing = { planes: turnedPlanes, bounds: [Math.min(...xs), Math.min(...ys), Math.min(...zs), Math.max(...xs), Math.max(...ys), Math.max(...zs)], pivot: [0, 0, 0] }
+  const oldSlab = { ring: [[Math.min(...xs), Math.min(...zs)], [Math.max(...xs), Math.min(...zs)], [Math.max(...xs), Math.max(...zs)], [Math.min(...xs), Math.max(...zs)]], lo: Math.min(...ys), hi: Math.max(...ys), pivot: [0, 0, 0] }
+  // 15 mm over the wing's face, near its low edge: clear of the wing
+  const face = PT.turnPoint([0, -0.07 + 0.015, 0.15], hang)
+  const inWing = PT.turnPoint([0.1, -0.08, 0.15], hang)
+  ok('a wing hung 6° off level: a point 15 mm over its face is clear of its solid — and was inside its slab, which is how clear things were called touching',
+    !TC.touchesSolid(wing, face) && TC.touchesSolid(oldSlab, face) && (oldSlab.hi - oldSlab.lo) > 0.04)
+  ok('  and a point in the wing, or within the 3 mm margin of its face, still touches',
+    TC.touchesSolid(wing, inWing) && TC.touchesSolid(wing, PT.turnPoint([0, -0.07 + 0.002, 0], hang)) && !TC.touchesSolid(wing, PT.turnPoint([0, -0.07 + 0.005, 0], hang)))
+  // a rod 12 mm over the wing's face: clear level and tipped away; touching tipped into it
+  const rod = []
+  for (let x = -0.3; x <= 0.3001; x += 0.01) rod.push(...PT.turnPoint([x, -0.07 + 0.012, 0.15], hang))
+  const own2 = []
+  for (const c of corners) own2.push(...c)
+  const clashW = TC.makeClash({ piece: wing, own: new Float32Array(own2), points: new Float32Array(rod), start: {} })
+  ok('  a rod 12 mm over the wing\'s face: clear as it hangs and tipped away from it, touching tipped into it',
+    !clashW({}) && !clashW({ tilt: 5 }) && !clashW({ tilt: -3 }) && clashW({ tilt: -5 }))
+  const th3 = codeOf(fs.readFileSync('src/three/turnClash.js', 'utf8'))
+  ok('the renderer gives each piece its solid: the convex hull of its points in 3D, its faces\' planes once each, and its bounds — for itself and for the other pieces',
+    /import \{ ConvexHull \} from 'three\/examples\/jsm\/math\/ConvexHull\.js'/.test(th3)
+    && /const hull = new ConvexHull\(\)\.setFromPoints\(/.test(th3) && /for \(const f of hull\.faces\)/.test(th3)
+    && /planes\.push\(n\.x, n\.y, n\.z, f\.constant\)/.test(th3)
+    && /piece: \{ planes: me\.planes, bounds: me\.bounds, pivot: me\.pivot \}/.test(th3)
+    && /slabs\.push\(\{ planes: s\.planes, bounds: s\.bounds, pivot: s\.pivot, turn: pieceTurnAt\(item\.params, other\) \}\)/.test(th3)
+    && !/slabOf|lo: me\.lo/.test(th3))
+
+  // WHERE IT IS NOW, not swept: it was red from the first angle that touched,
+  // on, so a piece tipped through the rail and clear of it went back when let
+  // go — until "while holding it, i turn it more and now its not hitting, but
+  // when i leave it, it will still return ... we dont want that".
+  const tiltAt = TC.makeClashAt(clash, {}, 'tilt')
+  const path = [0, -5, -10, -20, -30, -40, -10, 5, 20]
+  const reds = path.map((a) => tiltAt(a))
+  const firstHit = path.findIndex((a) => clash({ tilt: a }))
+  ok('only where it is now: red while it touches the rail, clear again past it — so let go there, it stays',
+    TC.makeSweep === undefined && firstHit > 0
+    && JSON.stringify(reds) === JSON.stringify(path.map((a) => !!clash({ tilt: a })))
+    && reds.includes(true) && reds[path.indexOf(-30)] === false && !clash({ tilt: -30 }),
     JSON.stringify(reds))
-  const spinSweep = TC.makeSweep(() => false, { spin: 350 }, 'spin')
-  ok('  a spin is swept unwrapped, round past 360', spinSweep(370) === false && spinSweep(-20) === false)
+  let asked = 0
+  const counted = TC.makeClashAt((t) => { asked++; return t.tilt <= -10 }, {}, 'tilt')
+  const again = [counted(-12), counted(-12), counted(-12.4), counted(-60), counted(-31)]
+  ok('  each whole degree tested once, and a tilt held at ±30°',
+    JSON.stringify(again) === '[true,true,true,true,true]' && asked === 2, `asked ${asked}`)
+  const spins = []
+  const spinAt = TC.makeClashAt((t) => { spins.push(t.spin); return false }, { spin: 350 }, 'spin')
+  ok('  a spin taken round 360: 370 is 10, -20 is 340', spinAt(370) === false && spinAt(-20) === false && spins.join() === '10,340', spins.join())
 
   const th = codeOf(fs.readFileSync('src/three/TurnHandles.jsx', 'utf8'))
-  ok('the drag: swept at every move (every degree passed through), red in the store while touching; gathered once at the press',
-    /const red = !!d\.sweep\?\.\(d\.start\[d\.key\] \+ turned\)/.test(th)
-    && /d\.sweep = clash && makeSweep\(clash, d\.start, d\.key\)/.test(th) && /useStore\.setState\(\{ turnClash: red \? \{ id: item\.id, index \} : null \}\)/.test(th)
+  ok('the drag: where it is now tested at every move, red in the store while touching; gathered once at the press',
+    /const red = !!d\.clashAt\?\.\(d\.start\[d\.key\] \+ turned\)/.test(th)
+    && /d\.clashAt = clash && makeClashAt\(clash, d\.start, d\.key\)/.test(th) && !/makeSweep|d\.sweep/.test(th) && /useStore\.setState\(\{ turnClash: red \? \{ id: item\.id, index \} : null \}\)/.test(th)
     && /const clash = clashTest\(\{ scene, host, pivot, item, start: d\.start \}\)/.test(th))
-  ok('  let go red: back to where the drag began, and the drag leaves no undo step',
-    /if \(d\.red\) \{[\s\S]{0,200}?withPieceTurn\(it\.params\.pieceTurns, index, d\.start\) \} \}, \{ undoable: false \}\)/.test(th)
+  ok('  let go red (red where it is let go: d.red is the last move\'s) — back to where the drag began, and the drag leaves no undo step',
+    /if \(red !== d\.red\) \{\s*d\.red = red/.test(th)
+    && /if \(d\.red\) \{[\s\S]{0,200}?withPieceTurn\(it\.params\.pieceTurns, index, d\.start\) \} \}, \{ undoable: false \}\)/.test(th)
     && /if \(s\.undoStack\.length > d\.depth\) useStore\.setState\(\{ undoStack: s\.undoStack\.slice\(0, d\.depth\) \}\)/.test(th)
     && /d\.depth = useStore\.getState\(\)\.undoStack\.length/.test(th))
   ok('  and the angle box says so, red', /data-turn-clash=\{dragging\.red \? '' : undefined\}/.test(th) && /touching — let go and it goes back/.test(th))
@@ -21916,17 +23250,22 @@ section('EDITOR HEIGHT SLIDER — suspension height swept on a slider in the edi
   // "in the edit mode , can u add a slider for suspension height"
   const bitsSrc = codeOf(fs.readFileSync('src/ui/bits.jsx', 'utf8'))
   const body = bitsSrc.slice(bitsSrc.indexOf('export function HeightStepper('), bitsSrc.indexOf('export function Slider('))
-  ok('HeightStepper: a slider over the box in the editor (DropdownChoices, which only the editor provides), the box alone elsewhere',
-    /const editor = useContext\(DropdownChoices\)/.test(body) && /return editor \? <SliderStepper \{\.\.\.props\} \/> : <Stepper \{\.\.\.props\} \/>/.test(body))
+  // Then "make the suspension on the sidebar a slider": everywhere now.
+  ok('HeightStepper: a slider over the box everywhere — the editor, and the sidebar too',
+    /export function HeightStepper\(props\) \{\s*return <SliderStepper \{\.\.\.props\} \/>\s*\}/.test(body) && !/DropdownChoices|<Stepper/.test(body))
   const heightOf = (f, drop) => {
     const src = codeOf(fs.readFileSync(f, 'utf8'))
     const at = src.indexOf('label="Suspension height"')
     return at >= 0 && new RegExp(/^[\s\S]{0,400}?<HeightStepper\s+value=\{/.source + drop.source).test(src.slice(at))
   }
+  // A baffle set's goes through DropField's `Control`, which IS HeightStepper
+  // unless Isolate asks for the slider outright (see the single-fin checks).
+  const bf = codeOf(fs.readFileSync('src/ui/BaffleFields.jsx', 'utf8'))
   ok('  the Pebble\'s, the Fly\'s and a baffle set\'s suspension height use it',
     heightOf('src/ui/PebbleFields.jsx', /Math\.round\(\(p\.drop \?\? PEBBLE_DROP\.default\)/)
     && heightOf('src/ui/FlyFields.jsx', /Math\.round\(\(p\.drop \?\? FLY_DROP\.default\)/)
-    && heightOf('src/ui/BaffleFields.jsx', /Math\.max\(Math\.round\(p\.drop \* 1000\), min\)/))
+    && /const Control = slider \? SliderStepper : HeightStepper/.test(bf)
+    && /label="Suspension height"[\s\S]{0,400}?<Control\s+value=\{Math\.max\(Math\.round\(p\.drop \* 1000\), min\)\}/.test(bf))
   ok('  the cloud\'s had its slider already, everywhere, and keeps it',
     /label="Suspension height"[\s\S]{0,600}?<SliderStepper\s+value=\{Math\.round\(\(p\.drop \?\? CLOUD_DROP\.default\)/.test(codeOf(fs.readFileSync('src/ui/CloudFields.jsx', 'utf8'))))
   const slider = bitsSrc.slice(bitsSrc.indexOf('export function Slider('), bitsSrc.indexOf('export function Select('))
@@ -22128,9 +23467,10 @@ section('LINE UP — the selected sets with one edge on one line (Auto align, an
   ok('Auto align on the selection bar: only with two or more selected, says what it did under the bar',
     /\{count > 1 && \(\s*<button\s+type="button"\s+data-auto-align\s+onClick=\{align\}/.test(sb) && /setSaid\(alignSaid\(alignSelected\('auto'\)\)\)/.test(sb)
     && /data-align-said/.test(sb) && !/alignSelected|data-auto-align/.test(codeOf(fs.readFileSync('src/ui/TopBar.jsx', 'utf8'))))
-  ok('  the selection\'s editor: Auto align and the six edges, each said in the bar',
-    /<LineUp \/>/.test(gp) && /const go = \(edge\) => sayInBar\(alignSaid\(alignSelected\(edge\)\)\)/.test(gp)
-    && /data-align="auto" onClick=\{\(\) => go\('auto'\)\}/.test(gp) && /ALIGN_ROWS\.map/.test(gp)
+  // Then "remove alignment from edit modal when grouped together": the
+  // selection's editor has no Line up; Auto align stays on the selection bar.
+  ok('  the selection\'s editor has no Line up any more — the edges are still lib/align\'s, for the bar',
+    !/<LineUp \/>|function LineUp|data-line-up|alignSelected|ALIGN_ROWS/.test(gp)
     && JSON.stringify(AL.ALIGN_ROWS.flat().sort()) === JSON.stringify(Object.keys(AL.ALIGN_EDGES).sort()))
 }
 
@@ -22160,6 +23500,4215 @@ section('FIXED PRESETS — their source models in assets/fixed_presets, not asse
   const missing = BPH.HELPER_PEBBLES.filter((m) => !fs.existsSync(m.from)).map((m) => m.name)
   ok(haveAssets ? '  and every one of those copies is there on disk, so the helper folder can go' : '(no assets/fixed_presets on this machine — the copies are not checked)',
     !haveAssets || missing.length === 0, missing.join(', '))
+}
+
+// ---------------------------------------------------------------------------
+section('OPEN TO ANYBODY — AN ACCOUNT ONLY TO SAVE')
+{
+  // Asked for: "lets go with no password login for now". Decided with the
+  // user: OPEN, SIGN IN TO SAVE. The configurator opens for anybody —
+  // designing, downloading, Copy link — and an account is asked for only to
+  // keep a draft, in a box over the configurator rather than a door before it.
+  const app = codeOf(fs.readFileSync('src/App.jsx', 'utf8'))
+  const box = codeOf(fs.readFileSync('src/ui/SignIn.jsx', 'utf8'))
+  const bar = codeOf(fs.readFileSync('src/ui/TopBar.jsx', 'utf8'))
+  const land = codeOf(fs.readFileSync('src/ui/ProductLanding.jsx', 'utf8'))
+
+  // --- the store ----------------------------------------------------------------
+  const then = () => {}
+  useStore.setState({ signIn: null })
+  S().askSignIn('save', then)
+  ok('asking for an account says why, and what to do once signed in',
+    S().signIn?.why === 'save' && S().signIn?.then === then)
+  S().closeSignIn()
+  ok('  and closing it leaves nothing behind', S().signIn === null)
+  S().askSignIn()
+  ok('  from the bar\'s Sign in, with nothing to carry on into', S().signIn?.why === 'menu' && S().signIn?.then === null)
+  useStore.setState({ signIn: null })
+
+  // --- the box -----------------------------------------------------------------
+  ok('the box comes up over everything, the product screen too, and only while asked for',
+    /\{signingIn && !door && <SignIn \/>\}/.test(app) && /fixed inset-0 z-\[80\]/.test(box) && /role="dialog"\s*aria-modal="true"/.test(box))
+  ok('  signed in, it goes — and what asked for it carries on', /const then = ask\?\.then\s*if \(ask\) closeBox\(\)\s*then\?\.\(\)/.test(box))
+  ok('  a failure stays in it, with what was typed', /if \(!out\.ok\) \{ setError\(out\.error\); return \}/.test(box))
+  ok('  Escape, the × or a click beside it closes it — but not with a request out',
+    /if \(e\.key !== 'Escape'\) return\s*e\.preventDefault\(\)\s*if \(!busy\) close\(\)/.test(box)
+    && /onMouseDown=\{\(e\) => \{ if \(e\.target === e\.currentTarget && !busy\) close\(\) \}\}/.test(box)
+    && /aria-label="Close"/.test(box))
+  ok('  and it says why it is asking', /ask\?\.why === 'save'/.test(box) && /Sign in to save this ceiling to your drafts\./.test(box))
+  ok('nothing behind the box hears a key — no shortcut, no Space pan — nor takes a click',
+    /if \(s\.landing \|\| s\.signIn \|\| auth\(\)\.status !== 'in'\) return/.test(app) && /useStore\.getState\(\)\.signIn \|\| auth\(\)\.status !== 'in'\) return/.test(app)
+    && /const behind = landing \|\| signingIn/.test(app))
+
+  // --- the bar and the product screen ----------------------------------------------
+  ok('signed out, the account\'s place says Sign in — in the bar and on the product screen',
+    /export function SignInButton\(\)/.test(bar) && /data-sign-in\s*onClick=\{\(\) => useStore\.getState\(\)\.askSignIn\('menu'\)\}/.test(bar)
+    && /<Who session=\{session\} \/>/.test(bar) && /<Who session=\{session\} \/>/.test(land))
+  ok('signing out on the drafts screen leaves it — the screen is the account\'s — and the app stays open',
+    /if \(useStore\.getState\(\)\.landing === 'drafts'\) useStore\.getState\(\)\.closeDrafts\(\)\s*logOut\(\)/.test(bar))
+}
+
+// ---------------------------------------------------------------------------
+section('BEHIND CLOUDFRONT — /ceiling/api, THE COOKIE, THE SECRET, THE VISITOR')
+{
+  // DEPLOY-CEILING.md, section 10: the app shares configurator.univicoustic.com
+  // with the wall configurator and lives at /ceiling/, behind CloudFront.
+  const E = await import('../../server/edge.mjs')
+  const api = codeOf(fs.readFileSync('../server/index.mjs', 'utf8'))
+
+  // --- the path ----------------------------------------------------------------------
+  ok('/ceiling/api/x is /api/x; anything else is left alone',
+    E.apiPath('/ceiling/api/auth/me') === '/api/auth/me' && E.apiPath('/ceiling/api') === '/api'
+    && E.apiPath('/api/drafts') === '/api/drafts' && E.apiPath('/ceiling/apix') === '/ceiling/apix'
+    && E.apiPath('/ceiling/assets/x.js') === '/ceiling/assets/x.js' && E.apiPath('/ceiling/api/drafts/a%2Fb/thumb') === '/api/drafts/a%2Fb/thumb')
+  ok('  applied to every request before a route is looked at',
+    /url\.pathname = apiPath\(url\.pathname\)\s*const route = `\$\{req\.method\} \$\{url\.pathname\}`/.test(api))
+  const { API } = await import('../src/lib/api.js')
+  ok('the app calls it there: /ceiling/api', API === '/ceiling/api')
+  const srcFiles = (d) => fs.readdirSync(d, { withFileTypes: true })
+    .flatMap((e) => (e.isDirectory() ? srcFiles(path.join(d, e.name)) : [path.join(d, e.name)]))
+    .filter((p) => /\.(js|jsx)$/.test(p))
+  const rootApi = srcFiles('src').filter((p) => /['"`]\/api\//.test(codeOf(fs.readFileSync(p, 'utf8'))))
+  ok('  and nothing in the app calls the root /api any more', rootApi.length === 0, rootApi.join(', '))
+  ok('  in development as in production — Vite proxies /ceiling/api',
+    /'\/ceiling\/api': toApi\(\)/.test(codeOf(fs.readFileSync('vite.config.js', 'utf8'))))
+
+  // --- only CloudFront gets in, when the secret is set -------------------------------
+  ok('no secret set (local, the test server): every request is answered',
+    E.fromCloudFront({}, '') && E.fromCloudFront({ 'x-origin-verify': 'anything' }, ''))
+  ok('  with one: without the header, with a wrong one, or an empty one, refused',
+    !E.fromCloudFront({}, 's3cret') && !E.fromCloudFront({ 'x-origin-verify': 'wrong' }, 's3cret')
+    && !E.fromCloudFront({ 'x-origin-verify': '' }, 's3cret') && !E.fromCloudFront({ 'x-origin-verify': ['s3cret'] }, 's3cret'))
+  ok('  and with the right one, in',  E.fromCloudFront({ 'x-origin-verify': 's3cret' }, 's3cret'))
+  ok('  compared in constant time', /timingSafeEqual\(digest\(got\), digest\(secret\)\)/.test(fs.readFileSync('../server/edge.mjs', 'utf8')))
+  ok('  and checked before anything else, every request',
+    /if \(!fromCloudFront\(req\.headers, ORIGIN_SECRET\)\) return send\(res, 403,/.test(api)
+    && api.indexOf('fromCloudFront(req.headers') < api.indexOf("if (route === 'GET /api/auth/me')")
+    && /const ORIGIN_SECRET = process\.env\.ORIGIN_SECRET \?\? ''/.test(api))
+
+  // --- who is guessing ---------------------------------------------------------------
+  const req = (viewer, socket = '10.0.0.1') => ({ headers: viewer ? { 'cloudfront-viewer-address': viewer } : {}, socket: { remoteAddress: socket } })
+  ok('behind CloudFront the throttle counts the visitor, not CloudFront: IPv4 and IPv6, the port taken off',
+    E.clientIp(req('198.51.100.10:46532'), 's') === '198.51.100.10'
+    && E.clientIp(req('2001:db8:85a3::8a2e:370:7334:46532'), 's') === '2001:db8:85a3::8a2e:370:7334')
+  ok('  but the header is believed only with the secret set — anybody can send it',
+    E.clientIp(req('198.51.100.10:46532'), '') === '10.0.0.1' && E.clientIp(req(null), 's') === '10.0.0.1'
+    && E.clientIp({ headers: {}, socket: {} }, '') === 'unknown')
+  ok('  and the login throttle asks it, not the socket',
+    /const ip = clientIp\(req, ORIGIN_SECRET\)/.test(api) && !/req\.socket\.remoteAddress/.test(api))
+
+  // --- the cookie ------------------------------------------------------------------
+  ok('the session cookie goes to the ceiling\'s paths only, not every wall-app page',
+    E.COOKIE_PATH === '/ceiling' && /`Path=\$\{COOKIE_PATH\}`/.test(api) && !/'Path=\/'/.test(api))
+  ok('  and a cookie from when it was Path=/ is cleared on signing in and out, or signing out would leave it signed in',
+    /'set-cookie': \[setCookie\(out\.token\), clearCookie\(OLD_COOKIE_PATH\)\]/.test(api)
+    && /'set-cookie': \[clearCookie\(\), clearCookie\(OLD_COOKIE_PATH\)\]/.test(api) && /const OLD_COOKIE_PATH = '\/'/.test(api))
+}
+
+// ---------------------------------------------------------------------------
+section('THE TWO DEPLOY SCRIPTS — upload-files AND deploy')
+{
+  // DEPLOY-CEILING.md, 7.1 and 7.2: one command each instead of a dozen steps.
+  const U = await import('./upload-files.mjs')
+  const pkg = fs.readFileSync('package.json', 'utf8')
+  ok('both are npm scripts', /"upload-files": "node scripts\/upload-files\.mjs"/.test(pkg) && /"deploy": "node scripts\/deploy-app\.mjs"/.test(pkg))
+  ok('the files go to the ceiling bucket, under ceiling/files/, for a day',
+    U.BUCKET === (process.env.CEILING_BUCKET || 'univicoustic-ceiling') && U.PREFIX === 'ceiling/files' && U.CACHE === 'public, max-age=86400')
+  if (fs.existsSync(path.join(ASSET_DIR, 'models/manifest.json'))) {
+    const want = U.wantedFiles(ASSET_DIR)
+    const listed = U.catalogueFiles(ASSET_DIR)
+    const all = [...want]
+    ok('exactly what the app loads: every model the catalogue lists but the room, which cannot be picked',
+      [...listed].filter((f) => !f.startsWith('rooms/')).every((f) => want.has(`models/${f}`)) && !all.some((r) => r.startsWith('models/rooms/')))
+    ok('  and none of the sources: fixed_presets, helper, inspiration, the supplied landing pictures, the Pebble print sources',
+      !all.some((r) => /^(fixed_presets|helper|inspiration)\//.test(r) || (r.startsWith('landing_selectors/') && !r.startsWith('landing_selectors/web/'))
+        || r.startsWith('textures/pebble/statement_solution/')))
+    ok('  nor the model files the catalogue does not list, nor Explorer\'s thumbnail caches',
+      all.filter((r) => r.startsWith('models/')).every((r) => listed.has(r.slice('models/'.length))) && !all.some((r) => /Thumbs\.db$/i.test(r)))
+    ok(`  — ${want.size} files`, want.size > 500)
+    const filters = U.syncFilters(ASSET_DIR)
+    ok('the sync leaves the supplied landing pictures out but their web copies in — in that order, since the later filter wins',
+      filters.indexOf('landing_selectors/*') < filters.indexOf('landing_selectors/web/*')
+      && filters[filters.indexOf('landing_selectors/web/*') - 1] === '--include' && filters.includes('models/rooms/*'))
+  } else ok('(no asset catalogue on this machine — the file list is not checked)', true)
+
+  const deploy = codeOf(fs.readFileSync('scripts/deploy-app.mjs', 'utf8'))
+  ok('a release never deletes: the models share the bucket, under ceiling/files/',
+    !/--delete/.test(deploy) && /'--exclude', 'files\/\*'/.test(deploy))
+  ok('  it is built to look for the files at /ceiling/files, in its own folder — not dist/, which npm run share serves',
+    /const ASSET_BASE = '\/ceiling\/files'/.test(deploy) && /VITE_ASSET_BASE: ASSET_BASE/.test(deploy)
+    && /path\.join\(app, 'dist-release'\)/.test(deploy) && /app\/dist-release\//.test(fs.readFileSync('../.gitignore', 'utf8')))
+  ok('  a year for the hashed files, a day for the rest, and index.html never cached',
+    /'public, max-age=31536000, immutable'/.test(deploy) && /'public, max-age=86400'/.test(deploy)
+    && /'--cache-control', 'no-cache', '--content-type', 'text\/html; charset=utf-8'/.test(deploy))
+  ok('  and both are a dry run unless told --go', /const go = process\.argv\.includes\('--go'\)/.test(deploy)
+    && /go \? args : \[\.\.\.args, '--dryrun'\]/.test(deploy)
+    && /const go = process\.argv\.includes\('--go'\)/.test(fs.readFileSync('scripts/upload-files.mjs', 'utf8')))
+}
+
+// ---------------------------------------------------------------------------
+section('LAYERED CLOUDS, COLOUR CORE ON A CLOUD, AND THE SUNBURST CLUSTER')
+{
+  // Asked for with a picture of five round clouds, two pairs overlapping:
+  // "we want it to go in the presets for the cloud ... make it similar to in
+  // the picture and then use the given textures on it". Decided: "layered, as
+  // drawn" — clouds may overlap in plan when they hang apart in height.
+  const G = await import('../src/lib/grid.js')
+  const LY = await import('../src/lib/layers.js')
+  const CL = await import('../src/lib/clouds.js')
+  const { SUNBURST } = await import('../src/lib/presets.js')
+  const { COLOUR_CORE } = await import('../src/lib/colourCore.js')
+  const g0 = { pitch: 0.001 }
+  const cloud = (i, j, size, drop) => ({ type: 'clouds', cell: [i, j], ci: size, cj: size, params: { shape: 'circle', size, drop } })
+  const clash = (a, b) => G.overlaps(G.footprint(a, g0), G.footprint(b, g0))
+  const A = cloud(0, 0, 1200, 0.3)
+
+  // --- the rule ------------------------------------------------------------------
+  ok('two clouds overlapping in plan at about one height still clash',
+    clash(A, cloud(1000, 0, 900, 0.3)) && clash(A, cloud(1000, 0, 900, 0.38)))
+  ok('hung far enough apart, and clear of the lower one\'s wire, they may share plan space',
+    !clash(A, cloud(1000, 0, 900, 0.9)) && !clash(cloud(1000, 0, 900, 0.9), A))
+  ok('  but not when the upper one would cut through the lower one\'s wire legs',
+    clash(A, cloud(900, 0, 900, 0.9)))
+  // Clear of the wire either way here; only the 100 mm of air decides.
+  ok('  nor when they hang less than 100 mm of air apart, wire or no wire',
+    clash(A, cloud(1120, 150, 900, 0.40)) && !clash(A, cloud(1120, 150, 900, 0.50)))
+  ok('  the legs measured as a cone: from near the rim at the panel to over the centre at the ceiling',
+    LY.wireReach({ foot: 0.4, head: 0.05, top: 0.8 }, 0.8) === 0.4 && LY.wireReach({ foot: 0.4, head: 0.05, top: 0.8 }, 0) === 0.05
+    && Math.abs(LY.wireReach({ foot: 0.4, head: 0.05, top: 0.8 }, 0.4) - 0.225) < 1e-9
+    && LY.CLOUD_WIRES.circle[900][0] === 0.349 && LY.CLOUD_WIRES.triangle[1200][1] === 0.213)
+  ok('round clouds touch only where their discs do — not where the squares around them would',
+    !clash(A, cloud(1100, 1100, 900, 0.3)) && clash(A, cloud(800, 800, 900, 0.3)))
+  const baffle = { type: 'baffles', cell: [500, 500], ci: 1000, cj: 30, params: {} }
+  ok('a cloud and anything else that is not a cloud still clash as rectangles, whatever the heights',
+    clash(A, baffle) && !G.footprint(baffle, g0).layer && !!G.footprint(A, g0).layer)
+
+  // --- Colour Core on a cloud ------------------------------------------------------
+  const core = { shape: 'circle', size: 600, family: 'colour-core-fabric', colour: 'FB-NE-06_CC-06' }
+  // THEN OFF: "colour core fabric is not in clouds" — "we have to remove it".
+  // The crop below stays, unused, for a range that may come back.
+  ok('a cloud is no longer faced in Colour Core Fabric: not offered, and one saved in it opens in the Cloud Series, in its default colour',
+    CL.cloudIsColourCore(core) && !CL.CLOUD_FAMILIES.includes('colour-core-fabric')
+    && CL.reconcileCloud(core).family === 'cloud-series' && CL.reconcileCloud(core).colour === 'CL-01_Blue')
+  const ccSrc = fs.readFileSync('src/lib/colourCore.js', 'utf8')
+  const fn = ccSrc.slice(ccSrc.indexOf('export function cloudCoreTexture'), ccSrc.indexOf('export function surfaceTexture'))
+  ok('  cropped true to size, its own clone of the shared panel: across the 1200 mm side, down the 2800, centred',
+    /const rx = Math\.min\(1, lengthMm \/ PANEL_MM\.w\)/.test(fn) && /const ry = Math\.min\(1, widthMm \/ PANEL_MM\.l\)/.test(fn)
+    && /tex\.offset\.set\(\(1 - rx\) \/ 2, \(1 - ry\) \/ 2\)/.test(fn) && /const tex = src\.clone\(\)/.test(fn)
+    && /requestPanel\(key\)/.test(fn) && /thumbTexture\(key\)/.test(fn))
+  const finish = codeOf(fs.readFileSync('src/three/useCloudModel.js', 'utf8'))
+  ok('  painted on both faces, the thumbnail first and the panel when it lands, and freed with the cloud',
+    /if \(core\) \{/.test(finish) && /cloudCoreTexture\(colour, \{ lengthMm: plan\.length \* 1000, widthMm: plan\.width \* 1000 \}\)/.test(finish)
+    && /for \(const mat of \[parts\.panelMat, parts\.capMat\]\)/.test(finish) && /got\?\.texture\.dispose\(\)/.test(finish)
+    && /subscribeColourCore\(\(\) => setCores/.test(finish))
+  ok('  and picked with the baffles\' own Colour Core picker',
+    /\) : core \? \(\s*<>\s*<ColourCorePicker colour=\{p\.colour\} onChange=\{onChange\} \/>/.test(codeOf(fs.readFileSync('src/ui/CloudFields.jsx', 'utf8'))))
+
+  // --- the Sunburst cluster -----------------------------------------------------------
+  // (Arabian Spice and Coral Haze were Colour Core, off clouds since: the
+  // nearest Designer Textiles by colour, FB1 Rust 5 and Rust 3)
+  ok('the Sunburst cluster is the picture\'s five: two CL-05 prints, Designer Textile Yellow 5, Arabian Spice and Coral Haze (as FB1 Rust 5 and 3)',
+    JSON.stringify(SUNBURST.map((c) => [c.size, c.colour])) === JSON.stringify([[1200, 'CL-05_Red'], [900, 'FB4_Yellow_5'],
+      [1200, 'FB1_Rust_5'], [600, 'FB1_Rust_3'], [900, 'CL-05_Yellow']]))
+  reset()
+  S().setProduct('clouds')
+  const res = S().applyPreset('cloud-sunburst')
+  const sun = S().items
+  const gR = S().grid()
+  ok('  all five placed, finished as labelled', res.placed === 5 && res.skipped === 0
+    && sun.every((it, i) => it.params.colour === SUNBURST[i].colour && it.params.size === SUNBURST[i].size && it.params.shape === 'circle'
+      && it.params.drop === SUNBURST[i].drop), JSON.stringify(res))
+  ok('  as one group, named for the preset', new Set(sun.map((it) => it.groupId)).size === 1 && !!sun[0]?.groupId
+    && S().groups.length === 1 && S().groups[0].name === 'Sunburst cluster' && S().groups[0].id === sun[0].groupId)
+  const layers = sun.map((it) => G.footprint(it, gR).layer)
+  // All five placed, each with its layer — or the checks below FAIL rather
+  // than throw: a fault that drops a cloud must be reported, not crash the run.
+  const whole = layers.length === 5 && layers.every(Boolean)
+  const pairs = []
+  if (whole) for (let a = 0; a < layers.length; a++) for (let b = a + 1; b < layers.length; b++) pairs.push([a, b])
+  const overlapping = pairs.filter(([a, b]) => LY.planOverlap(layers[a], layers[b]))
+  ok('  layered as drawn: two pairs overlap in plan — the yellow fabric under the red print, the yellow print under Arabian Spice',
+    whole && JSON.stringify(overlapping) === '[[0,1],[2,4]]' && layers[1].top > layers[0].top && layers[4].top > layers[2].top,
+    JSON.stringify(overlapping))
+  ok('  and every pair is buildable: apart in height, and clear of each other\'s wires',
+    whole && pairs.every(([a, b]) => LY.layersClear(layers[a], layers[b])))
+  const cx = whole ? (Math.min(...layers.map((l) => l.cx - l.r)) + Math.max(...layers.map((l) => l.cx + l.r))) / 2 : NaN
+  const cz = whole ? (Math.min(...layers.map((l) => l.cz - l.r)) + Math.max(...layers.map((l) => l.cz + l.r))) / 2 : NaN
+  ok('  in the middle of the ceiling', whole && Math.abs(cx - gR.cols * gR.pitch / 2) < 0.05 && Math.abs(cz - gR.rows * gR.pitch / 2) < 0.05,
+    `${cx.toFixed(3)},${cz.toFixed(3)}`)
+  // Read from below, as the picture is: mirrored onto the plan, so that from
+  // the room — and on the card, shot from below — the red print is on the left
+  // and Arabian Spice on the right, the yellow fabric above them.
+  ok('  mirrored onto the plan, so from below it reads as the picture: the red print left, Arabian Spice right',
+    whole && layers[0].cx > layers[2].cx && layers[3].cx > layers[4].cx && layers[1].cz < layers[0].cz && layers[1].cz < layers[2].cz)
+  // A height change goes through the same rule: the red print lowered to the
+  // yellow fabric's height would put the two in each other.
+  const red = sun[0]
+  ok('a height change that would bring two layered clouds together is refused, like any clash',
+    whole && S().update(red.id, { params: { drop: 0.62 } }) === false && S().items[0].params.drop === 0.30)
+  ok('  one that keeps them clear is allowed',
+    whole && S().update(red.id, { params: { drop: 0.25 } }) === true && S().items[0].params.drop === 0.25)
+
+  // --- the Green trio -------------------------------------------------------------------
+  // A second picture, "now make this preset": a 600 in Designer Textile Green
+  // 5 drawn under a green CL-05 print 900 and a Designer Textile Green 6 1200.
+  const { GREEN_TRIO } = await import('../src/lib/presets.js')
+  ok('the Green trio is the picture\'s three: Designer Textile Green 5, the green CL-05 print, Designer Textile Green 6',
+    JSON.stringify(GREEN_TRIO.map((c) => [c.size, c.family, c.colour])) === JSON.stringify([[600, 'designer-textiles', 'FB3_Green_5'],
+      [900, 'cloud-series', 'CL-05_Green'], [1200, 'designer-textiles', 'FB1_Green_6']]))
+  reset()
+  S().setProduct('clouds')
+  const res3 = S().applyPreset('cloud-green-trio')
+  const trio = S().items
+  ok('  all three placed, finished as labelled, as one group named for the preset', res3.placed === 3 && res3.skipped === 0
+    && trio.every((it, i) => it.params.colour === GREEN_TRIO[i].colour && it.params.size === GREEN_TRIO[i].size
+      && it.params.shape === 'circle' && it.params.drop === GREEN_TRIO[i].drop)
+    && new Set(trio.map((it) => it.groupId)).size === 1 && !!trio[0]?.groupId && S().groups[0]?.name === 'Green trio',
+    JSON.stringify(res3))
+  const L3 = trio.map((it) => G.footprint(it, gR).layer)
+  const whole3 = L3.length === 3 && L3.every(Boolean)
+  const lap = (a, b) => whole3 && LY.planOverlap(L3[a], L3[b])
+  ok('  layered as drawn: the 600 overlaps both, and hangs above both; the 900 and the 1200 do not touch',
+    whole3 && lap(0, 1) && lap(0, 2) && !lap(1, 2) && L3[0].top < L3[1].top && L3[0].top < L3[2].top)
+  ok('  and every pair is buildable: apart in height, and clear of each other\'s wires',
+    whole3 && LY.layersClear(L3[0], L3[1]) && LY.layersClear(L3[0], L3[2]) && LY.layersClear(L3[1], L3[2]))
+  // The 1200 reaches far under the 600 — further than its own legs reach at
+  // its panel — so it is the height that keeps the 600 out of them.
+  ok('  the 1200 clears the 600 only by the 600 hanging high: lowered to its own top, its legs would cut it',
+    whole3 && !LY.layersClear({ ...L3[0], top: L3[2].top - 0.15, bottom: L3[2].top - 0.10 }, L3[2]))
+  const cx3 = whole3 ? (Math.min(...L3.map((l) => l.cx - l.r)) + Math.max(...L3.map((l) => l.cx + l.r))) / 2 : NaN
+  const cz3 = whole3 ? (Math.min(...L3.map((l) => l.cz - l.r)) + Math.max(...L3.map((l) => l.cz + l.r))) / 2 : NaN
+  ok('  in the middle of the ceiling', whole3 && Math.abs(cx3 - gR.cols * gR.pitch / 2) < 0.06 && Math.abs(cz3 - gR.rows * gR.pitch / 2) < 0.06,
+    `${cx3.toFixed(3)},${cz3.toFixed(3)}`)
+  // From below, as drawn: the print up and to the right of the 600, the
+  // 1200 under it — so on the plan, seen from above, the print is to the LEFT.
+  ok('  mirrored onto the plan, so from below it reads as the picture: the print to the right of the 600, the 1200 below it',
+    whole3 && L3[1].cx < L3[0].cx && L3[1].cz < L3[0].cz && L3[2].cz > L3[0].cz && Math.abs(L3[2].cx - L3[0].cx) < 0.06)
+
+  // --- the Rust steps ---------------------------------------------------------------------
+  // A third picture, "this now?": SQUARES — a red CL-05 print 600, a Designer
+  // Textile Rust 4 900, a Colour Core Oat 600 — the Oat drawn over the print's
+  // lower corner and the 900 over the Oat's upper one.
+  const { RUST_STEPS } = await import('../src/lib/presets.js')
+  ok('the Rust steps are the picture\'s three squares: the red CL-05 print, Designer Textile Rust 4, Colour Core Oat',
+    JSON.stringify(RUST_STEPS.map((c) => [c.shape, c.size, c.family, c.colour])) === JSON.stringify([['square', 600, 'cloud-series', 'CL-05_Red'],
+      ['square', 900, 'designer-textiles', 'FB2_Rust_4'], ['square', 600, 'designer-textiles', 'FB1_Neutral_11']]))
+  reset()
+  S().setProduct('clouds')
+  const res4 = S().applyPreset('cloud-rust-steps')
+  const steps = S().items
+  ok('  all three placed, square, finished as labelled, as one group named for the preset', res4.placed === 3 && res4.skipped === 0
+    && steps.every((it, i) => it.params.colour === RUST_STEPS[i].colour && it.params.size === RUST_STEPS[i].size
+      && it.params.shape === 'square' && it.params.drop === RUST_STEPS[i].drop)
+    && new Set(steps.map((it) => it.groupId)).size === 1 && !!steps[0]?.groupId && S().groups[0]?.name === 'Rust steps',
+    JSON.stringify(res4))
+  const L4 = steps.map((it) => G.footprint(it, gR).layer)
+  const whole4 = L4.length === 3 && L4.every(Boolean)
+  const lap4 = (a, b) => whole4 && LY.planOverlap(L4[a], L4[b])
+  // [0] the print, [1] the Rust 900, [2] the Oat.
+  ok('  stacked as drawn: the print over the Oat over the 900 — the print highest, the 900 lowest — and the print and 900 apart',
+    whole4 && lap4(0, 2) && lap4(2, 1) && !lap4(0, 1) && L4[0].top < L4[2].top && L4[2].top < L4[1].top && L4.every((l) => l.r == null))
+  ok('  and every pair is buildable: apart in height, and clear of each other\'s wires',
+    whole4 && LY.layersClear(L4[0], L4[2]) && LY.layersClear(L4[2], L4[1]) && LY.layersClear(L4[0], L4[1]))
+  // The print's overlap sits well inside the Oat's legs at its panel: it is
+  // the height that keeps the print out of them. The Oat's sits only just
+  // inside the 900's, and the 100 mm of air keeps it clear at any height.
+  ok('  the print clears the Oat\'s legs only by hanging high: lowered to 100 mm above it, they would cut it',
+    whole4 && !LY.layersClear({ ...L4[0], top: L4[2].top - 0.15, bottom: L4[2].top - 0.10 }, L4[2]))
+  ok('  the Oat clears the 900\'s at any height 100 mm of air allows, though not right on top of it',
+    whole4 && LY.layersClear({ ...L4[2], top: L4[1].top - 0.15, bottom: L4[1].top - 0.10 }, L4[1])
+    && LY.wireReach(L4[1], L4[1].top) + LY.WIRE_MARGIN_M > Math.hypot(Math.max(0, Math.abs(L4[2].cx - L4[1].cx) - L4[2].hx), Math.max(0, Math.abs(L4[2].cz - L4[1].cz) - L4[2].hz)))
+  const cx4 = whole4 ? (Math.min(...L4.map((l) => l.cx - l.hx)) + Math.max(...L4.map((l) => l.cx + l.hx))) / 2 : NaN
+  const cz4 = whole4 ? (Math.min(...L4.map((l) => l.cz - l.hz)) + Math.max(...L4.map((l) => l.cz + l.hz))) / 2 : NaN
+  ok('  in the middle of the ceiling', whole4 && Math.abs(cx4 - gR.cols * gR.pitch / 2) < 0.06 && Math.abs(cz4 - gR.rows * gR.pitch / 2) < 0.06,
+    `${cx4.toFixed(3)},${cz4.toFixed(3)}`)
+  // From below, as drawn: the print left, the 900 right, the Oat under both —
+  // so on the plan, seen from above, the print is to the RIGHT.
+  ok('  mirrored onto the plan, so from below it reads as the picture: the print left of the 900, the Oat below them',
+    whole4 && L4[0].cx > L4[1].cx && L4[2].cz > L4[0].cz && L4[2].cz > L4[1].cz && L4[2].cx < L4[0].cx && L4[2].cx > L4[1].cx)
+
+  // --- hexagons measured as hexagons -----------------------------------------------------
+  // A fourth picture, "make this preset in clouds": five HEXAGONS that nest
+  // against each other. As boxes they overlapped where the drawing has air
+  // between them, and the one real overlap reached the 900's wire as though
+  // the 600's box corner were really there.
+  const hexA = (i, j, size, drop, rot) => ({ type: 'clouds', cell: [i, j], ci: { 600: 586, 900: 884, 1200: 1046 }[size],
+    cj: { 600: 677, 900: 1020, 1200: 1208 }[size], rot, params: { shape: 'hexagon', size, drop } })
+  const H1 = G.footprint(hexA(0, 0, 1200, 0.3), g0).layer
+  ok('a hexagon cloud\'s layer says it is a hexagon, corners along its long side; a square\'s does not',
+    H1?.hex === true && LY.hexOutline(H1).length === 6 && Math.abs(LY.hexOutline(H1)[0][0] - H1.cx) < 1e-9
+    && Math.abs(LY.hexOutline(H1)[0][1] - (H1.cz - H1.hz)) < 1e-9
+    && G.footprint({ type: 'clouds', cell: [0, 0], ci: 1197, cj: 1197, params: { shape: 'square', size: 1200, drop: 0.3 } }, g0).layer?.hex === false)
+  // Honeycombed, slanted edge to slanted edge 50 mm apart: their boxes
+  // overlap by 498 x 259 mm. 50 mm into each other instead, they clash.
+  ok('  two hexagons whose boxes overlap but whose outlines do not may hang side by side at one height',
+    !clash(hexA(0, 0, 1200, 0.3), hexA(548, 949, 1200, 0.3)) && clash(hexA(0, 0, 1200, 0.3), hexA(498, 863, 1200, 0.3)))
+  ok('  a round cloud under a hexagon\'s middle overlaps it, however small; beside its flat side, clear of it, it does not',
+    LY.planOverlap(H1, { cx: H1.cx, cz: H1.cz, r: 0.295 }) && !LY.planOverlap(H1, { cx: H1.cx + H1.hx + 0.3, cz: H1.cz, r: 0.295 }))
+  const Q90 = G.footprint(hexA(0, 0, 1200, 0.3, 90), g0).layer
+  const Q45 = G.footprint(hexA(0, 0, 1200, 0.3, 45), g0).layer
+  ok('  turned a quarter, its corners lie across; turned 45 degrees, it is measured as itself turned, inside the box around it',
+    Q90?.hex === true && Q90.hx > Q90.hz && Math.abs(LY.hexOutline(Q90)[0][0] - (Q90.cx - Q90.hx)) < 1e-9 && Math.abs(LY.hexOutline(Q90)[0][1] - Q90.cz) < 1e-9
+    && Q45?.hex === true && Math.abs(LY.hexOutline(Q45)[0][0] - (Q45.cx - 0.604 * Math.SQRT1_2)) < 1e-6 && Math.abs(LY.hexOutline(Q45)[0][1] - (Q45.cz - 0.604 * Math.SQRT1_2)) < 1e-6
+    && LY.hexOutline(Q45).every(([x, z]) => Math.abs(x - Q45.cx) <= Q45.hx + 1e-9 && Math.abs(z - Q45.cz) <= Q45.hz + 1e-9))
+  ok('  and the wire is measured from the hexagon: a lower cloud\'s legs clear an upper hexagon whose box they would cut',
+    H1 && LY.planOverlap(H1, { cx: H1.cx + 0.45, cz: H1.cz + 0.55, hx: 0.3, hz: 0.3, r: null, hex: false })
+    && LY.layersClear({ ...H1, top: 0.25, bottom: 0.30 }, { cx: H1.cx + 0.45, cz: H1.cz + 0.55, hx: 0.3, hz: 0.3, r: null, hex: false, top: 0.9, bottom: 0.95, foot: 0.3, head: 0.05 })
+    && !LY.layersClear({ ...H1, hex: false, top: 0.25, bottom: 0.30 }, { cx: H1.cx + 0.45, cz: H1.cz + 0.55, hx: 0.3, hz: 0.3, r: null, hex: false, top: 0.9, bottom: 0.95, foot: 0.3, head: 0.05 }))
+
+  // --- the Green hive ---------------------------------------------------------------------
+  // The picture's five, labelled: a 600 and a 1200 in Green-CL-H-04, and a
+  // 600, 900 and 1200 in Designer Textile Green 5, FB5. The 900 is drawn over
+  // the 600 print's lower corner.
+  const { GREEN_HIVE } = await import('../src/lib/presets.js')
+  ok('the Green hive is the picture\'s five hexagons: two green CL-04 prints and three Designer Textile Green 5, FB5',
+    JSON.stringify(GREEN_HIVE.map((c) => [c.shape, c.size, c.family, c.colour])) === JSON.stringify([
+      ['hexagon', 600, 'cloud-series', 'CL-04_Green'], ['hexagon', 900, 'designer-textiles', 'FB5_Green_5'],
+      ['hexagon', 1200, 'cloud-series', 'CL-04_Green'], ['hexagon', 600, 'designer-textiles', 'FB5_Green_5'],
+      ['hexagon', 1200, 'designer-textiles', 'FB5_Green_5']]))
+  reset()
+  S().setProduct('clouds')
+  const res5 = S().applyPreset('cloud-green-hive')
+  const hive = S().items
+  ok('  all five placed, hexagons, finished as labelled, unturned, as one group named for the preset', res5.placed === 5 && res5.skipped === 0
+    && hive.every((it, i) => it.params.colour === GREEN_HIVE[i].colour && it.params.size === GREEN_HIVE[i].size
+      && it.params.shape === 'hexagon' && it.params.drop === GREEN_HIVE[i].drop && !it.rot)
+    && new Set(hive.map((it) => it.groupId)).size === 1 && !!hive[0]?.groupId && S().groups[0]?.name === 'Green hive',
+    JSON.stringify(res5))
+  const L5 = hive.map((it) => G.footprint(it, gR).layer)
+  const whole5 = L5.length === 5 && L5.every((l) => l?.hex)
+  const pairs5 = []
+  if (whole5) for (let a = 0; a < 5; a++) for (let b = a + 1; b < 5; b++) pairs5.push([a, b])
+  const boxLap = (a, b) => Math.abs(L5[a].cx - L5[b].cx) < L5[a].hx + L5[b].hx && Math.abs(L5[a].cz - L5[b].cz) < L5[a].hz + L5[b].hz
+  // [0] the 600 print, [1] the 900, [2] the 1200 print, [3] the 600 fabric, [4] the 1200 fabric.
+  ok('  one pair overlaps, as drawn: the 900 under the 600 print, the print hung higher',
+    whole5 && JSON.stringify(pairs5.filter(([a, b]) => LY.planOverlap(L5[a], L5[b]))) === '[[0,1]]' && L5[0].top < L5[1].top,
+    whole5 ? JSON.stringify(pairs5.filter(([a, b]) => LY.planOverlap(L5[a], L5[b]))) : 'not placed')
+  ok('  the 900 and the 1200 fabric, and the 1200 print and the 600 fabric, overlap only as boxes — nested, not touching',
+    whole5 && boxLap(1, 4) && boxLap(2, 3) && !LY.planOverlap(L5[1], L5[4]) && !LY.planOverlap(L5[2], L5[3]))
+  ok('  and every pair is buildable: apart in height, and clear of each other\'s wires',
+    whole5 && pairs5.every(([a, b]) => LY.layersClear(L5[a], L5[b])))
+  ok('  the 900 clears the print only by hanging low: raised to 500 mm, its legs would cut the print',
+    whole5 && !LY.layersClear(L5[0], { ...L5[1], top: 0.5, bottom: 0.55 }))
+  const cx5 = whole5 ? (Math.min(...L5.map((l) => l.cx - l.hx)) + Math.max(...L5.map((l) => l.cx + l.hx))) / 2 : NaN
+  const cz5 = whole5 ? (Math.min(...L5.map((l) => l.cz - l.hz)) + Math.max(...L5.map((l) => l.cz + l.hz))) / 2 : NaN
+  ok('  in the middle of the ceiling', whole5 && Math.abs(cx5 - gR.cols * gR.pitch / 2) < 0.06 && Math.abs(cz5 - gR.rows * gR.pitch / 2) < 0.06,
+    `${cx5.toFixed(3)},${cz5.toFixed(3)}`)
+  // From below, as drawn: the prints top-left (600) and right (1200), the
+  // fabric 1200 bottom-left and 600 bottom-right — so on the plan, seen from
+  // above, left and right swap.
+  ok('  mirrored onto the plan, so from below it reads as the picture: the 1200 print right of the 900, the 1200 fabric below it on the left',
+    whole5 && L5[2].cx < L5[1].cx && L5[4].cx > L5[2].cx && L5[3].cx < L5[4].cx && L5[0].cz < L5[1].cz && L5[4].cz > L5[1].cz && L5[3].cz > L5[2].cz)
+
+  // --- triangles measured as triangles, hung from where their legs meet -----------------
+  // A fifth picture, "now this": four triangles, layered. A triangle hangs from
+  // four legs meeting over a point toward its flat side (189 mm off centre on
+  // the 1200), not from a cone round its centre 213 mm wide at the ceiling.
+  const triA = (i, j, size, drop, rot) => ({ type: 'clouds', cell: [i, j], ci: { 900: 901, 1200: 1166 }[size],
+    cj: { 900: 804, 1200: 1040 }[size], rot, params: { shape: 'triangle', size, drop } })
+  const T0 = G.footprint(triA(0, 0, 1200, 0.3, 0), g0).layer
+  ok('a triangle\'s layer says which way it points: the 1200 file at +z, the 900 at -z; turned, with it, at 45 degrees too',
+    JSON.stringify(T0?.tri) === '[0,1]' && JSON.stringify(G.footprint(triA(0, 0, 900, 0.3, 0), g0).layer?.tri) === '[0,-1]'
+    && JSON.stringify(G.footprint(triA(0, 0, 1200, 0.3, 180), g0).layer?.tri) === '[0,-1]'
+    && JSON.stringify(G.footprint(triA(0, 0, 1200, 0.3, 90), g0).layer?.tri) === '[1,0]'
+    && JSON.stringify(G.footprint(triA(0, 0, 1200, 0.3, 45), g0).layer?.tri) === '[0.707107,0.707107]'
+    && LY.TRIANGLE_BRIDLE[1200].apex === 1 && LY.TRIANGLE_BRIDLE[900].apex === -1)
+  // The panel is an equilateral triangle rounded at its corners: from the box,
+  // r = 113 mm on the 1200. Every point of it lies inside the outline, and the
+  // middle of a straight side lies ON it — 10 mm further out is outside.
+  const rr = (1.04 - 1.166 * Math.sqrt(3) / 2) / (2 - Math.sqrt(3))
+  const s0 = 1.166 - 2 * rr
+  const apexZ = 1.04 - rr
+  const T0c = [[0.583, apexZ], [0.583 - s0 / 2, apexZ - s0 * Math.sqrt(3) / 2], [0.583 + s0 / 2, apexZ - s0 * Math.sqrt(3) / 2]]
+  const rim = []
+  for (const [x, z] of T0c) for (let a = 0; a < 360; a += 5) rim.push([x + rr * Math.cos(a * Math.PI / 180), z + rr * Math.sin(a * Math.PI / 180)])
+  const sideMid = [(T0c[0][0] + T0c[2][0]) / 2 + rr * Math.cos(Math.PI / 6), (T0c[0][1] + T0c[2][1]) / 2 + rr * Math.sin(Math.PI / 6)]
+  const inT = (x, z) => LY.planOverlap(T0, { cx: x, cz: z, r: 1e-6 })
+  ok('  its outline holds the whole rounded panel, and no more than that along its straight sides',
+    !!T0?.tri && LY.triOutline(T0).length === 6 && Math.abs(rr - 0.1127) < 0.001 && rim.every(([x, z]) => inT(x, z) || (x < -1e-9 || x > 1.166 + 1e-9 || z < -1e-9 || z > 1.04 + 1e-9))
+    && rim.filter(([x, z]) => x >= 0 && x <= 1.166 && z >= 0 && z <= 1.04).length > 100
+    && inT(sideMid[0] - 0.001, sideMid[1] - 0.001) && !inT(sideMid[0] + 0.01 * Math.cos(Math.PI / 6), sideMid[1] + 0.01 * Math.sin(Math.PI / 6)))
+  // Nested in a strip, one up and one down: 780 mm apart their straight sides
+  // are 43 mm clear (their boxes overlap by 386 mm); 700 apart, 26 mm into each other.
+  ok('  two triangles nested point to flat may hang side by side at one height, until their straight sides meet',
+    !clash(triA(0, 0, 1200, 0.3, 0), triA(780, 0, 1200, 0.3, 180)) && clash(triA(0, 0, 1200, 0.3, 0), triA(700, 0, 1200, 0.3, 180)))
+  ok('  its wire is measured from where its legs meet: 189 mm toward the flat side of a 1200, turned with it',
+    !!T0 && Math.abs(T0.wz - T0.cz + 0.189) < 1e-9 && Math.abs(T0.wx - T0.cx) < 1e-9
+    && Math.abs(G.footprint(triA(0, 0, 1200, 0.3, 180), g0).layer.wz - T0.cz - 0.189) < 1e-9
+    && ((q) => Math.abs(q.wx - q.cx + 0.189) < 1e-9 && Math.abs(q.wz - q.cz) < 1e-9)(G.footprint(triA(0, 0, 1200, 0.3, 90), g0).layer)
+    && T0.head === LY.TRIANGLE_BRIDLE[1200].head && T0.foot === LY.TRIANGLE_BRIDLE[1200].foot)
+  // A 600 square hung high, 120 mm past the 1200's point side of its centre:
+  // the old cone (213 mm round the centre at the ceiling) went through it; the
+  // legs, meeting 189 mm the other way, clear it.
+  const sq = { cx: T0.cx - 0.3, cz: T0.cz + 0.12 + 0.3, hx: 0.3, hz: 0.3, r: null, hex: false, tri: null, top: 0.2, bottom: 0.25 }
+  ok('  so a cloud hung above, near its centre on the point side, clears legs that the cone round its centre would have cut',
+    !!T0 && LY.planOverlap(sq, T0) && LY.layersClear(sq, { ...T0, top: 0.9, bottom: 0.95 })
+    && !LY.layersClear(sq, { ...T0, top: 0.9, bottom: 0.95, wx: T0.cx, wz: T0.cz, foot: LY.CLOUD_WIRES.triangle[1200][0], head: LY.CLOUD_WIRES.triangle[1200][1] }))
+
+  // --- the Blue triangles ------------------------------------------------------------------
+  // The picture's four: 1200 prints in Blue-CL-T-05, top right and bottom
+  // left; 900s in Designer Textile Blue 6, FB5, one pointing down on the left,
+  // one bottom right.
+  const { BLUE_TRIANGLES } = await import('../src/lib/presets.js')
+  ok('the Blue triangles are the picture\'s four: two blue CL-05 prints and two Designer Textile Blue 6, FB5 — three turned half round',
+    JSON.stringify(BLUE_TRIANGLES.map((c) => [c.shape, c.size, c.family, c.colour, c.rot ?? 0])) === JSON.stringify([
+      ['triangle', 1200, 'cloud-series', 'CL-05_Blue', 180], ['triangle', 900, 'designer-textiles', 'FB5_Blue_6', 180],
+      ['triangle', 1200, 'cloud-series', 'CL-05_Blue', 180], ['triangle', 900, 'designer-textiles', 'FB5_Blue_6', 0]]))
+  reset()
+  S().setProduct('clouds')
+  const res6 = S().applyPreset('cloud-blue-triangles')
+  const tris = S().items
+  ok('  all four placed, turned as listed, finished as labelled, as one group named for the preset', res6.placed === 4 && res6.skipped === 0
+    && tris.every((it, i) => it.params.colour === BLUE_TRIANGLES[i].colour && it.params.size === BLUE_TRIANGLES[i].size
+      && it.params.shape === 'triangle' && it.params.drop === BLUE_TRIANGLES[i].drop && (it.rot ?? 0) === (BLUE_TRIANGLES[i].rot ?? 0))
+    && new Set(tris.map((it) => it.groupId)).size === 1 && !!tris[0]?.groupId && S().groups[0]?.name === 'Blue triangles',
+    JSON.stringify(res6))
+  const L6 = tris.map((it) => G.footprint(it, gR).layer)
+  const whole6 = L6.length === 4 && L6.every((l) => l?.tri)
+  // [0] the top print, [1] the 900 pointing down, [2] the bottom print, [3] the bottom-right 900.
+  ok('  from below, three point up and the left 900 down — on the plan, up is -z',
+    whole6 && JSON.stringify(L6.map((l) => l.tri)) === '[[0,-1],[0,1],[0,-1],[0,-1]]', whole6 ? JSON.stringify(L6.map((l) => l.tri)) : 'not placed')
+  const pairs6 = []
+  if (whole6) for (let a = 0; a < 4; a++) for (let b = a + 1; b < 4; b++) pairs6.push([a, b])
+  ok('  three pairs overlap, as drawn: the top print on the 900, the 900 on the bottom print, the bottom print and the other 900',
+    whole6 && JSON.stringify(pairs6.filter(([a, b]) => LY.planOverlap(L6[a], L6[b]))) === '[[0,1],[1,2],[2,3]]',
+    whole6 ? JSON.stringify(pairs6.filter(([a, b]) => LY.planOverlap(L6[a], L6[b]))) : 'not placed')
+  ok('  and every pair is buildable: apart in height, and clear of each other\'s wires',
+    whole6 && pairs6.every(([a, b]) => LY.layersClear(L6[a], L6[b])))
+  ok('  the top print hangs under the 900, as drawn; the bottom print lowest of all, under both 900s',
+    whole6 && L6[0].top > L6[1].top && L6[2].top > L6[1].top && L6[2].top > L6[3].top && L6[2].top >= Math.max(...L6.map((l) => l.top)))
+  // Why the bottom print is lowest, though the picture draws both 900s over
+  // it: hung under it, either 900's legs would start over its point.
+  ok('  because the 900s cannot hang under the bottom print: their legs would start inside it',
+    whole6 && !LY.layersClear({ ...L6[1], top: 0.95, bottom: 1.0 }, L6[2]) && !LY.layersClear({ ...L6[3], top: 0.95, bottom: 1.0 }, L6[2])
+    && !LY.layersClear({ ...L6[1], top: 1.4, bottom: 1.45 }, { ...L6[2], top: 0.25, bottom: 0.30 }))
+  // Why the top print and the 900 are 110 mm further apart each than drawn:
+  // back where the picture has them, neither could hang under the other.
+  const drawn = (l, dx) => ({ ...l, cx: l.cx + dx, wx: l.wx + dx })
+  const A0 = whole6 ? drawn(L6[0], 0.11) : null
+  const B0 = whole6 ? drawn(L6[1], -0.11) : null
+  ok('  and the top print and the 900 are moved apart: where drawn, neither can hang under the other at any height',
+    whole6 && [[0.25, 0.85], [0.25, 1.5], [0.85, 0.25], [1.5, 0.25]].every(([a, b]) => !LY.layersClear({ ...A0, top: a, bottom: a + 0.05 }, { ...B0, top: b, bottom: b + 0.05 })))
+  const cx6 = whole6 ? (Math.min(...L6.map((l) => l.cx - l.hx)) + Math.max(...L6.map((l) => l.cx + l.hx))) / 2 : NaN
+  const cz6 = whole6 ? (Math.min(...L6.map((l) => l.cz - l.hz)) + Math.max(...L6.map((l) => l.cz + l.hz))) / 2 : NaN
+  ok('  in the middle of the ceiling', whole6 && Math.abs(cx6 - gR.cols * gR.pitch / 2) < 0.06 && Math.abs(cz6 - gR.rows * gR.pitch / 2) < 0.06,
+    `${cx6.toFixed(3)},${cz6.toFixed(3)}`)
+  ok('  mirrored onto the plan, so from below it reads as the picture: the top print right of the 900, the bottom 900 right of the bottom print',
+    whole6 && L6[0].cx < L6[1].cx && L6[3].cx < L6[2].cx && L6[0].cz < L6[1].cz && L6[1].cz < L6[2].cz && L6[2].cz < L6[3].cz)
+  // --- the Rust pinwheel, the Amber trio, the Blue cascade --------------------------------
+  // Three more pictures, "the previous one and these two".
+  const PRx = await import('../src/lib/presets.js')
+  const outlinePts = (l) => (l.tri ? LY.triOutline(l) : l.hex ? LY.hexOutline(l) : [[l.cx - l.hx, l.cz - l.hz], [l.cx + l.hx, l.cz + l.hz]])
+  const placePicture = (key, list, name) => {
+    reset()
+    S().setProduct('clouds')
+    const res = S().applyPreset(key)
+    const its = S().items
+    const L = its.map((it) => G.footprint(it, gR).layer)
+    const whole = res.placed === list.length && res.skipped === 0 && L.length === list.length && L.every(Boolean)
+    const pairs = []
+    if (whole) for (let a = 0; a < L.length; a++) for (let b = a + 1; b < L.length; b++) pairs.push([a, b])
+    const laps = pairs.filter(([a, b]) => LY.planOverlap(L[a], L[b]))
+    const pts = whole ? L.flatMap(outlinePts) : []
+    const mid = whole ? [(Math.min(...pts.map((q) => q[0])) + Math.max(...pts.map((q) => q[0]))) / 2, (Math.min(...pts.map((q) => q[1])) + Math.max(...pts.map((q) => q[1]))) / 2] : [NaN, NaN]
+    ok(`${name}: all placed, finished, sized and turned as listed, as one group named for it`, whole
+      && its.every((it, i) => it.params.shape === list[i].shape && it.params.size === list[i].size && it.params.family === list[i].family
+        && it.params.colour === list[i].colour && it.params.drop === list[i].drop && (it.rot ?? 0) === (list[i].rot ?? 0))
+      && new Set(its.map((it) => it.groupId)).size === 1 && !!its[0]?.groupId && S().groups[0]?.name === name, JSON.stringify(res))
+    ok(`  ${name}: every pair buildable, and centred on the ceiling by its outline`, whole && pairs.every(([a, b]) => LY.layersClear(L[a], L[b]))
+      && Math.abs(mid[0] - gR.cols * gR.pitch / 2) < 0.05 && Math.abs(mid[1] - gR.rows * gR.pitch / 2) < 0.05, mid.map((v) => v.toFixed(3)).join(','))
+    return { L, whole, laps: JSON.stringify(laps) }
+  }
+
+  const PW = PRx.RUST_PINWHEEL
+  ok('the Rust pinwheel is the picture\'s five triangles: two red CL-04 prints, two Designer Textile Rust 4, Colour Core Coral Haze',
+    JSON.stringify(PW.map((c) => [c.size, c.colour, c.rot ?? 0])) === JSON.stringify([[1200, 'CL-04_Red', 270], [900, 'FB2_Rust_4', 270],
+      [900, 'FB1_Rust_3', 270], [1200, 'CL-04_Red', 0], [900, 'FB2_Rust_4', 225]]) && PW.every((c) => c.shape === 'triangle'))
+  const pw = placePicture('cloud-rust-pinwheel', PW, 'Rust pinwheel')
+  // From below: the top print points right (-x on the plan), the two 900s
+  // above and right point left (+x), the bottom print down (+z), the last
+  // down and to the left — the picture's 225 degrees.
+  ok('  each points as drawn, the last turned 45 degrees and measured as a triangle turned',
+    pw.whole && JSON.stringify(pw.L.map((l) => l.tri)) === '[[-1,0],[1,0],[1,0],[0,1],[0.707107,0.707107]]',
+    pw.whole ? JSON.stringify(pw.L.map((l) => l.tri)) : 'not placed')
+  // Measured as the box round its turned box (1.2 m square), the turned one
+  // would overlap the bottom print the picture has air beside.
+  // Each outline's narrow end (its first two points) lies the way `tri` says.
+  ok('  and each outline is drawn pointing that way, the turned one too',
+    pw.whole && pw.L.every((l) => { const o = LY.triOutline(l); const mx = (o[0][0] + o[1][0]) / 2 - l.cx; const mz = (o[0][1] + o[1][1]) / 2 - l.cz
+      const n = Math.hypot(mx, mz); return Math.abs(mx / n - l.tri[0]) < 1e-3 && Math.abs(mz / n - l.tri[1]) < 1e-3 }))
+  ok('  none touch, as drawn — though the turned one\'s footprint box reaches over the bottom print',
+    pw.whole && pw.laps === '[]' && LY.planOverlap({ ...pw.L[4], tri: null }, pw.L[3]))
+  ok('  mirrored onto the plan: the top print right of the top-left 900, Coral Haze right of the bottom print',
+    pw.whole && pw.L[0].cx < pw.L[1].cx && pw.L[2].cx < pw.L[3].cx && pw.L[3].cz > pw.L[0].cz && pw.L[4].cz > pw.L[2].cz)
+
+  const AT = PRx.AMBER_TRIO
+  ok('the Amber trio is the picture\'s three hexagons: Colour Core Straw (FB-CC-02), the yellow CL-05 print, Colour Core Coral Haze',
+    JSON.stringify(AT.map((c) => [c.shape, c.size, c.colour])) === JSON.stringify([['hexagon', 600, 'FB1_Neutral_10'], ['hexagon', 900, 'CL-05_Yellow'], ['hexagon', 900, 'FB1_Rust_3']]))
+  const at = placePicture('cloud-amber-trio', AT, 'Amber trio')
+  ok('  only the print and Coral Haze overlap, the print hung under it as drawn; at 550 mm its wire would cut Coral Haze',
+    at.whole && at.laps === '[[1,2]]' && at.L[1].top > at.L[2].top && !LY.layersClear({ ...at.L[1], top: 0.55, bottom: 0.6 }, at.L[2]), at.laps)
+  ok('  mirrored onto the plan: the print on the left from below, Straw and Coral Haze on the right',
+    at.whole && at.L[1].cx > at.L[0].cx && at.L[1].cx > at.L[2].cx && at.L[0].cz < at.L[1].cz && at.L[2].cz > at.L[1].cz)
+
+  const BC = PRx.BLUE_CASCADE
+  ok('the Blue cascade is the picture\'s seven squares, as DRAWN where the labels differ: a Smoke Blue 900 (labelled 600), the 900 a blue CL-04 print (labelled Mushroom)',
+    JSON.stringify(BC.map((c) => [c.size, c.colour])) === JSON.stringify([[600, 'FB1_Grey_7'], [1200, 'CL-04_Blue'], [900, 'FB1_Blue_3'],
+      [600, 'FB1_Grey_7'], [600, 'FB1_Grey_7'], [900, 'CL-04_Blue'], [600, 'FB1_Blue_3']]) && BC.every((c) => c.shape === 'square'))
+  const bc = placePicture('cloud-blue-cascade', BC, 'Blue cascade')
+  const T = (i) => bc.L[i].top
+  ok('  five overlaps, as drawn: the 1200 print and the top Mushroom, the print and the Smoke Blue 900, that and the middle Mushroom, the Mushroom and the 900 print, the 900 print and the bottom Smoke Blue',
+    bc.whole && bc.laps === '[[0,1],[1,2],[2,3],[3,5],[5,6]]', bc.laps)
+  ok('  hung as drawn but for one pair: the print under the top Mushroom, the Smoke Blue 900 under the middle Mushroom, the 900 print under it, the bottom Smoke Blue under the 900 print — and the 1200 print UNDER the Smoke Blue 900',
+    bc.whole && T(1) > T(0) && T(2) > T(3) && T(5) > T(3) && T(6) > T(5) && T(1) > T(2))
+  // Moved back to where the picture has them, wire and all.
+  const drawnAt = (l, dx, dz) => ({ ...l, cx: l.cx + dx, wx: l.wx + dx, cz: l.cz + dz, wz: l.wz + dz })
+  ok('  because, where drawn, the Smoke Blue 900 could not hang under the 1200 print at any height: its centre 75 mm from the print\'s edge',
+    bc.whole && [0.6, 0.85, 1.5, 2.5].every((d) => !LY.layersClear({ ...bc.L[1], top: 0.2, bottom: 0.25 }, { ...drawnAt(bc.L[2], -0.1, 0), top: d, bottom: d + 0.05 })))
+  ok('  and the bottom Smoke Blue is 100 mm lower than drawn: where drawn, it could not hang under the 900 print',
+    bc.whole && [0.85, 1.5].every((d) => !LY.layersClear(bc.L[5], { ...drawnAt(bc.L[6], 0, -0.1), top: d, bottom: d + 0.05 }))
+    && LY.layersClear(bc.L[5], bc.L[6]))
+  ok('  mirrored onto the plan: the 1200 print right of the top Mushroom from below, the far-left Mushroom furthest +x',
+    bc.whole && bc.L[1].cx < bc.L[0].cx && bc.L[4].cx === Math.max(...bc.L.map((l) => l.cx)) && bc.L[6].cz === Math.max(...bc.L.map((l) => l.cz)))
+
+  // --- the Blue rings and the Rose hexagons ---------------------------------------------
+  // "now these": two more pictures, and the Sunburst cluster's own again.
+  ok('the Sunburst cluster\'s picture, sent again, is not a second preset: every centre measured off it is within 11 mm of the Sunburst\'s',
+    PRESETS.filter((pr) => pr.key.startsWith('cloud-sunburst')).length === 1
+    && [[635, -286], [-42, -978], [-642, 187], [406, 784], [-339, 992]].every(([x, z], i) => Math.hypot(x - SUNBURST[i].at[0], z - SUNBURST[i].at[1]) < 11))
+  const BR = PRx.BLUE_RINGS
+  ok('the Blue rings are the picture\'s three circles: two blue CL-04 prints, 1200 and 900, and Designer Textile Blue 6, FB2',
+    JSON.stringify(BR.map((c) => [c.shape ?? 'circle', c.size, c.colour])) === JSON.stringify([['circle', 1200, 'CL-04_Blue'], ['circle', 900, 'FB2_Blue_6'], ['circle', 900, 'CL-04_Blue']]))
+  const br = placePicture('cloud-blue-rings', BR.map((c) => ({ shape: 'circle', ...c })), 'Blue rings')
+  ok('  one overlap, as drawn: the fabric under the 1200 print — clear of the print\'s wire from about 500 mm down, not at 450',
+    br.whole && br.laps === '[[0,1]]' && br.L[1].top > br.L[0].top && !LY.layersClear(br.L[0], { ...br.L[1], top: 0.45, bottom: 0.5 }), br.laps)
+  ok('  mirrored onto the plan: the fabric on the left from below, the 900 print under the 1200 on the right',
+    br.whole && br.L[1].cx > br.L[0].cx && br.L[1].cx > br.L[2].cx && br.L[2].cz > br.L[0].cz)
+  const RH = PRx.ROSE_HEXAGONS
+  ok('the Rose hexagons are the picture\'s four: two red CL-01 prints at 1200 and two Designer Textile Brown 4, FB4, at 600',
+    JSON.stringify(RH.map((c) => [c.shape, c.size, c.colour])) === JSON.stringify([['hexagon', 600, 'FB4_Brown_4'], ['hexagon', 1200, 'CL-01_Red'],
+      ['hexagon', 600, 'FB4_Brown_4'], ['hexagon', 1200, 'CL-01_Red']]))
+  const rh = placePicture('cloud-rose-hexagons', RH, 'Rose hexagons')
+  ok('  one overlap, as drawn: the lower print under the middle Brown; the top Brown and the upper print nest apart',
+    rh.whole && rh.laps === '[[2,3]]' && rh.L[3].top > rh.L[2].top && !LY.layersClear(rh.L[2], { ...rh.L[3], top: 0.6, bottom: 0.65 }), rh.laps)
+  ok('  mirrored onto the plan: the upper print on the right from below, the lower on the left',
+    rh.whole && rh.L[1].cx < rh.L[0].cx && rh.L[3].cx > rh.L[2].cx && rh.L[3].cz > rh.L[1].cz)
+
+  // --- the Blue arrows, the Teal sunburst, the Moss circles ------------------------------
+  // Three more pictures, sent with no words; the drawing over the label.
+  const BA = PRx.BLUE_ARROWS
+  ok('the Blue arrows are the picture\'s four triangles: two Colour Core Smoke Blue 900s and two blue CL-01 prints at 1200',
+    JSON.stringify(BA.map((c) => [c.shape, c.size, c.colour, c.rot ?? 0])) === JSON.stringify([['triangle', 900, 'FB1_Blue_3', 180],
+      ['triangle', 1200, 'CL-01_Blue', 270], ['triangle', 900, 'FB1_Blue_3', 270], ['triangle', 1200, 'CL-01_Blue', 270]]))
+  const ba = placePicture('cloud-blue-arrows', BA, 'Blue arrows')
+  // From below: the top Smoke Blue points down (+z), the prints right (-x),
+  // the middle Smoke Blue left (+x).
+  ok('  each points as drawn, and each Smoke Blue hangs under the print it is drawn over',
+    ba.whole && JSON.stringify(ba.L.map((l) => l.tri)) === '[[0,1],[-1,0],[1,0],[-1,0]]' && ba.laps === '[[0,1],[2,3]]'
+    && ba.L[0].top > ba.L[1].top && ba.L[2].top > ba.L[3].top, ba.whole ? JSON.stringify(ba.L.map((l) => l.tri)) + ba.laps : 'not placed')
+  const back = (l, dx) => ({ ...l, cx: l.cx + dx, wx: l.wx + dx })
+  ok('  the middle Smoke Blue and the bottom print are 75 mm further apart each: where drawn, neither could hang under the other',
+    ba.whole && [[0.2, 0.85], [0.2, 1.5], [0.85, 0.2], [1.5, 0.2]].every(([a, b]) =>
+      !LY.layersClear({ ...back(ba.L[2], -0.075), top: a, bottom: a + 0.05 }, { ...back(ba.L[3], 0.075), top: b, bottom: b + 0.05 })))
+  ok('  mirrored onto the plan: the prints to the right of their Smoke Blues from below', ba.whole && ba.L[1].cx > ba.L[0].cx && ba.L[2].cx > ba.L[3].cx && ba.L[3].cz > ba.L[2].cz)
+  const TS = PRx.TEAL_SUNBURST
+  ok('the Teal sunburst is the picture\'s four squares: the blue CL-05 print at 1200 and Designer Textile Blue 6, FB2, at 600, 900 and 600',
+    JSON.stringify(TS.map((c) => [c.shape, c.size, c.colour])) === JSON.stringify([['square', 1200, 'CL-05_Blue'], ['square', 600, 'FB2_Blue_6'],
+      ['square', 900, 'FB2_Blue_6'], ['square', 600, 'FB2_Blue_6']]))
+  const ts = placePicture('cloud-teal-sunburst', TS, 'Teal sunburst')
+  ok('  three overlaps, as drawn: the print under the left 600 and the right 900, the bottom 600 under the print',
+    ts.whole && ts.laps === '[[0,1],[0,2],[0,3]]' && ts.L[0].top > ts.L[1].top && ts.L[0].top > ts.L[2].top && ts.L[3].top > ts.L[0].top, ts.laps)
+  ok('  the bottom 600 is 75 mm lower than drawn: where drawn, it could not hang under the print above a metre down',
+    ts.whole && [0.8, 1.0].every((d) => !LY.layersClear(ts.L[0], { ...ts.L[3], cz: ts.L[3].cz - 0.075, wz: ts.L[3].wz - 0.075, top: d, bottom: d + 0.05 })))
+  ok('  mirrored onto the plan: the left 600 at +x, the right 900 at -x', ts.whole && ts.L[1].cx > ts.L[0].cx && ts.L[2].cx < ts.L[0].cx)
+  const MC = PRx.MOSS_CIRCLES
+  ok('the Moss circles are the picture\'s four, as DRAWN: the bottom one a 900 (labelled 600), Designer Textile Green 5 in FB2 and FB1, the green CL-01 print',
+    JSON.stringify(MC.map((c) => [c.size, c.colour])) === JSON.stringify([[600, 'FB2_Green_5'], [900, 'CL-01_Green'], [600, 'FB1_Green_5'], [900, 'FB2_Green_5']]))
+  const mc = placePicture('cloud-moss-circles', MC.map((c) => ({ shape: 'circle', ...c })), 'Moss circles')
+  ok('  one overlap, as drawn: the left 600 under the print — not at 350 mm',
+    mc.whole && mc.laps === '[[1,2]]' && mc.L[2].top > mc.L[1].top && !LY.layersClear(mc.L[1], { ...mc.L[2], top: 0.35, bottom: 0.4 }), mc.laps)
+  ok('  mirrored onto the plan: the left 600 at +x, the two on the right at -x', mc.whole && mc.L[2].cx > mc.L[1].cx && mc.L[0].cx < mc.L[1].cx && mc.L[3].cx < mc.L[1].cx)
+
+  // Only a composition from a picture turns a cloud, as its picture draws it;
+  // the five plain layouts, which laid theirs straight, are gone.
+  ok('  the five plain cloud layouts are gone; every cloud preset is a composition from a picture',
+    PRESETS.filter((pr) => pr.type === 'clouds' && !pr.turn).length === 0)
+}
+
+// ---------------------------------------------------------------------------
+section('SOFT WHITE EDGES ON EVERY CLOUD AND PEBBLE')
+{
+  // Asked for: "the edge lining and edges of all the clouds and pebble are to
+  // be soft white". A cloud panel is a cushion — flat face, rim rolling up to
+  // the board, a flat lip at the top on the hexagon and triangle — over a
+  // backing disc on the circle and square that was steel, their outline from
+  // below. All of that but the face was edge; then, on a screenshot of a
+  // cloud's band — A, the slope next to the face, C past it — "a should be
+  // filled with pattern, c should be white": the RIM printed, the lip at the
+  // top, the backing disc and the cap's sides soft white. Then "the clouds
+  // product (all of them) won't have a white border, only white edge": from
+  // below, the lip and the disc's overhang were a white ring round every
+  // cloud. So everything seen from below wears the finish — the rim, the lip,
+  // the disc's underside — and only the sides stay soft white.
+  const CLx = await import('../src/lib/clouds.js')
+  const { EDGE_FINISH, CLOUD_HARDWARE_FINISH: HW } = await import('../src/lib/catalog.js')
+  const PBx = await import('../src/lib/pebble.js')
+  ok('one edge finish, soft white — warm, and not pure white — shared by the clouds and the Pebble band',
+    EDGE_FINISH.hex === '#f1eee8' && EDGE_FINISH.hex !== '#ffffff' && EDGE_FINISH.metalness === 0
+    && PBx.PEBBLE_EDGE_COLOUR === EDGE_FINISH.hex)
+  ok('  the wire and the ceiling fixtures stay steel', HW.hex === '#808080')
+
+  // A cushion drawn by hand: a flat face, a gentle 15° roll beside it (still
+  // face), a 45° bevel, a vertical side, and a flat lip at the top.
+  const tris = []
+  const quad = (a, b, c, d) => tris.push(...a, ...b, ...c, ...a, ...c, ...d)
+  const t15 = Math.tan(Math.PI / 12) * 0.01
+  quad([-0.5, 0, -0.5], [0.5, 0, -0.5], [0.5, 0, 0.5], [-0.5, 0, 0.5])
+  quad([0.5, 0, -0.5], [0.51, t15, -0.5], [0.51, t15, 0.5], [0.5, 0, 0.5])
+  quad([0.51, t15, -0.5], [0.52, t15 + 0.01, -0.5], [0.52, t15 + 0.01, 0.5], [0.51, t15, 0.5])
+  quad([0.52, t15 + 0.01, -0.5], [0.52, 0.03, -0.5], [0.52, 0.03, 0.5], [0.52, t15 + 0.01, 0.5])
+  quad([0.52, 0.03, -0.5], [0.56, 0.03, -0.5], [0.56, 0.03, 0.5], [0.52, 0.03, 0.5])
+  const cushion = new THREE.BufferGeometry()
+  cushion.setAttribute('position', new THREE.BufferAttribute(new Float32Array(tris), 3))
+  cushion.setAttribute('uv', new THREE.BufferAttribute(new Float32Array((tris.length / 3) * 2), 2))
+  const cut = CLx.splitCloudEdge(cushion, [0, 0.03])
+  const count = (g) => (g ? g.index.count / 3 : 0)
+  ok('a panel splits at 20°: the face and its gentle roll stay face; the bevel, the side and the lip at the top are edge',
+    CLx.CLOUD_EDGE_TILT_DEG === 20 && CLx.CLOUD_LIP_HEIGHT === 0.9 && count(cut.face) === 4 && count(cut.edge) === 6
+    && !!cut.edge?.attributes.uv && !!cut.face?.attributes.uv,
+    `${count(cut.face)} face, ${count(cut.edge)} edge`)
+  ok('  and the edge in parts: the RIM — the bevel and the side, below the lip — and the LIP at the top, both mapped with the face; nothing past it',
+    count(cut.rim) === 4 && count(cut.lip) === 2 && cut.past === null && !!cut.rim?.attributes.uv && !!cut.lip?.attributes.uv
+    && count(cut.rim) + count(cut.lip) === count(cut.edge),
+    `${count(cut.rim)} rim, ${count(cut.lip)} lip, ${count(cut.past)} past`)
+  // The rim is what is REACHED from the face without crossing a lip ("its
+  // looking weird now": cut by height, the bevel's top slice went white and
+  // stepped at each corner; cut by facing, the triangle's roll past its lip
+  // printed a red line round the outside). So: the same cushion with a roll
+  // down past the lip, which is PAST the lip, not rim (the edge, soft white);
+  // and a cushion with no lip, only a sliver flat at the top of its roll,
+  // which is rim.
+  const build = (fn) => {
+    const ts = []
+    const q = (a, b, c, d) => ts.push(...a, ...b, ...c, ...a, ...c, ...d)
+    fn(q)
+    const geo = new THREE.BufferGeometry()
+    geo.setAttribute('position', new THREE.BufferAttribute(new Float32Array(ts), 3))
+    geo.setAttribute('uv', new THREE.BufferAttribute(new Float32Array((ts.length / 3) * 2), 2))
+    return geo
+  }
+  const rolled = build((q) => {
+    q([-0.5, 0, -0.5], [0.5, 0, -0.5], [0.5, 0, 0.5], [-0.5, 0, 0.5])
+    q([0.5, 0, -0.5], [0.52, 0.03, -0.5], [0.52, 0.03, 0.5], [0.5, 0, 0.5])
+    q([0.52, 0.03, -0.5], [0.56, 0.03, -0.5], [0.56, 0.03, 0.5], [0.52, 0.03, 0.5])
+    q([0.56, 0.03, -0.5], [0.57, 0.02, -0.5], [0.57, 0.02, 0.5], [0.56, 0.03, 0.5])
+  })
+  const rc = CLx.splitCloudEdge(rolled, [0, 0.03])
+  const sliver = build((q) => {
+    q([-0.5, 0, -0.5], [0.5, 0, -0.5], [0.5, 0, 0.5], [-0.5, 0, 0.5])
+    q([0.5, 0, -0.5], [0.52, 0.03, -0.5], [0.52, 0.03, 0.5], [0.5, 0, 0.5])
+    q([0.52, 0.03, -0.5], [0.5205, 0.03, -0.5], [0.5205, 0.03, 0.5], [0.52, 0.03, 0.5])
+  })
+  const sc = CLx.splitCloudEdge(sliver, [0, 0.03])
+  ok('  the rim is what is reached from the face up to a lip: a roll down past the lip is past it (white), the lip itself is lip; a sliver flat at the top of a roll with no lip is rim',
+    CLx.CLOUD_LIP_MIN_SHARE === 0.02 && count(rc.rim) === 2 && count(rc.lip) === 2 && count(rc.past) === 2
+    && count(sc.rim) === 4 && sc.lip === null && sc.past === null,
+    `${count(rc.rim)} rim / ${count(rc.lip)} lip / ${count(rc.past)} past; sliver ${count(sc.rim)} rim / ${count(sc.lip)} lip / ${count(sc.past)} past`)
+  const capCut = CLx.splitCloudEdge(cushion, null)
+  ok('  a cap (no lip measured) keeps its flat top as face — it is the panel\'s back — and gives up only its sides',
+    count(capCut.face) === 6 && count(capCut.edge) === 4 && capCut.lip === null && capCut.past === null, `${count(capCut.face)} face, ${count(capCut.edge)} edge`)
+  const box = (a, b) => new THREE.Box3(new THREE.Vector3(...a), new THREE.Vector3(...b))
+  const panelBox = box([-0.3, 0, -0.3], [0.3, 0.02, 0.3])
+  ok('the backing disc is told from the fixture: on the panel\'s top and as wide, not 100 mm across up the cable',
+    CLx.isBackingDisc(box([-0.31, 0.02, -0.31], [0.31, 0.023, 0.31]), panelBox)
+    && !CLx.isBackingDisc(box([-0.05, 0.5, -0.05], [0.05, 0.52, 0.05]), panelBox)
+    && !CLx.isBackingDisc(box([-0.31, 0.3, -0.31], [0.31, 0.303, 0.31]), panelBox))
+
+  // The disc, drawn as the square's files draw it: a full top, four sides, and
+  // an underside that is only a FRAME round where the panel sits — square
+  // inner corners, where the panel's are rounded, so the ceiling showed
+  // through at each corner. Its underside is its top, turned over.
+  const disc = build((q) => {
+    q([-0.31, 0.003, 0.31], [0.31, 0.003, 0.31], [0.31, 0.003, -0.31], [-0.31, 0.003, -0.31])
+    q([-0.31, 0, -0.31], [0.31, 0, -0.31], [0.31, 0, -0.29], [-0.31, 0, -0.29])
+    q([-0.31, 0, 0.29], [0.31, 0, 0.29], [0.31, 0, 0.31], [-0.31, 0, 0.31])
+    q([0.31, 0, -0.31], [0.31, 0.003, -0.31], [0.31, 0.003, 0.31], [0.31, 0, 0.31])
+  })
+  const facing = (g) => {
+    const pos = g.attributes.position; const idx = g.index ? g.index.array : Array.from({ length: pos.count }, (_, i) => i)
+    const out = { down: 0, up: 0, side: 0, plan: 0, ys: new Set() }
+    const a = new THREE.Vector3(); const b = new THREE.Vector3(); const c = new THREE.Vector3()
+    for (let t = 0; t < idx.length; t += 3) {
+      a.fromBufferAttribute(pos, idx[t]); b.fromBufferAttribute(pos, idx[t + 1]); c.fromBufferAttribute(pos, idx[t + 2])
+      for (const v of [a, b, c]) out.ys.add(+v.y.toFixed(6))
+      const n = b.clone().sub(a).cross(c.clone().sub(a)); const y = n.y / n.length()
+      out[y < -0.9 ? 'down' : y > 0.9 ? 'up' : 'side']++
+      out.plan += Math.abs(n.y) / 2
+    }
+    return out
+  }
+  const du = CLx.splitUnderside(disc)
+  const under = du.under && facing(du.under)
+  const rest = du.rest && facing(du.rest)
+  ok('the backing disc\'s underside is its whole top, turned over and laid at its bottom; the file\'s frame is dropped, and the side and top stay',
+    !!under && under.down === 2 && under.up === 0 && under.side === 0 && Math.abs(under.plan - 0.62 * 0.62) < 1e-6
+    && under.ys.size === 1 && under.ys.has(0) && !!rest && rest.up === 2 && rest.side === 2 && rest.down === 0,
+    JSON.stringify({ under: under && { ...under, ys: [...under.ys] }, rest: rest && { ...rest, ys: undefined } }))
+  const noTop = build((q) => {
+    q([-0.31, 0, -0.31], [0.31, 0, -0.31], [0.31, 0, -0.29], [-0.31, 0, -0.29])
+    q([0.31, 0, -0.31], [0.31, 0.003, -0.31], [0.31, 0.003, 0.31], [0.31, 0, 0.31])
+  })
+  const nt = CLx.splitUnderside(noTop)
+  ok('  a disc with no top keeps its own underside',
+    !!nt.under && facing(nt.under).down === 2 && facing(nt.rest).side === 2)
+  // Mapped by the PANEL's plan, not its own: a 0.62 disc under a 0.6 panel
+  // reads past 0..1 by its overhang, where the panel's own picture lines up.
+  const panelGeo = build((q) => q([-0.3, 0, -0.3], [0.3, 0, -0.3], [0.3, 0, 0.3], [-0.3, 0, 0.3]))
+  const frame = CLx.cloudUVFrame(panelGeo)
+  const ug = du.under.clone()
+  CLx.projectCloudUV(ug, frame)
+  const us = [...ug.attributes.uv.array]
+  ok('  mapped by the panel\'s plan, so a print runs on to it: past the outline it reads past 0..1',
+    !!frame && Math.abs(Math.min(...us) + 0.01 / 0.6) < 1e-4 && Math.abs(Math.max(...us) - (1 + 0.01 / 0.6)) < 1e-4
+    && CLx.cloudUVFrame(new THREE.BufferGeometry().setAttribute('position', new THREE.BufferAttribute(new Float32Array([0, 0, 0, 0, 1, 0, 0, 2, 0]), 3))) === null,
+    `${Math.min(...us).toFixed(4)}..${Math.max(...us).toFixed(4)}`)
+  CLx.pullUVIntoCircle(ug)
+  const rs = []
+  for (let i = 0; i < ug.attributes.uv.count; i++) rs.push(Math.hypot(ug.attributes.uv.getX(i) - 0.5, ug.attributes.uv.getY(i) - 0.5))
+  const inside = new THREE.BufferGeometry().setAttribute('uv', new THREE.BufferAttribute(new Float32Array([0.6, 0.5, 0.5, 0.2]), 2))
+  CLx.pullUVIntoCircle(inside)
+  ok('  on a circle, pulled in to the panel\'s outline (the print\'s artwork stops at its light ring); what is inside it is left alone',
+    CLx.CIRCLE_UV_REACH === 0.5 && Math.max(...rs) <= 0.5 + 1e-6
+    && [...inside.attributes.uv.array].map((v) => +v.toFixed(6)).join() === '0.6,0.5,0.5,0.2',
+    `max r ${Math.max(...rs).toFixed(4)}`)
+
+  const loader = codeOf(fs.readFileSync('src/lib/clouds.js', 'utf8'))
+  ok('the loader maps the whole panel, then splits it: the panel\'s rim and lip on the panel\'s own material, only what is past the lip in the shared soft white — all still tagged as panel',
+    /if \(isPanel && projectCloudUV\(g\)\) uvFixed = true\s*if \(role === 'panel'\) panelFrame = cloudUVFrame\(g\)[\s\S]{0,1800}const \{ face, edge, rim, lip: ledge, past \} = splitCloudEdge\(g, role === 'panel' \? lip : null\)/.test(loader)
+    && /if \(role === 'panel'\) \{\s*if \(rim\) add\(rim, o\.material, \{ cloudPanel: true, cloudRole: 'rim' \}\)\s*if \(ledge\) add\(ledge, o\.material, \{ cloudPanel: true, cloudRole: 'lip' \}\)\s*if \(past\) add\(past, EDGE_MAT, \{ cloudPanel: true, cloudEdge: true, cloudRole: 'edge' \}\)\s*\} else if \(edge\) add\(edge, EDGE_MAT, \{ cloudPanel: true, cloudEdge: true, cloudRole: 'edge' \}\)/.test(loader)
+    && /color: new THREE\.Color\(EDGE_FINISH\.hex\)/.test(loader))
+  ok('  the backing disc: its underside mapped by the panel\'s plan (pulled in on a circle) and finished, not as panel; its side and top soft white; other hardware steel',
+    /isBackingDisc\(new THREE\.Box3\(\)\.setFromObject\(o\), panelBox\)\)\s*\{\s*const \{ under, rest \} = splitUnderside\(g\)\s*if \(under\) \{\s*projectCloudUV\(under, panelFrame\)\s*if \(entry\.shape === 'circle'\) pullUVIntoCircle\(under\)\s*add\(under, EDGE_MAT, \{ cloudPanel: false, cloudFinish: true, cloudRole: 'underside' \}\)\s*\}\s*return rest \? add\(rest, EDGE_MAT, \{ cloudPanel: false, cloudEdge: true, cloudRole: 'lining' \}\) : null/.test(loader)
+    && /return add\(g, HARDWARE_MAT, \{ cloudPanel: false, cloudRole: role \}\)/.test(loader))
+  ok('  and the cloud is still hung from the WHOLE panel\'s top, measured before the split',
+    /const panelBox = new THREE\.Box3\(\)\.setFromObject\(panel\)/.test(loader) && /const pb = panelBox/.test(loader)
+    && !/setFromObject\(panelMesh\)/.test(loader))
+  ok('no finish paints an edge, and the rim, the lip and the disc\'s underside are painted with the face: the cloud\'s own materials take cloudPanel and cloudFinish and skip only cloudEdge; the build preview greys the same and not the edge',
+    /if \(!\(o\.userData\.cloudPanel \|\| o\.userData\.cloudFinish\) \|\| o\.userData\.cloudEdge\) return\s*o\.material = o\.userData\.cloudRole === 'cap' \? capMat : panelMat/.test(codeOf(fs.readFileSync('src/three/useCloudModel.js', 'utf8')))
+    && /!\(o\.userData\?\.\[tag\] \|\| o\.userData\?\.cloudFinish\) \|\| o\.userData\.pebbleEdge \|\| o\.userData\.cloudEdge\) return/.test(fs.readFileSync('src/three/BuildPreviewView.jsx', 'utf8')))
+
+  // On the eleven real files: loaded as the app loads them, how much of what
+  // is seen from straight below is soft white. With the lip white it was 6%
+  // on a hexagon and 20% on a triangle, and the disc's underside was the
+  // whole board under a circle or square. Now only the triangle's roll past
+  // its lip — its outer edge — faces down at all, under 1%.
+  {
+    applyCloudManifest(manifest.clouds)
+    const realFetch = globalThis.fetch
+    const realWarn = console.warn
+    globalThis.fetch = async (url) => {
+      const rel = decodeURIComponent(String(url)).replace(/^.*?\/assets\//, '')
+      const b = fs.readFileSync(path.join(ASSETS, rel))
+      return { ok: true, status: 200, arrayBuffer: async () => b.buffer.slice(b.byteOffset, b.byteOffset + b.byteLength) }
+    }
+    console.warn = () => {}
+    const seen = []
+    try {
+      for (const m of CLOUD_MODELS) {
+        const built = await CLx.loadCloudModel(m.id)
+        let white = 0; let finished = 0; let underPlan = 0; let reach = 0
+        built?.object.traverse((o) => {
+          if (!o.isMesh) return
+          const f = facing(o.geometry)
+          const pos = o.geometry.attributes.position; const idx = o.geometry.index ? o.geometry.index.array : Array.from({ length: pos.count }, (_, i) => i)
+          let below = 0
+          const a = new THREE.Vector3(); const b = new THREE.Vector3(); const c = new THREE.Vector3()
+          for (let t = 0; t < idx.length; t += 3) {
+            a.fromBufferAttribute(pos, idx[t]); b.fromBufferAttribute(pos, idx[t + 1]); c.fromBufferAttribute(pos, idx[t + 2])
+            const n = b.sub(a).cross(c.sub(a))
+            if (n.y < 0) below += -n.y / 2
+          }
+          if (o.userData.cloudEdge) white += below
+          else if (o.userData.cloudPanel || o.userData.cloudFinish) finished += below
+          if (o.userData.cloudRole === 'underside') {
+            underPlan += f.plan
+            const uv = o.geometry.attributes.uv
+            for (let i = 0; i < uv.count; i++) reach = Math.max(reach, Math.hypot(uv.getX(i) - 0.5, uv.getY(i) - 0.5))
+          }
+        })
+        const board = m.shape === 'circle' ? (Math.PI / 4) * built.extent.x * built.extent.z : built.extent.x * built.extent.z
+        seen.push({ id: m.id, shape: m.shape, share: finished > 0 ? white / finished : 1, underPlan, board, reach, lip: (() => { let n = 0; built?.object.traverse((o) => { if (o.isMesh && o.userData.cloudRole === 'lip') n++ }); return n })() })
+      }
+    } finally {
+      globalThis.fetch = realFetch
+      console.warn = realWarn
+    }
+    const fmt = (r) => `${r.id} ${(r.share * 100).toFixed(2)}%`
+    ok('on the eleven files, under 1% of what is seen from below is soft white — none (under 0.05%) on a circle, square or hexagon',
+      seen.length === 11 && seen.every((r) => r.share < 0.01) && seen.filter((r) => r.shape !== 'triangle').every((r) => r.share < 0.0005),
+      seen.map((r) => `${fmt(r)} (${r.share.toExponential(1)})`).join(', '))
+    ok('  every hexagon and triangle has its lip, printed; every circle and square its disc\'s underside, the whole board, finished',
+      seen.filter((r) => r.shape === 'hexagon' || r.shape === 'triangle').every((r) => r.lip > 0 && r.underPlan === 0)
+      && seen.filter((r) => r.shape === 'circle' || r.shape === 'square').every((r) => Math.abs(r.underPlan / r.board - 1) < 0.01),
+      seen.map((r) => `${r.id} lip ${r.lip} under ${(r.underPlan / r.board).toFixed(3)}`).join(', '))
+    ok('  and a circle\'s underside reads its picture no further out than the panel\'s outline',
+      seen.filter((r) => r.shape === 'circle').every((r) => r.reach <= 0.5 + 1e-6),
+      seen.filter((r) => r.shape === 'circle').map((r) => r.reach.toFixed(4)).join(', '))
+  }
+
+  // The Cloud Series pictures carry their artboard's outline at the shape's
+  // edge (a light line round the hexagons and triangles, a light ring and a
+  // paler square round the circles). With the lip printed the panel runs to
+  // its outline, so the picture is cropped a little at every edge.
+  const series = codeOf(fs.readFileSync('src/lib/cloudSeries.js', 'utf8'))
+  const { SERIES_EDGE_CROP } = await import('../src/lib/cloudSeries.js')
+  ok('a Cloud Series picture is cropped 1.5% at every edge, so its outline never reaches the panel',
+    SERIES_EDGE_CROP === 0.015
+    && /const keep = 1 - 2 \* SERIES_EDGE_CROP\s*tex\.repeat\.set\(keep, keep\)\s*tex\.offset\.set\(SERIES_EDGE_CROP, SERIES_EDGE_CROP\)/.test(series))
+}
+
+// ---------------------------------------------------------------------------
+section('ALTERNATE MIRRORED TURNS A WAVE OR A TAPER, AND IS IN THE SIDEBAR FOR THEM')
+{
+  // Asked for: "Alternate Mirrored Option needs to be activated and placed in
+  // the side bar for the wave and the tapered". In the meeting it was picked
+  // on a wave and nothing changed: a catalogue run is drawn from Blade's model
+  // files, and there Alternate flipped the FINISH only. Now on a Flow (the
+  // wave) or Tapered run every other fin is turned half round, so its wave or
+  // taper runs the other way; and the left sidebar shows Pattern for them.
+  const CAT = await import('../src/lib/catalog.js')
+  ok('a Flow or Tapered run mirrors its shape; a Standard one, or a type without shapes, does not',
+    CAT.shapeMirrors({ shape: 'flow' }) && CAT.shapeMirrors({ shape: 'tapered' })
+    && !CAT.shapeMirrors({ shape: 'standard' }) && !CAT.shapeMirrors({ btype: 'box' }) && !CAT.shapeMirrors(null))
+
+  // --- a run drawn from a model file, as every VMT and Blade set is --------------------
+  const blade = new THREE.BoxGeometry(1.8, 0.15, 0.025)
+  blade.translate(0, -0.075, 0)
+  const finset = {
+    size: { length: 1.8, depth: 0.15, thickness: 0.025 },
+    fins: [{ centre: new THREE.Vector3(0, 0, 0) }],
+    unit: { finTopY: 0, hardwareAboveFin: 0.05, hardwareX: [-0.5, 0.5], hardware: [], suspension: { x: 0.01, z: 0.01 },
+      fin: { geometry: blade, material: new THREE.MeshStandardMaterial() } },
+  }
+  const runOf = (extra) => buildModelRun(finset, { model: 'test', drop: 0.5, count: 4, spacing: 100,
+    sizeMm: { l: 1800, w: 25, h: 150 }, finOverrides: {}, ...extra }, null)
+  const yaws = (run) => run.children.filter((o) => o.userData.finIndex != null).map((o) => Math.round((o.rotation.y * 180) / Math.PI))
+  ok('a wave run with Alternate mirrored turns every other fin half round',
+    JSON.stringify(yaws(runOf({ shape: 'flow', mirror: 'alternate' }))) === '[0,180,0,180]',
+    JSON.stringify(yaws(runOf({ shape: 'flow', mirror: 'alternate' }))))
+  ok('  and a tapered run the same', JSON.stringify(yaws(runOf({ shape: 'tapered', mirror: 'alternate' }))) === '[0,180,0,180]')
+  ok('  but not with All straight, nor on a Standard run (its finish alone is mirrored there)',
+    JSON.stringify(yaws(runOf({ shape: 'flow', mirror: 'straight' }))) === '[0,0,0,0]'
+    && JSON.stringify(yaws(runOf({ shape: 'standard', mirror: 'alternate' }))) === '[0,0,0,0]')
+  ok('  a fin turned on its own is reversed from where Alternate put it',
+    JSON.stringify(yaws(runOf({ shape: 'flow', mirror: 'alternate', finOverrides: { 1: { rotDeg: 180 }, 2: { rotDeg: 180 } } }))) === '[0,0,180,180]')
+  const bg = codeOf(fs.readFileSync('src/three/useBaffleGroup.js', 'utf8'))
+  ok('  and the turned fins\' finish is not flipped as well — the turn already runs it the other way',
+    /flip: params\.mirror === 'alternate' && i % 2 === 1 && !shapeMirrors\(params\)/.test(bg))
+
+  // --- a run built from the catalogue's own geometry ------------------------------------
+  const { buildBaffleSet, disposeGroup } = await import('../src/lib/baffle.js')
+  // A textile finish, as the other catalogue-build checks use: a wood one
+  // draws a canvas, which Node has not got. Caught, so a fault fails here
+  // rather than stopping the run.
+  const flips = (q) => {
+    try {
+      // the finish laid on AFTER reconcile: VMT offers Wood Classic alone now,
+      // which reconcile would put back, and wood draws on a canvas
+      const { family, colour, ...rest } = q
+      const set = buildBaffleSet({ ...reconcile({ ...defaultBaffleParams(), count: 4, spacing: 100, rot: 0, drop: 0.3, model: null, ...rest }), family, colour })
+      const out = set.children.filter((o) => o.userData.finBlade).map((o) => o.scale.x)
+      disposeGroup(set)
+      return out
+    } catch (e) { return [String(e.message)] }
+  }
+  const vmtWave = { btype: 'vmt', shape: 'flow', thickness: 25, width: '75-300', length: 1800, family: 'designer-textiles',
+    colour: COLOUR_FAMILIES['designer-textiles'].swatches[0]?.code, mirror: 'alternate' }
+  ok('built from the catalogue, a VMT wave mirrors every other fin\'s shape too — not Blade\'s alone any more',
+    JSON.stringify(flips(vmtWave)) === '[1,-1,1,-1]' && JSON.stringify(flips({ ...vmtWave, shape: 'standard', width: 150 })) === '[1,1,1,1]',
+    JSON.stringify([flips(vmtWave), flips({ ...vmtWave, shape: 'standard', width: 150 })]))
+
+  // --- the sidebar ------------------------------------------------------------------------
+  const bf = codeOf(fs.readFileSync('src/ui/BaffleFields.jsx', 'utf8'))
+  ok('the sidebar shows Pattern for a wave or a taper whatever its finish, as well as for a fade',
+    /const showPattern = !ombreOnlyPattern \|\| COLOUR_FAMILIES\[p\.family\]\?\.kind === 'colour-core-ombre' \|\| shapeMirrors\(p\)/.test(bf))
+  ok('  and says what it does there: turns every other fin round',
+    /Alternate turns every second fin round, so the wave or taper runs one way, then the other\./.test(bf))
+}
+
+// ---------------------------------------------------------------------------
+section('UNIVIC STRIP WITHDRAWN FROM THE CEILING TILES')
+{
+  // Asked for: "Vic Strip is no longer an option for ceiling tiles" — the "big
+  // strip" the 23 November meeting said would be removed. Not offered
+  // anywhere a range is chosen; a ceiling saved with it still draws it.
+  const PTx = await import('../src/lib/paint.js')
+  ok('Univic Strip is withdrawn, and the only range that is',
+    tileRangeWithdrawn('univicstrip') && !tileRangeWithdrawn('wood-classic') && !tileRangeWithdrawn('CT1'))
+  ok('  not in the Range list (nor the range viewer, which reads the same list)',
+    !tileTypesOffered().some((t) => t.id === 'univicstrip') && tileTypesOffered().some((t) => t.id === 'wood-classic'))
+  ok('  nor among the paint tool\'s finishes',
+    !PTx.customFinishes().some((f) => f.ttype === 'univicstrip' || f.key === 'univicstrip' || /Univic Strip/.test(f.label ?? '')))
+  if (PATTERNS.families.univicstrip) {
+    ok('a block saved in it keeps its range, and still draws as it did',
+      reconcileTile({ ttype: 'univicstrip', size: '600x600', thickness: 25 }).ttype === 'univicstrip',
+      String(reconcileTile({ ttype: 'univicstrip', size: '600x600', thickness: 25 }).ttype))
+  } else ok('(no Univic Strip folder on disk — a saved block not checked)', true)
+  const tf = codeOf(fs.readFileSync('src/ui/TileFields.jsx', 'utf8'))
+  ok('  and its Range field shows it, greyed, "no longer offered", rather than losing its value',
+    /\.\.\.\(p\.ttype != null && tileRangeWithdrawn\(p\.ttype\)\s*\? \[\{ value: p\.ttype, label: tileTypeOf\(p\.ttype\)\.label, disabled: true, note: 'no longer offered' \}\]/.test(tf))
+}
+
+// ---------------------------------------------------------------------------
+section('THE CEILING RESIZED BY ITS EDGE ARROWS, STOPPING AT A SET')
+{
+  // Asked for: "we should be able to increase decrease the size of the
+  // ceiling through arrows on the edge of the ceiling. it shouldnt decrease
+  // further if it there is a model in ur decreasing path".
+  reset()
+  useStore.setState({ ceilingOverride: { w: 7.5, l: 7, h: 3 }, _room: null, _roomKey: null, groups: [] })
+  const zone = () => ({ w: Math.round(S().ceilingOverride.w * 1000), l: Math.round(S().ceilingOverride.l * 1000) })
+  const empty = S().ceilingEdgeRange('x+')
+  ok('an empty ceiling: an edge may come in to the 3 m minimum and go out to the 30 m maximum, in 100 mm steps',
+    Math.abs(empty.lo - (3 - 7.5)) < 1e-9 && Math.abs(empty.hi - (30 - 7.5)) < 1e-9 && !empty.byItem, JSON.stringify(empty))
+  S().setProduct('clouds')
+  S().applyPreset('cloud-green-trio')
+  const g0 = S().grid()
+  const fps = S().items.map((it) => footprint(it, g0))
+  const right = Math.max(...fps.map((f) => f.i0 + f.ci)) * g0.pitch
+  const left = Math.min(...fps.map((f) => f.i0)) * g0.pitch
+  const rx = S().ceilingEdgeRange('x+')
+  const lx = S().ceilingEdgeRange('x-')
+  ok('with sets placed: each edge comes in only as far as the nearest set on its side, to the 100 mm step short of it — and says a set is what stops it',
+    rx.byItem && lx.byItem
+    && rx.lo >= right - 7.5 - 1e-9 && rx.lo - (right - 7.5) < 0.1 && lx.lo >= -left - 1e-9 && lx.lo + left < 0.1,
+    JSON.stringify({ rx, lx, right, left }))
+
+  // --- the far edge: the sets stay in their cells -----------------------------------
+  const cells0 = S().items.map((i) => i.cell.join(','))
+  const u0 = S().undoStack.length
+  const r1 = S().resizeCeilingEdge('x+', 1.04)
+  ok('the far width edge out a metre (snapped to 100 mm): the width grows by it, the sets keep their cells, one undo step',
+    r1.ok && r1.delta === 1 && zone().w === 8500 && zone().l === 7000
+    && JSON.stringify(S().items.map((i) => i.cell.join(','))) === JSON.stringify(cells0) && S().undoStack.length === u0 + 1,
+    JSON.stringify({ r1, z: zone() }))
+  ok('  and asks the camera to hold its view, the drag having moved it', S().viewHeld === true)
+
+  // --- in past the sets: it stops at them, and nothing is dropped ---------------------
+  const r2 = S().resizeCeilingEdge('x+', -10)
+  const g2 = S().grid()
+  const reach = Math.max(...S().items.map((it) => { const f = footprint(it, g2); return f.i0 + f.ci })) * g2.pitch
+  ok('dragged far in, the edge stops at the sets — not past them, and every set kept',
+    r2.ok && r2.limited && S().items.length === 3 && g2.cols * g2.pitch >= reach - 1e-9 && g2.cols * g2.pitch - reach < 0.1,
+    JSON.stringify({ r2, w: g2.cols * g2.pitch, reach }))
+  ok('  and with nothing left to give, a second try is no change at all', S().resizeCeilingEdge('x+', -1).ok === false)
+
+  // --- the near edge: the sets move with it, and the marks on the ceiling too ----------
+  useStore.setState({ obstructions: ['2,3'] })
+  const before = S().items.map((i) => i.cell.slice())
+  const r3 = S().resizeCeilingEdge('x-', 0.5)
+  ok('the near width edge out 500 mm: every set\'s cell moves 500 along, so it stays where it was on the ceiling',
+    r3.ok && S().items.every((it, k) => it.cell[0] === before[k][0] + 500 && it.cell[1] === before[k][1]),
+    JSON.stringify([before, S().items.map((i) => i.cell)]))
+  ok('  and an obstruction mark moves its five 100 mm squares with them', JSON.stringify(S().obstructions) === '["7,3"]', JSON.stringify(S().obstructions))
+  const r4 = S().resizeCeilingEdge('z-', -10)
+  const g4 = S().grid()
+  ok('the near length edge in, far: it stops at the nearest set, which now starts at the ceiling\'s edge (within a step)',
+    r4.ok && r4.limited && Math.min(...S().items.map((it) => footprint(it, g4).j0)) * g4.pitch < 0.1 && S().items.length === 3,
+    JSON.stringify(r4))
+  S().undo()
+  ok('one undo takes back the last edge, and only it', Math.min(...S().items.map((it) => it.cell[1])) === Math.min(...before.map((c) => c[1])),
+    JSON.stringify(S().items.map((i) => i.cell)))
+
+  // --- the view ----------------------------------------------------------------------
+  const scene = codeOf(fs.readFileSync('src/three/Scene.jsx', 'utf8'))
+  const handles = codeOf(fs.readFileSync('src/three/CeilingEdgeHandles.jsx', 'utf8'))
+  ok('an arrow on each of the four edges, in the scene after the sets, hidden in Preview and from the downloaded plan',
+    /<CeilingEdgeHandles g=\{g\} \/>/.test(scene) && /edge: 'x\+'/.test(handles) && /edge: 'x-'/.test(handles)
+    && /edge: 'z\+'/.test(handles) && /edge: 'z-'/.test(handles) && /if \(preview\) return null/.test(handles)
+    && /userData=\{\{ planHide: true \}\}/.test(handles))
+  ok('  a drag shows the strip it adds or takes away and the new size — "stopped at a product" when a set is what stops it',
+    /const blocked = want < d\.range\.lo && d\.range\.byItem/.test(handles) && /stopped at a product/.test(handles)
+    && /material=\{delta > 0 \? mats\.grow : mats\.shrink\}/.test(handles))
+  ok('  let go, it resizes through the store, and the camera follows the half the ceiling re-centred by',
+    /useStore\.getState\(\)\.resizeCeilingEdge\(d\.edge, d\.delta\)/.test(handles)
+    && /multiplyScalar\(-r\.delta \/ 2\)/.test(handles) && /camera\.position\.add\(v\)/.test(handles))
+  // Then: "make their size smaller, make them to 40 percent of their current
+  // size" — 56 px to 22, with the grab ball kept about as big as it was.
+  ok('  the arrows 22 px on screen (40% of 56), with a grab ball still about as wide as before',
+    /export const EDGE_ARROW_PX = 22\b/.test(handles) && /const EDGE_GRAB = 1\.2\b/.test(handles)
+    && /new THREE\.SphereGeometry\(EDGE_GRAB, 16, 12\)/.test(handles))
+  // Then: "can we not have barrel arrows, kind of flatten it a little?" — the
+  // arrow's outline with a little body, not a shaft and two cones.
+  ok('  flat arrows with a little body, not barrels: an outline extruded a seventh of its length, no cones or cylinder',
+    /export const ARROW_BODY = 0\.14\b/.test(handles) && /new THREE\.ExtrudeGeometry\(s, \{ depth: ARROW_BODY, bevelEnabled: false \}\)/.test(handles)
+    && !/ConeGeometry|CylinderGeometry/.test(handles))
+  ok('  and the camera rig, on that new ceiling, holds the view once instead of re-framing',
+    /if \(!newGoal && useStore\.getState\(\)\.viewHeld\) \{\s*useStore\.setState\(\{ viewHeld: false \}\)\s*return\s*\}/.test(scene))
+  useStore.setState({ ceilingOverride: null, _room: null, _roomKey: null, obstructions: [], viewHeld: false })
+  reset()
+}
+
+// ---------------------------------------------------------------------------
+section('SINGLE FLIES, PLACED ONE BY ONE IN BATCHES OF 6, 8, 10 ...')
+{
+  // Asked for: "the user will choose the single fly in the multiples of 6 and
+  // then he will place the fly one by one. if they doesnt place them in the
+  // number they have decided, nothing would be applied". Decided with the
+  // user: separate flies once placed (one deleted takes its batch), one finish
+  // while placing and their own after, each its own height, and leaving part-
+  // way asks, then removes them. Then: "the fly model quantity should be
+  // minimum 6 and then it can increase by 2. so 6 8 10 12 ... are allowed".
+  const FLx = await import('../src/lib/fly.js')
+  ok('the single fly is the Fly of size 1: one wing, called "Single fly"',
+    FLx.flySizes().includes(1) && FLx.flyWingCountOf({ size: 1 }) === 1 && FLx.flyName(1) === 'Single fly' && FLx.flyName(4) === 'Fly 4')
+  const r1 = FLx.reconcileFly({ size: 1, batch: 12, cols: 3, rows: 2 })
+  ok('  a single-fly brush says how many — at least 6, then in twos to 48 — and places one per click',
+    r1.batch === 12 && r1.cols === 1 && r1.rows === 1 && FLx.reconcileFly({ size: 1 }).batch === 6
+    && JSON.stringify(FLx.SINGLE_FLY_COUNTS) === JSON.stringify(Array.from({ length: 22 }, (_, k) => 6 + 2 * k))
+    && !('batch' in FLx.reconcileFly({ size: 4, batch: 12 })), JSON.stringify(r1))
+  const snapped = [8, 10, 14, 7, 13, 4, 0, 60, 'x', null].map((n) => FLx.reconcileFly({ size: 1, batch: n }).batch)
+  // (as low as 2 on the brush: how low a batch may really go is the
+  // ceiling's to say — see the top-up checks below)
+  ok('  6, 8, 10, 12 ... are kept; an odd one goes to the even one next to it; as low as 2 on the brush, over 48 is 48, 6 for nothing',
+    JSON.stringify(snapped) === '[8,10,14,8,14,4,2,48,6,6]', JSON.stringify(snapped))
+  ok('  every allowed count halves: half plain, half mirrored (8 is 4 and 4, 10 is 5 and 5)',
+    FLx.SINGLE_FLY_COUNTS.every((n) => n % 2 === 0 && FLx.singleFlyHalf(n) * 2 === n) && FLx.singleFlyHalf(8) === 4 && FLx.singleFlyHalf(10) === 5)
+
+  const colour = FLY_FABRICS[0]
+  const begin = () => {
+    reset()
+    useStore.setState({ groups: [], flyBatch: null, batchLeave: null, flyNote: null, undoStack: [] })
+    S().setProduct('fly')
+    S().setBrush({ size: 1, batch: 6, colour })
+    S().setTool('place')
+  }
+  // 900 mm apart (`at` counts the old 100 mm cells), clear of each other.
+  const spot = (k) => at(10 + (k % 4) * 9, 10 + Math.floor(k / 4) * 9)
+  const flies = () => S().items.filter((i) => i.type === 'fly')
+
+  // --- placing, and counting ---------------------------------------------------------
+  begin()
+  for (let k = 0; k < 3; k++) S().placeAt(...spot(k))
+  ok('each click places one fly, counted into a batch of 6, in the brush\'s finish',
+    flies().length === 3 && S().flyBatch?.total === 6 && S().batchPlaced() === 3
+    && flies().every((f) => f.batchId === S().flyBatch.id && f.params.size === 1 && f.params.colour === colour && !('batch' in f.params)),
+    JSON.stringify({ n: flies().length, b: S().flyBatch }))
+  S().undo()
+  ok('  an undo part-way takes the last one back, and the count with it', S().batchPlaced() === 2 && flies().length === 2)
+  S().placeAt(...spot(2))
+
+  // --- leaving part-way: asked, then kept placing, or removed ------------------------
+  S().setTool('select')
+  ok('leaving Place with 3 of 6 down asks first — and nothing has happened yet',
+    JSON.stringify(S().batchLeave && { placed: S().batchLeave.placed, total: S().batchLeave.total }) === '{"placed":3,"total":6}'
+    && S().tool === 'place' && flies().length === 3)
+  S().answerBatchLeave(false)
+  ok('  "Keep placing": the three stay, still placing', !S().batchLeave && S().tool === 'place' && flies().length === 3 && S().batchPlaced() === 3)
+  S().setBrush({ colour: FLY_FABRICS[1] })
+  ok('  a new finish part-way asks the same — the batch is placed in the one it began with',
+    !!S().batchLeave && S().brush.params.colour === colour)
+  S().answerBatchLeave(true)
+  ok('  "Remove them and leave": the three are gone, every step they took with them, and the new finish is taken',
+    flies().length === 0 && !S().flyBatch && !S().batchLeave && S().undoStack.length === 0 && S().brush.params.colour === FLY_FABRICS[1])
+  S().setBrush({ colour })
+  for (const ask of [() => S().setProduct('clouds'), () => S().clear(), () => S().setBrush({ batch: 12 })]) {
+    S().placeAt(...spot(0))
+    const n0 = flies().length
+    ask()
+    const asked = !!S().batchLeave && flies().length === n0
+    S().answerBatchLeave(true)
+    if (!asked) ok('  a change of product, Clear all, or a new count part-way asks too', false)
+    if (S().brush.type !== 'fly') { S().setProduct('fly'); S().setBrush({ size: 1, batch: 6, colour }) }
+    if (S().brush.params.batch !== 6) S().setBrush({ batch: 6 })
+    S().setTool('place')
+  }
+  ok('  a change of product, Clear all, or a new count part-way asks too', true)
+
+  // --- all six: one step, and separate flies ------------------------------------------
+  begin()
+  for (let k = 0; k < 6; k++) S().placeAt(...spot(k))
+  ok('the sixth placed: the batch is done — six flies, nothing left to place, and one undo step for all of them',
+    flies().length === 6 && !S().flyBatch && S().undoStack.length === 1 && /All 6 single flies placed/.test(S().flyNote?.text ?? ''),
+    JSON.stringify({ n: flies().length, undo: S().undoStack.length, note: S().flyNote }))
+  S().setTool('select')
+  ok('  and leaving Place now asks nothing', !S().batchLeave && S().tool === 'select')
+  const [a, b2] = flies()
+  if (a) S().update(a.id, { params: { drop: 0.9, colour: FLY_FABRICS[2] } })
+  const one = (f) => S().items.find((i) => i.id === f?.id)?.params
+  ok('placed, each is its own fly: its own height and finish, the others as they were',
+    one(a)?.drop === 0.9 && one(a)?.colour === FLY_FABRICS[2] && one(b2)?.colour === colour && one(b2)?.drop !== 0.9)
+  ok('  a copy of one is refused, and says why — they go in batches',
+    !!a && S().duplicate(a.id) === null && flies().length === 6 && /go in batches/.test(S().flyNote?.text ?? ''))
+  if (a) S().remove(a.id)
+  ok('  one deleted takes its whole batch, and says so', flies().length === 0 && /removed the whole batch of 6/.test(S().flyNote?.text ?? ''))
+  S().undo()
+  ok('  one undo brings the six back', flies().length === 6)
+  S().undo()   // the one fly's own height and finish
+  ok('  then its own height and finish', flies().length === 6 && !flies().some((f) => f.params.drop === 0.9))
+  S().undo()
+  ok('  and one more undoes the batch whole, six flies in one step', flies().length === 0)
+
+  // --- half of them mirrored -----------------------------------------------------------
+  // Then: "u will have to create a new mirrored model . the thing is lets say
+  // if someone has chose 6 fly quantity , 3 of them would be mirrored , and 3
+  // of them would be non mirrored". And "the suspension will be a thin wire".
+  ok('the mirrored single fly is a model of its own, a variant of size 1 and not a size',
+    FLx.flyModelFor({ size: 1, mirrored: true })?.id === 'fly-1-mirrored' && FLx.flyModelFor({ size: 1 })?.id === 'fly-1'
+    && FLx.flyFor(1)?.id === 'fly-1' && FLx.flySizes().join() === '1,4,8' && FLx.flyName(1, true) === 'Single fly · mirrored')
+  ok('  only a single fly may be mirrored', FLx.reconcileFly({ size: 1, mirrored: true }).mirrored === true
+    && !('mirrored' in FLx.reconcileFly({ size: 4, mirrored: true })) && FLx.singleFlyHalf(6) === 3 && FLx.singleFlyHalf(12) === 6)
+  begin()
+  for (let k = 0; k < 6; k++) S().placeAt(...spot(k))
+  const kinds = () => flies().map((f) => (f.params.mirrored ? 'M' : 'N')).join('')
+  ok('six placed as they come: plain and mirrored in turn, three of each', kinds() === 'NMNMNM' && S().flyNext === 'normal', kinds())
+  begin()
+  const tookM = [S().setFlyNext('mirrored')]
+  for (let k = 0; k < 3; k++) { S().placeAt(...spot(k)); tookM.push(S().setFlyNext('mirrored')) }
+  ok('  chosen: three mirrored in a row — then mirrored is refused, its half being down',
+    kinds() === 'MMM' && JSON.stringify(tookM) === '[true,true,true,false]', `${kinds()} ${JSON.stringify(tookM)}`)
+  for (let k = 3; k < 6; k++) S().placeAt(...spot(k))
+  ok('  and the rest are plain whatever is asked: three and three', kinds() === 'MMMNNN' && !S().flyBatch, kinds())
+  const lines = buildSchedule(S().items).rows.filter((l) => /Single fly/.test(l.name)).map((l) => `${l.name}×${l.qty}`).sort()
+  ok('  the parts list has the two apart: three plain, three mirrored',
+    JSON.stringify(lines) === JSON.stringify(['Single fly · mirrored×3', 'Single fly×3']), JSON.stringify(lines))
+  // In twos past six: a batch of 8 is four and four, of 10 five and five —
+  // and it only counts once the eighth (the tenth) is down.
+  const inTwos = [8, 10].map((n) => {
+    begin()
+    S().setBrush({ batch: n })
+    for (let k = 0; k < n - 1; k++) S().placeAt(...spot(k))
+    const open = S().flyBatch?.total === n && S().batchPlaced() === n - 1
+    S().placeAt(...spot(n - 1))
+    const m = flies().filter((f) => f.params.mirrored).length
+    return { n, open, done: !S().flyBatch, placed: flies().length, m }
+  })
+  ok('  a batch of 8 is placed as 4 plain and 4 mirrored, of 10 as 5 and 5 — counting once the last is down',
+    inTwos.every((r) => r.open && r.done && r.placed === r.n && r.m === r.n / 2), JSON.stringify(inTwos))
+
+  // --- the ceiling's total at least 6; more added in twos -----------------------------
+  // Then: "lets say i have put 6 and want to put 2 more, i dont want to remove
+  // the previous ones ... the total on the ceiling should be minimum 6 (fly
+  // single) and if they are six or more, u can put them in multiples of 2
+  // starting from 2".
+  ok('the least a batch may be: 6 with fewer than 6 up, 2 with 6 or more',
+    FLx.singleFlyBatchMin(0) === 6 && FLx.singleFlyBatchMin(4) === 6 && FLx.singleFlyBatchMin(6) === 2 && FLx.singleFlyBatchMin(8) === 2
+    && JSON.stringify([2, 3, 4, 7, 1, null].map((n) => FLx.singleFlyCount(n, 2))) === '[2,4,4,8,2,6]'
+    && JSON.stringify([2, 4, 8].map((n) => FLx.singleFlyCount(n))) === '[6,6,8]')
+  begin()
+  for (let k = 0; k < 6; k++) S().placeAt(...spot(k))
+  const sixUp = flies().length
+  ok('  counted off the ceiling: whole batches, not the one being placed', FLx.singleFliesOn(S().items) === 6
+    && FLx.singleFliesOn([...S().items, { type: 'fly', params: { size: 1 }, batchId: 'x' }], 'x') === 6
+    && FLx.singleFliesOn([{ type: 'fly', params: { size: 4 } }]) === 0)
+  S().setBrush({ batch: 2 })
+  S().placeAt(...spot(6))
+  const topOpen = S().flyBatch?.total === 2 && S().batchPlaced() === 1
+  S().placeAt(...spot(7))
+  const eight = flies()
+  ok('  6 up, then a batch of just 2 more: 8 on the ceiling, the 6 kept, the 2 one plain and one mirrored, and said so',
+    sixUp === 6 && topOpen && !S().flyBatch && eight.length === 8 && new Set(eight.map((f) => f.batchId)).size === 2
+    && eight.slice(6).filter((f) => f.params.mirrored).length === 1 && /8 on the ceiling/.test(S().flyNote?.text ?? ''),
+    JSON.stringify({ sixUp, topOpen, n: eight.length, note: S().flyNote?.text }))
+  if (eight[0]) S().remove(eight[0].id)
+  const kept = flies().length
+  const why = S().flyNote?.text ?? ''
+  if (eight[7]) S().remove(eight[7].id)
+  const sixLeft = flies().length
+  if (flies()[0]) S().remove(flies()[0].id)
+  ok('  deleting from the first 6 would leave 2: refused, and it says why; the 2 can go; then the 6, leaving none',
+    kept === 8 && /would leave 2/.test(why) && sixLeft === 6 && flies().length === 0,
+    JSON.stringify({ kept, why, sixLeft, none: flies().length }))
+  begin()
+  S().setBrush({ batch: 2 })
+  S().placeAt(...spot(0))
+  ok('  on a ceiling with none, a batch asked as 2 is 6: the first is never under 6', S().flyBatch?.total === 6, JSON.stringify(S().flyBatch))
+  const set3 = codeOf(fs.readFileSync('src/three/FlySet.jsx', 'utf8'))
+  ok('a single fly hangs on a thin wire, 2 mm, from its plate — a Fly set keeps its rods',
+    FLx.SINGLE_FLY_WIRE_M === 0.002 && /if \(model\.canopy\) \{[\s\S]{0,200}<cylinderGeometry args=\{\[SINGLE_FLY_WIRE_M \/ 2, SINGLE_FLY_WIRE_M \/ 2, run, 8\]\} \/>/.test(set3)
+    && /<boxGeometry args=\{\[h\.w, run, h\.d\]\} \/>/.test(set3)
+    && /const model = useFly\(item\.params\.size, item\.params\.mirrored\)/.test(set3))
+  const pn = codeOf(fs.readFileSync('src/ui/PickNotice.jsx', 'utf8'))
+  ok('  the Place notice offers Normal and Mirrored for the next, each with its count, a full half not offered',
+    /data-fly-next-kind=\{k\}/.test(pn) && /disabled=\{full\}/.test(pn) && /onClick=\{\(\) => setFlyNext\(k\)\}/.test(pn)
+    && /\{down\[k\]\}\/\{half\}/.test(pn))
+  const mirroredGlb = `${ASSETS}/models/Fly/simplified/Fly-1-mirrored.glb`
+  if (fs.existsSync(mirroredGlb) && fs.existsSync(`${ASSETS}/models/Fly/simplified/Fly-1.glb`)) {
+    const { GLTFLoader } = await import('three/examples/jsm/loaders/GLTFLoader.js')
+    const read = async (file) => {
+      const buf = fs.readFileSync(file)
+      const root = (await new Promise((res, rej) => new GLTFLoader().parse(buf.buffer.slice(buf.byteOffset, buf.byteOffset + buf.byteLength), '', res, rej))).scene
+      root.updateMatrixWorld(true)
+      const parts = []
+      root.traverse((o) => { if (o.isMesh) parts.push(o) })
+      const boxOf = (ms) => ms.reduce((bb, m) => bb.union(new THREE.Box3().setFromObject(m)), new THREE.Box3())
+      const fit = boxOf(parts.filter((m) => !m.userData.flyWing)).getCenter(new THREE.Vector3())
+      const wing = boxOf(parts.filter((m) => m.userData.flyWing)).getCenter(new THREE.Vector3())
+      return { dx: fit.x - wing.x, dz: fit.z - wing.z, wings: parts.filter((m) => m.userData.flyWing).length }
+    }
+    const plain = await read(`${ASSETS}/models/Fly/simplified/Fly-1.glb`)
+    const mir = await read(mirroredGlb)
+    ok('Fly-1-mirrored.glb is the plain one mirrored across its length: its fitting off the other side, the same distance',
+      mir.wings === plain.wings && Math.abs(mir.dx + plain.dx) < 0.5 && Math.abs(mir.dz - plain.dz) < 0.5 && Math.abs(plain.dx) > 1,
+      JSON.stringify({ plain, mir }))
+  } else ok('(no Fly-1-mirrored.glb on disk — run node scripts/build-fly.mjs --single)', true)
+
+  // --- the sources -----------------------------------------------------------------
+  const notice = codeOf(fs.readFileSync('src/ui/PickNotice.jsx', 'utf8'))
+  const batchUi = codeOf(fs.readFileSync('src/ui/SingleFlyBatch.jsx', 'utf8'))
+  const ff = codeOf(fs.readFileSync('src/ui/FlyFields.jsx', 'utf8'))
+  ok('the Place notice counts them; the dialog asks, keep placing or remove them; Escape keeps placing',
+    /Single flies: \$\{batchPlaced\} of \$\{batchTotal\} placed/.test(notice)
+    && /You&apos;ve placed \{ask\.placed\} of \{ask\.total\}/.test(batchUi) && /onClick=\{\(\) => answer\(false\)\}/.test(batchUi)
+    && /onClick=\{\(\) => answer\(true\)\}/.test(batchUi) && /if \(e\.key === 'Escape'\) \{ e\.stopPropagation\(\); answer\(false\) \}/.test(batchUi))
+  ok('  the brush asks How many — a stepper in twos, from 6, or from 2 with 6 or more up — for a single fly only, and the X × Y is not asked of one',
+    /\{isSingleFly\(p\) && !placed && \(\s*<Field label="How many"/.test(ff)
+    && /const onCeiling = useStore\(\(s\) => singleFliesOn\(s\.items, s\.flyBatch\?\.id\)\)/.test(ff)
+    && /const batchMin = singleFlyBatchMin\(onCeiling\)/.test(ff)
+    && /min=\{batchMin\} max=\{SINGLE_FLY_MAX\} step=\{SINGLE_FLY_INC\}/.test(ff)
+    && /onChange=\{\(n\) => onChange\(\{ batch: singleFlyCount\(n, batchMin\) \}\)\}/.test(ff))
+
+  // --- the model ---------------------------------------------------------------------
+  const glb = `${ASSETS}/models/Fly/simplified/Fly-1.glb`
+  if (fs.existsSync(glb)) {
+    const { GLTFLoader } = await import('three/examples/jsm/loaders/GLTFLoader.js')
+    const buf = fs.readFileSync(glb)
+    const root = (await new Promise((res, rej) => new GLTFLoader().parse(buf.buffer.slice(buf.byteOffset, buf.byteOffset + buf.byteLength), '', res, rej))).scene
+    root.updateMatrixWorld(true)
+    const parts = []
+    root.traverse((o) => { if (o.isMesh) parts.push(o) })
+    const boxOf = (ms) => ms.reduce((bb, m) => bb.union(new THREE.Box3().setFromObject(m)), new THREE.Box3())
+    const wings = parts.filter((m) => m.userData.flyWing === true)
+    const canopy = parts.filter((m) => m.userData.flyCanopy === true)
+    const all = boxOf(parts).getSize(new THREE.Vector3())
+    ok('Fly-1.glb: upright and flat (633 x 505 mm in plan, under 100 deep), its wing tagged and under a ceiling plate on top',
+      wings.length > 0 && canopy.length > 0 && boxOf(wings).max.y < boxOf(canopy).min.y
+      && Math.abs(all.x - 633) < 3 && Math.abs(all.z - 505) < 3 && all.y < 100,
+      JSON.stringify({ wings: wings.length, canopy: canopy.length, size: all.toArray().map(Math.round) }))
+  } else ok('(no Fly-1.glb on disk — run node scripts/build-fly.mjs --single)', true)
+  const flyLib = codeOf(fs.readFileSync('src/lib/fly.js', 'utf8'))
+  ok('  loaded with the plate apart: it stays on the ceiling, the rod runs from it to what hangs',
+    /if \(!isWing && o\.userData\?\.flyCanopy === true\) \{ canopy\.add\(mesh\); continue \}/.test(flyLib)
+    && /hangGap: hasCanopy \? Math\.max\(0, -box\.max\.y\) : 0/.test(flyLib)
+    && /\{parts\?\.canopy && <primitive object=\{parts\.canopy\} \/>\}/.test(fs.readFileSync('src/three/FlySet.jsx', 'utf8')))
+  reset()
+  useStore.setState({ flyBatch: null, batchLeave: null, flyNote: null })
+}
+
+// ---------------------------------------------------------------------------
+section('THE CHOOSER AT THE ROOT — THE WALL AT /wall, THE CEILING AT /ceiling')
+{
+  // Asked for: "can we have the wall configurator route be /wall and ceiling
+  // be the usual /ceiling", and at the root "a small chooser page".
+  const home = fs.readFileSync('../home/index.html', 'utf8')
+  const cards = [...home.matchAll(/<a class="card" href="([^"]+)"/g)].map((m) => m[1])
+  ok('two cards: the wall configurator at /wall/, the ceiling at /ceiling/', JSON.stringify(cards) === '["/wall/","/ceiling/"]', cards.join(' '))
+  ok('  one file — the pictures are SVG, drawn by home/build.mjs — and one script of its own, nothing loaded',
+    (home.match(/<script/gi) ?? []).length === 1 && !/<script[^>]+src=/i.test(home)
+    && (home.match(/<svg /g) ?? []).length === 2 && /edit and run\s+home\/build\.mjs/.test(home)
+    && Buffer.byteLength(home) < 20 * 1024 && fs.existsSync('../home/build.mjs'), `${Buffer.byteLength(home)} bytes`)
+  ok('  the wordmark and favicon are the ceiling app\'s own, where it serves them',
+    /src="\/ceiling\/brand\/wordmark\.png"/.test(home) && /href="\/ceiling\/favicon\.png"/.test(home)
+    && fs.existsSync('public/brand/wordmark.png') && fs.existsSync('public/favicon.png'))
+  ok('  the domain\'s own page: canonical at the root, with a title and a description',
+    /<link rel="canonical" href="https:\/\/configurator\.univicoustic\.com\/">/.test(home)
+    && /<title>UniVicoustic Configurators/.test(home) && /<meta name="description"/.test(home))
+  ok('  two to a row, one on a phone', /grid-template-columns: repeat\(2, minmax\(0, 1fr\)\)/.test(home)
+    && /@media \(max-width: 720px\) \{[^}]*\}\s*\.cards \{ grid-template-columns: 1fr;/.test(home))
+  // Taken over from the wall app's root, which the chooser now is.
+  const robots = fs.readFileSync('../home/robots.txt', 'utf8')
+  const sitemap = fs.readFileSync('../home/sitemap.xml', 'utf8')
+  ok('the root\'s robots.txt, sitemap — all three addresses — and Google\'s verification file, beside it',
+    /Allow: \//.test(robots) && /Sitemap: https:\/\/configurator\.univicoustic\.com\/sitemap\.xml/.test(robots)
+    && ['/', '/wall/', '/ceiling/'].every((p) => sitemap.includes(`<loc>https://configurator.univicoustic.com${p}</loc>`))
+    && fs.readFileSync('../home/google70ce3c901cdac173.html', 'utf8') === 'google-site-verification: google70ce3c901cdac173.html')
+  // (back at the root for the first release, the wall app not yet moved:
+  // "for now, just launch /ceiling/ alone, we will do the wall thing later")
+  ok('the ceiling app\'s wall link goes to the wall app, at / until it moves to /wall/', /const WALL_APP_URL = '\/'/.test(codeOf(fs.readFileSync('src/ui/TopBar.jsx', 'utf8'))))
+  ok('  and the API, with CATALOG_BUILD=off, serves the catalogue as uploaded and never builds it',
+    /if \(process\.env\.CATALOG_BUILD === 'off'\) \{[\s\S]{0,160}return\s*\}\s*\/\/ After listening[\s\S]{0,160}rebuild\('scanned on start'\)\s*watchSources\(\)/.test(fs.readFileSync('../server/index.mjs', 'utf8').replace(/\r/g, '')))
+  const deploy = codeOf(fs.readFileSync('scripts/deploy-app.mjs', 'utf8'))
+  ok('a release uploads it to home/, never cached, without its build scripts',
+    /aws\('s3', 'sync', path\.join\(app, '\.\.', 'home'\), `s3:\/\/\$\{BUCKET\}\/home`,\s*'--exclude', '\*\.mjs', '--cache-control', 'no-cache'\)/.test(deploy))
+
+  // The two CloudFront functions, run as DEPLOY-CEILING.md has them.
+  const doc = fs.readFileSync('../DEPLOY-CEILING.md', 'utf8')
+  const fn = (name) => {
+    const i = doc.indexOf(`// ${name}:`)
+    return i < 0 ? null : new Function(`${doc.slice(i, doc.indexOf('```', i))}; return handler`)()
+  }
+  const wall = fn('wall-paths'), root = fn('site-root')
+  const go = (f, uri, querystring = {}) => { const r = f({ request: { uri, querystring, headers: {} } }); return r.statusCode ? `${r.statusCode} ${r.headers.location.value}` : r.uri }
+  ok('wall-paths: /wall gets its slash, the bucket\'s keys are read without /wall, and a page is the app\'s index.html',
+    wall && go(wall, '/wall') === '301 /wall/' && go(wall, '/wall/') === '/index.html' && go(wall, '/wall/products/x') === '/index.html'
+    && go(wall, '/wall/static/js/main.1.js') === '/static/js/main.1.js', wall ? go(wall, '/wall/static/js/main.1.js') : 'no function in the doc')
+  ok('site-root: / is the chooser, its root files beside it, and every old wall address sent on, query and all',
+    root && go(root, '/') === '/home/index.html' && go(root, '/robots.txt') === '/home/robots.txt'
+    && go(root, '/sitemap.xml') === '/home/sitemap.xml' && go(root, '/google70ce3c901cdac173.html') === '/home/google70ce3c901cdac173.html'
+    && go(root, '/products/x', { a: { value: '1' } }) === '301 /wall/products/x?a=1'
+    && go(root, '/t', { a: { value: '1', multiValue: [{ value: '1' }, { value: '2' }] } }) === '301 /wall/t?a=1&a=2',
+    root ? go(root, '/products/x', { a: { value: '1' } }) : 'no function in the doc')
+  // The wall side's point 5: a campaign or deep link made for the old root
+  // keeps its query — and its referrer — by never stopping at the chooser.
+  ok('  and / with a query — a campaign\'s utm_*, a ?dl= — goes straight on to /wall/, for now (302), query as it came',
+    root && go(root, '/', { utm_source: { value: 'news' }, dl: { value: '1' } }) === '302 /wall/?utm_source=news&dl=1'
+    && go(root, '/', { utm_campaign: { value: 'a%20b' } }) === '302 /wall/?utm_campaign=a%20b'
+    && go(root, '/index.html', { x: { value: '1' } }) === '302 /wall/?x=1' && go(root, '/') === '/home/index.html',
+    root ? go(root, '/', { utm_source: { value: 'news' } }) : 'no function in the doc')
+
+  // The wall side's point 6: a visitor who reached the chooser from another
+  // site keeps that site as their source on the way to /wall/. The page's own
+  // script, run here against a stand-in page.
+  const script = /<script>([\s\S]*?)<\/script>/.exec(home)?.[1] ?? ''
+  const handOff = ({ search = '', referrer = '', host = 'configurator.univicoustic.com' }) => {
+    const cards = { wall: { href: '/wall/', getAttribute: () => '/wall/' }, ceiling: { href: '/ceiling/', getAttribute: () => '/ceiling/' } }
+    const document = { referrer, querySelector: (sel) => (/wall/.test(sel) ? cards.wall : /ceiling/.test(sel) ? cards.ceiling : null) }
+    new Function('document', 'location', script)(document, { search, host })
+    return `${cards.wall.href} ${cards.ceiling.href}`
+  }
+  ok('the chooser hands a visitor\'s source on to the wall app: the other site\'s host as uv_ref, and any query',
+    handOff({ referrer: 'https://www.google.com/' }) === '/wall/?uv_ref=www.google.com /ceiling/'
+    && handOff({ search: '?utm_source=a', referrer: 'https://x.example/page' }) === '/wall/?utm_source=a&uv_ref=x.example /ceiling/',
+    handOff({ referrer: 'https://www.google.com/' }))
+  ok('  but not its own pages, and nothing when there is nothing to hand on — the ceiling card never',
+    handOff({ referrer: 'https://configurator.univicoustic.com/ceiling/' }) === '/wall/ /ceiling/'
+    && handOff({}) === '/wall/ /ceiling/' && handOff({ referrer: 'not a url' }) === '/wall/ /ceiling/')
+  ok('  and the chooser\'s home/ is readable by CloudFront and writable by the deploy role',
+    (doc.match(/"arn:aws:s3:::<CEILING_BUCKET>\/home\/\*"/g) ?? []).length === 2)
+}
+
+// ---------------------------------------------------------------------------
+section('THE FLY\'S LAYOUT PRESETS, HIDDEN FOR NOW')
+{
+  // Asked for: "remove all the presets currently in the fly", then "just hide
+  // them all for now, or save them somewhere in the local directory,
+  // statement solutions colors should not go".
+  const PR = await import('../src/lib/presets.js')
+  const FP = await import('../src/lib/flyPresets.js')
+  const fly = PR.presetsFor('fly')
+  // (and then "make 2 custom preset for now in fly": the bar shows those two,
+  // its custom ones — see CUSTOM FLY DESIGNS)
+  // (and then none at all — "there will be no presets in fly and pebble":
+  // its custom three hidden too)
+  ok('the Fly\'s bar offers none of its presets — not the five arrangements, not the thirteen designs, not its custom ones',
+    PR.presetsShownFor('fly').length === 0 && PR.PRESET_BARS_HIDDEN.includes('fly')
+    && ['fly-zigzag', 'fly-two-flowers', 'fly-green-ring'].every((k) => PR.getPreset(k)?.custom))
+  ok('  but all eighteen are still there, defined as they were, for when they come back',
+    fly.filter((p) => !p.custom).length === 18 && ['fly-field', 'fly-flock', 'fly-row', 'fly-cluster', 'fly-ring', 'fly-flower-pale-blue', 'fly-steel-bloom']
+      .every((k) => fly.some((p) => p.key === k) && PR.getPreset(k)))
+  ok('  and a ceiling with one already placed still builds it: getPreset and buildPreset are untouched',
+    (reset(), PR.buildPreset('fly-field', S().room(), S().grid()).length > 0))
+  // (the baffles' bar hidden too since — see THE BAFFLES' PRESETS, HIDDEN)
+  // (the Pebble's bar hidden too since)
+  ok('every other product\'s bar is as it was: tiles 5, clouds 13 (from pictures; the five plain ones went)',
+    ['tiles', 'clouds'].every((t) => JSON.stringify(PR.presetsShownFor(t)) === JSON.stringify(PR.presetsFor(t)))
+    && PR.presetsShownFor('tiles').length === 5
+    && PR.presetsShownFor('clouds').length === 13 && PR.presetsShownFor('pebble').length === 0)
+  const ffSrc = codeOf(fs.readFileSync('src/ui/FlyFields.jsx', 'utf8'))
+  ok('the Statement Solution colours stay: all fourteen, still offered in the Fly\'s sidebar',
+    FP.FLY_PRESETS.length === 14 && FP.flyPresetFor('sage-slate')?.name === 'Sage & Slate' && /<FlyPresetPicker\b/.test(ffSrc))
+  ok('the bar takes its cards from the shown list, and says so when there are none',
+    /const mine = presetsShownFor\(product\)/.test(fs.readFileSync('src/ui/PresetCarousel.jsx', 'utf8'))
+    && /No presets for this product yet/.test(fs.readFileSync('src/ui/PresetCarousel.jsx', 'utf8')))
+}
+
+// ---------------------------------------------------------------------------
+section('BAFFLES: FINS IN THE BAFFLE, THE X × Y UNDER DIRECTION, THE SUSPENSION AS A RULER')
+{
+  // Asked for: "baffles in the set name change to fins in the baffle. the x y
+  // thing will shifted below baffle direction. the suspension will be
+  // represented visually, like a visual ruler will be there in the product
+  // view in both of the extreme fins (one only if there is only 1 fin
+  // ofcourse)".
+  const bf = codeOf(fs.readFileSync('src/ui/BaffleFields.jsx', 'utf8'))
+  const lp = codeOf(fs.readFileSync('src/ui/LeftPanel.jsx', 'utf8'))
+  ok('the count is called "Fins in the baffle"; "Baffles in the set" is gone',
+    /label="Fins in the baffle"/.test(bf) && !/Baffles in the set/.test(bf))
+  // Then "remove x y thing from baffle altogether": the X × Y is gone; the two
+  // Fill buttons that sat in it stay where it was.
+  ok('the baffles have NO X × Y; the Fill buttons that sat in it are under Direction, right above the count — handed in by the sidebar',
+    /label="Direction"[\s\S]{0,1500}?\{fill\}\s*<CountField/.test(bf) && !/\bxy\b/.test(bf)
+    && /<BaffleFields\s+params=\{brush\.params\} onChange=\{answer\} patternForOmbreOnly blank\s+fill=\{<FillButtons type="baffles" \/>\}/.test(lp)
+    && !/XYField type="baffles"/.test(lp))
+  // and "remove x y thing from fly, pebble and clouds too": theirs went as
+  // well, their Fill buttons kept under their forms
+  ok('  and no X × Y for any product but a tile: the clouds\', a Fly\'s (not a single one\'s) and a Pebble\'s Fill buttons are under their forms',
+    /\{\(brush\.type === 'clouds' \|\| brush\.type === 'pebble' \|\| \(brush\.type === 'fly' && !isSingleFly\(brush\.params\)\)\) && \(\s*<FillButtons type=\{brush\.type\} \/>\s*\)\}/.test(lp)
+    && !/<XYField/.test(lp))
+
+  const P = await import('../src/lib/buildPreview.js')
+  const run = (over = {}) => ({ ...defaultBaffleParams(), btype: 'blade', shape: 'standard', thickness: 25, length: 1800, width: 150, rot: 0, count: 6, spacing: 100, drop: 0.5, ...over })
+  // Then "keep the ruler on just one fin? and improve its ui a lil": ONE, by
+  // the front fin, as a dimension line in the accent.
+  const six = P.suspensionRuler(run(), { xMin: -0.9, xMax: 0.9, zMax: 0.35 })
+  const offs = baffleOffsets(run())
+  ok('six fins: ONE ruler, beside the front fin — the run\'s last, nearest the view a baffle is first seen from',
+    !Array.isArray(six) && six.fin === 5 && P.PREVIEW_DIR_ANGLED[0] > 0 && P.PREVIEW_DIR_ANGLED[2] > 0
+    && typeof P.suspensionRulers === 'undefined' && P.suspensionRuler(run()).z === offs[5] + P.suspensionRuler(run()).reach,
+    JSON.stringify([six?.fin, six?.z]))
+  ok('  from the ceiling to the top of the fin: 500 mm, ticked at 100 to 400, none of them a 500',
+    six.mm === 500 && six.bottom === -0.5 && six.ticks.map((t) => t.mm).join() === '100,200,300,400' && !six.ticks.some((t) => t.major),
+    JSON.stringify(six.ticks))
+  // Then "rotate this arrow 90 degrees on the horizontal plane, like it would
+  // be on the other side of the baffle": off the fin's END it was; now in front
+  // of its FACE, its lines running out from the face.
+  // And "keep the ruler slightly outside of the baffle": just past the end.
+  ok('  turned a quarter: out in front of that fin\'s face, its lines out from the face — and just past its right-hand end, clear of the fin',
+    JSON.stringify(six.out) === '[0,1]' && Math.abs(six.z - six.reach - 0.35) < 1e-9
+    && six.x > 0.9 && six.x - 0.9 < six.reach && Math.abs(six.x - 0.9 - six.tick / 0.8 * 1.5) < 1e-9)
+  const deep = P.suspensionRuler(run({ drop: 1.2 }))
+  ok('1200 mm: eleven ticks, the 500 and the 1000 the longer ones', deep.mm === 1200 && deep.ticks.length === 11
+    && deep.ticks.filter((t) => t.major).map((t) => t.mm).join() === '500,1000' && deep.major > deep.tick)
+  const one = P.suspensionRuler({ ...run(), count: 1 })
+  ok('one fin: the ruler is beside it, in front of its face', one.fin === 0 && one.z === one.reach, JSON.stringify([one.fin, one.z]))
+  ok('a front fin hung at its own height: the ruler reads that',
+    P.suspensionRuler(run({ finOverrides: { 5: { drop: 0.8 } } })).mm === 800 && P.suspensionRuler(run({ finOverrides: { 0: { drop: 0.8 } } })).mm === 500)
+  ok('floored as the field floors it: never shorter than the least it may hang',
+    P.suspensionRuler(run({ drop: 0.01 })).mm === 50 && P.baffleMinDropMm(run()) === 50
+    && P.suspensionRuler(run({ drop: 0.1 }), { minMm: 120 }).mm === 120 && P.suspensionRuler(run({ drop: 0.3 }), { minMm: 120 }).mm === 300)
+  const segs = P.rulerSegments(deep)
+  const L = segs.lines
+  ok('drawn as a dimension line: a line out to the fin at the ceiling and at its top, the line, an arrowhead at each end',
+    L.length === 7 * 6 && L[0] === deep.x && L[2] === deep.z - deep.reach && L[1] === 0 && L[7] === -1.2
+    && L[12] === deep.x && L[14] === deep.z && L[16] === -1.2 && L[15] === deep.x && L[17] === deep.z
+    // every point of it in the one upright plane, x fixed: the lines run along z
+    && L.every((v, i) => i % 3 !== 0 || v === deep.x)
+    // the top arrowhead's tip on the ceiling line, the bottom one's on the fin's
+    && L[22] === 0 && L[34] === -1.2 && L[19] < 0 && L[31] > -1.2)
+  ok('  and the ticks apart, a mark each, standing away from the fin\'s face', segs.ticks.length === deep.ticks.length * 6
+    && segs.ticks[5] > segs.ticks[2] && segs.ticks[3] === segs.ticks[0])
+  const short = P.rulerSegments(P.suspensionRuler(run({ drop: 0.05 })))
+  ok('  a short one\'s arrowheads take no more than a third of it each', Math.abs(short.lines[19]) <= 0.05 / 3 + 1e-12 && segs.ticks.length > 0)
+  const view = codeOf(fs.readFileSync('src/three/BuildPreviewView.jsx', 'utf8'))
+  // Then "change the color back to the first variation of the ruler and thin
+  // it a lil bit. also u don't have to highlight the suspension number with a
+  // solid background".
+  ok('the product view draws the one ruler, in the first ruler\'s dark ink, thinner, over the fins, its figure beside it with no background',
+    /suspensionRuler\(params, \{ xMin: box\.min\.x, xMax: box\.max\.x, zMax: box\.max\.z \}\)/.test(view)
+    && /\{ruler && <SuspensionRuler ruler=\{ruler\} \/>\}/.test(view)
+    && /const RULER_INK = '#2b3340'/.test(view)
+    && /<Line points=\{lines\} segments color=\{RULER_INK\} lineWidth=\{1\.25\} depthTest=\{false\}/.test(view)
+    && /<Line points=\{ticks\} segments color=\{RULER_INK\} lineWidth=\{1\} transparent opacity=\{0\.5\} depthTest=\{false\}/.test(view)
+    && /data-suspension-ruler=\{ruler\.fin\}/.test(view) && !/bg-accent|useAccent|background:/.test(view.slice(view.indexOf('function SuspensionRuler'), view.indexOf('function Baffles')))
+    && /color: RULER_INK,\s*textShadow: RULER_HALO/.test(view)
+    // the figure above the ruler's top, where nothing hangs to cross it, with
+    // room kept for it in the framing
+    && /<Html position=\{\[ruler\.x, 0, ruler\.z\]\}/.test(view) && /transform: 'translate\(-50%, calc\(-100% - 6px\)\)'/.test(view)
+    && /<mesh visible=\{false\} position=\{\[ruler\.x, ruler\.reach \* 1\.5, ruler\.z\]\}/.test(view)
+    && />Suspension<\/span>/.test(view) && /\{ruler\.mm\} mm/.test(view))
+}
+
+// ---------------------------------------------------------------------------
+section('LAYOUT PRESETS: THE HOVERED CARD ALONE ENLARGED')
+{
+  // Asked for: "layout presets needs to enlarge on hovering", then "like the
+  // dock of the mac" (every card near the pointer), then "only the one which
+  // is being hovered will be enlarged, make it a little more less enlarged".
+  const car = codeOf(fs.readFileSync('src/ui/PresetCarousel.jsx', 'utf8'))
+  const css = fs.readFileSync('src/index.css', 'utf8')
+  const DL = await import('../src/lib/dial.js')
+  ok('each card sits in a zoom box of its own, grown from its foot — inside the wrap the dial turns',
+    /data-preset-card-wrap>\s*(\{\}\s*)?<div data-preset-zoom className="relative origin-bottom transition-transform duration-100 ease-out">\s*<button/.test(car))
+  ok('  the hovered card a little over a third again its size — under the Dock\'s 1.5, and the Dock\'s falloff gone',
+    DL.HOVER_SCALE === 1.35 && DL.HOVER_SCALE < 1.5 && DL.dockScale === undefined && DL.dockShifts === undefined && DL.DOCK_MAX === undefined)
+  ok('  that card alone: the one under the pointer, the topmost there, and no other',
+    /const under = document\.elementFromPoint\(at\.x, at\.y\)\?\.closest\?\.\('\[data-preset-card-wrap\]'\) \?\? null/.test(car)
+    && /for \(const el of els\.current\.values\(\)\) applyHover\(el, el === under && !el\.inert\)/.test(car))
+  ok('  in front and solid, over what the dial writes, and back to its own layer and shade after',
+    /zoom\.style\.transform = on \? `scale\(\$\{HOVER_SCALE\}\)` : ''/.test(car)
+    && /el\.style\.zIndex = on \? '400' : \(el\.dataset\.baseLayer \?\? el\.style\.zIndex\)/.test(car)
+    && /el\.style\.opacity = on \? '1' : \(el\.dataset\.baseOpacity \?\? el\.style\.opacity\)/.test(car))
+  ok('the carousel does it as a mouse moves over the strip, puts it back as it leaves, and follows a turn under a still pointer',
+    /onPointerMove=\{\(e\) => \{ move\(e\); dockMove\(e\) \}\}/.test(car) && /onPointerLeave=\{unmagnify\}/.test(car)
+    && /if \(e\.pointerType !== 'mouse' \|\| drag\.current\?\.moved\)/.test(car)
+    && /if \(hoverAt\.current\) magnify\(hoverAt\.current\)/.test(car))
+  ok('  no :hover rule in the stylesheet doing it besides', !/\[data-preset-card-wrap\]:hover/.test(css))
+  ok('  and the strip lets it grow up out of it: clipped at its sides, well clear above',
+    /clipPath: 'inset\(-200px 0 -8px 0\)'/.test(car))
+}
+
+// ---------------------------------------------------------------------------
+section('CEILING TILES: COUNTED ON THE CEILING — 600 x 600 8 AT LEAST, THEN FOURS; 600 x 1200 4 AT LEAST, IN FOURS; PRINTED TOO')
+{
+  // Asked for, in turn: "minimum 8 tiles plus multiples of 4 ... dont let
+  // them place it"; by size, "600x600: has to be 8, and then they can increase
+  // it by 4 at a time; 600x1200: has to be 4 and then they can keep on
+  // increasing by 4; print has no limit, can be varied for all"; then "we want
+  // minimum 8 and if there are 8 total ceiling ones on the ceiling then only u
+  // can do stuff like 2x2, total should be multiple of 4" — and "print has no
+  // limits means the prints of each tile can be changed after placing them";
+  // "they can delete, but there will be reminder saying place X more to
+  // continue".
+  const T = await import('../src/lib/tiles.js')
+  const St = await import('../src/lib/store.js')
+  const P = await import('../src/lib/paint.js')
+  const full = { grid: 24, gridColour: 'black', size: '600x600', thickness: 25, ttype: 'wood-classic', wood: 'WD-NC-05' }
+  const long = { ...full, size: '1200x600' }
+  const ct5 = { ...full, ttype: 'CT5', pattern: T.patternsFor('CT5')[0]?.code }
+  const sq = T.TILE_COUNT_RULES['600x600']
+  const ln = T.TILE_COUNT_RULES['1200x600']
+  const allows = (rule, on, ns) => ns.every((n) => T.tileCountAllowed(n, rule, on))
+  const refuses = (rule, on, ns) => !ns.some((n) => T.tileCountAllowed(n, rule, on))
+  // Then "600x600 ceiling tiles will have tiles in multiples of 8 and 1200
+  // ones in multiples of 4": 600 x 600 goes in eights now, not fours.
+  ok('600 x 600 on an empty ceiling: a first block of 8, 16, 24 … — not 4, 12, 2, 6, 9, 10',
+    sq.min === 8 && sq.step === 8 && allows(sq, 0, [8, 16, 24, 32]) && refuses(sq, 0, [0, 1, 2, 4, 6, 9, 10, 12, 14, 20])
+    && T.TILE_COUNT_MIN === 8 && T.TILE_COUNT_STEP === 8)
+  ok('  with 8 up, a block of 8 (a 2 × 4) may go up — in multiples of 8: not a 2 × 2 (12), 2, 6; with 4 up, a 2 × 2 (8)',
+    allows(sq, 8, [8, 16]) && refuses(sq, 8, [1, 2, 3, 4, 6, 10, 12]) && allows(sq, 4, [4, 12]) && refuses(sq, 4, [2, 8]))
+  // Then "the minimum quantity for ceiling tiles is 8, so we will start from
+  // 8 only": 600 x 1200 is 8 at least now too, still in fours.
+  ok('600 x 1200: 8 at least, in fours — a first 2 × 4 is fine; not a 2 × 2 (4), 1, 2, 3, 6',
+    ln.min === 8 && ln.step === 4 && allows(ln, 0, [8, 12, 16]) && refuses(ln, 0, [0, 1, 2, 3, 4, 6, 9, 10])
+    && allows(ln, 4, [4, 8]) && refuses(ln, 4, [1, 2, 6]))
+  ok('  every size starts at 8 — "we will start from 8 only"',
+    Object.values(T.TILE_COUNT_RULES).every((r) => r.min === 8))
+  ok('  a change to a placed block (Infinity up) is held to its multiples alone: 8s for 600 × 600, 4s for 600 × 1200',
+    allows(sq, Infinity, [8, 16]) && refuses(sq, Infinity, [2, 4, 6, 12]) && allows(ln, Infinity, [4, 8]) && refuses(ln, Infinity, [2, 6]))
+  ok('every range keeps to its size\'s rule — a printed one too ("print has no limits means the prints of each tile can be changed")',
+    T.tileCountRule(full) === sq && T.tileCountRule(long) === ln && T.tileCountRule({ ttype: 'wood-classic' }) === sq
+    && T.tileCountRule({ ...full, ttype: 'CT5' }) === sq && T.tileCountRule({ ...long, ttype: 'CT6' }) === ln
+    && T.tileCountRule({ ...full, ttype: 'designer-textile' }) === sq && T.tileTypeOf('CT5').printed === true)
+  // what is on the ceiling, by size
+  const tile = (id, base, cols, rows) => ({ id, type: 'tiles', params: T.reconcileTile({ ...base, cols, rows }) })
+  const some = [tile('a', full, 2, 4), tile('b', ct5, 2, 2), tile('c', long, 2, 2), { id: 'd', type: 'clouds', params: {} }]
+  ok('the ceiling\'s tiles of a size: every block of it, every range, printed too — the other size and other products apart',
+    T.tilesOnCeiling(some, '600x600') === 12 && T.tilesOnCeiling(some, '1200x600') === 4
+    && T.tilesOnCeiling(some, '600x600', { except: 'b' }) === 8 && T.tilesOnCeiling([], '600x600') === 0
+    && T.tilesOnCeiling([{ id: 'e', type: 'tiles', params: { ttype: 'univicstrip-block', cols: 4, rows: 3 } }], '600x600') === 0)
+  ok('said, for the brush: "4 tiles — the ceiling needs 8 of 600 × 600 at least and has none — the first block is 8 or more"; not in multiples of 8, so; allowed, nothing',
+    T.tileCountWhy({ ...full, cols: 2, rows: 2 }, 0) === '4 tiles — the ceiling needs 8 of 600 × 600 at least and has none — the first block is 8 or more'
+    && T.tileCountWhy({ ...full, cols: 2, rows: 1 }, 8) === '2 tiles — the ceiling\'s tiles of 600 × 600 go in multiples of 8 — with 8 up, a block of 8, 16, 24 …'
+    && T.tileCountWhy({ ...full, cols: 2, rows: 2 }, 8) === '4 tiles — the ceiling\'s tiles of 600 × 600 go in multiples of 8 — with 8 up, a block of 8, 16, 24 …'
+    && T.tileCountWhy({ ...full, cols: 2, rows: 4 }, 8) === null && T.tileCountWhy({ ...full, cols: 2, rows: 2 }, 4) === null
+    && T.tileCountWhy({ ...long, cols: 1, rows: 2 }, 0) === '2 tiles — the ceiling needs 8 of 600 × 1200 at least and has none — the first block is 8 or more'
+    && T.tileCountWhy({ ...long, cols: 2, rows: 2 }, 0) === '4 tiles — the ceiling needs 8 of 600 × 1200 at least and has none — the first block is 8 or more',
+    T.tileCountWhy({ ...full, cols: 2, rows: 2 }, 0))
+  ok('  and with 4 up, "the next block is 4 or more"; with 7 up (a tile deleted on its own), one',
+    T.tileCountRuleText(full, 4, 1) === 'the ceiling needs 8 of 600 × 600 at least and has 4 — the next block is 4 or more'
+    && T.tileCountRuleText(full, 4, 4) === null && T.tileCountRuleText(full, 7, 1) === null
+    && T.tileCountRuleText(full, 7, 4) === 'the ceiling\'s tiles of 600 × 600 go in multiples of 8 — with 7 up, a block of 1, 9, 17 …'
+    && T.tileFirstBlock(sq, 0) === 8 && T.tileFirstBlock(sq, 4) === 4 && T.tileFirstBlock(sq, 8) === 8 && T.tileFirstBlock(ln, 0) === 8
+    && T.tileFirstBlock(sq, 7) === 1 && T.tileFirstBlock(sq, 13) === 3 && T.tileFirstBlock(ln, 4) === 4
+    && T.tileCountRuleText(full) === 'the ceiling\'s tiles of 600 × 600 are 8 at least, in multiples of 8'
+    && T.tileCountRuleText(long) === 'the ceiling\'s tiles of 600 × 1200 are 8 at least, in multiples of 4')
+  ok('the reminder: a size with some up but fewer than its minimum, and how many more — none when there are none, or enough',
+    JSON.stringify(T.tileShortfall([tile('a', full, 2, 2)])) === JSON.stringify([{ size: '600x600', label: '600 × 600', onCeiling: 4, min: 8, step: 8, more: 4 }])
+    && JSON.stringify(T.tileShortfall([tile('a', full, 2, 4), tile('b', full, 2, 2)]).map((t) => [t.onCeiling, t.more])) === '[[12,4]]'
+    && T.tileShortfall([]).length === 0 && T.tileShortfall([tile('a', full, 2, 4)]).length === 0
+    && JSON.stringify(T.tileShortfall([tile('c', long, 2, 2)]).map((t) => [t.size, t.onCeiling, t.min, t.more])) === '[["1200x600",4,8,4]]'
+    && T.tileShortfall([tile('c', long, 2, 4)]).length === 0 && T.tileShortfall([tile('c', long, 2, 4), tile('d', long, 2, 2)]).length === 0)
+  const miss = (base, cols, rows, onCeiling = 0, o = {}) => T.tileMissingFields(T.reconcileTile({ ...base, cols, rows }), { onCeiling, ...o })
+  ok('what is still to answer: a 2 × 2 of 600 × 600 the X × Y on an empty ceiling and with 8 up (12 is not a multiple of 8); a 2 × 4 nothing; a fill never',
+    JSON.stringify(miss(full, 2, 2)) === '["Tiles X × Y"]' && JSON.stringify(miss(full, 2, 2, 8)) === '["Tiles X × Y"]'
+    && !miss(full, 2, 4, 8).length && !miss(full, 2, 4).length
+    && !miss(full, 3, 3, 0, { count: false }).length && JSON.stringify(miss(full, 2, 1, 8)) === '["Tiles X × Y"]'
+    && JSON.stringify(T.tileMissingFields({ cols: 1, rows: 1 }).slice(0, 2)) === '["Tile size","Tiles X × Y"]')
+
+  // through the store
+  reset()
+  S().setProduct('tiles')
+  askTiles()
+  S().setBrush({ ...full, cols: 2, rows: 2 })
+  const four = S().placeAt(...at(30, 30))
+  ok('an empty ceiling: a 2 × 2 of 600 × 600 places nothing, and the brush is not ready with the ceiling counted',
+    four == null && S().items.length === 0 && !St.productReady(S().brush, S().items))
+  S().setBrush({ cols: 2, rows: 1 })
+  ok('  a 2 × 1 neither', S().placeAt(...at(30, 30)) == null && S().items.length === 0)
+  S().setBrush({ cols: 2, rows: 4 })
+  const eight = S().placeAt(...at(30, 30))
+  const eightIds = [...S().selectedIds]
+  S().setBrush({ cols: 2, rows: 2 })
+  const fourMore = S().placeAt(...at(70, 30))
+  S().setBrush({ cols: 2, rows: 4 })
+  const eightMore = S().placeAt(...at(70, 30))
+  const eightMoreIds = [...S().selectedIds]
+  S().setBrush({ cols: 2, rows: 1 })
+  const twoMore = S().placeAt(...at(110, 30))
+  ok('a 2 × 4 (8) placed; then, 8 up, a 2 × 2 refused (12 is not a multiple of 8), a 2 × 4 placed (16), and not a 2 × 1',
+    !!eight && fourMore == null && !!eightMore && twoMore == null && T.tilesOnCeiling(S().items, '600x600') === 16)
+  // (the quantity raised past the 16 up, so it is the count that refuses)
+  S().setBrush({ ...ct5, cols: 1, rows: 1, quantity: 32 })
+  const printedOne = S().placeAt(...at(110, 30))
+  S().setBrush({ cols: 2, rows: 4 })
+  const printedEight = S().placeAt(...at(110, 30))
+  const printedIds = [...S().selectedIds]
+  ok('  a printed range counts and is counted: a 1 × 1 refused, a 2 × 4 placed, 24 up',
+    printedOne == null && !!printedEight && T.tilesOnCeiling(S().items, '600x600') === 24)
+  ok('  the fill still lays the ceiling — it makes its own blocks',
+    St.fillPlacements({ type: 'tiles', params: T.reconcileTile({ ...full, cols: 2, rows: 2 }) }, S().grid(), { whole: true }).length > 0)
+  // a delete below the minimum is allowed, and the reminder says how many more
+  S().removeMany(eightIds)
+  ok('deleting the first 8 leaves 16 (8 + 8 printed): no reminder', !S().items.some((i) => i.id === eight) && T.tileShortfall(S().items).length === 0)
+  S().removeMany(eightMoreIds)
+  S().removeMany(printedIds.slice(0, 4))
+  ok('  deleting the next 8, and 4 of the printed, leaves 4 — allowed, and the reminder says "place 4 more"',
+    !S().items.some((i) => i.id === eightMore) && T.tilesOnCeiling(S().items, '600x600') === 4
+    && JSON.stringify(T.tileShortfall(S().items).map((t) => [t.onCeiling, t.more])) === '[[4,4]]')
+  S().setBrush({ ...full, cols: 2, rows: 2 })
+  const topUp = S().placeAt(...at(30, 30))
+  ok('  and then a 2 × 2 may go up — 8 again, the reminder gone', !!topUp && T.tileShortfall(S().items).length === 0)
+  reset()
+  S().setProduct('tiles')
+  askTiles()
+  S().setBrush({ ...long, cols: 1, rows: 2 })
+  const noLong = S().placeAt(...at(30, 30))
+  S().setBrush({ cols: 2, rows: 2 })
+  const fourLong = S().placeAt(...at(30, 30))
+  S().setBrush({ cols: 2, rows: 4 })
+  const eightLong = S().placeAt(...at(30, 30))
+  S().setBrush({ cols: 2, rows: 2 })
+  const fourMoreLong = S().placeAt(...at(90, 30))
+  ok('600 x 1200 on an empty ceiling: 1 x 2 and 2 x 2 (4) place nothing; 2 x 4 (8) is placed, and then a 2 x 2 (12)',
+    noLong == null && fourLong == null && !!eightLong && !!fourMoreLong && T.tilesOnCeiling(S().items, '1200x600') === 12)
+  reset()
+
+  // the paint tool: a whole block only in fours (a placed block's own rule)
+  const legacyOne = { id: 'x', type: 'tiles', params: T.reconcileTile({ ...ct5, cols: 1, rows: 1 }) }
+  const printed4 = { id: 'y', type: 'tiles', params: T.reconcileTile({ ...ct5, cols: 2, rows: 2 }) }
+  const woodPaint = P.customPaint({ ttype: 'wood-classic', wood: 'WD-NC-05' })
+  ok('the paint tool paints a printed 2 × 2 Wood Classic; a 1 × 1 (saved before the rule) it leaves as it is',
+    P.paintFor(woodPaint, printed4, () => T.reconcileTile).ok !== false && P.paintFor(woodPaint, legacyOne, () => T.reconcileTile).ok !== false)
+
+  // the code
+  const tf = codeOf(fs.readFileSync('src/ui/TileFields.jsx', 'utf8'))
+  ok('the field counts the ceiling\'s tiles of its size, says why on the brush, and holds a placed block to fours alone',
+    /const onCeiling = useStore\(\(s\) => tilesOnCeiling\(s\.items, p\.size \?\? DEFAULT_TILE_SIZE\)\)/.test(tf)
+    && /const countOk = tileCountAllowed\(nx \* nz, rule, onCeiling\) && \(!brush \|\| nx \* nz <= left\)/.test(tf)
+    && /can&apos;t be placed: \{tileCountRuleText\(p, onCeiling, nx \* nz, batch\)\}\./.test(tf)
+    && /if \(!brush && !tileCountAllowed\(n, rule, Infinity\)\) \{ setRefused\(tileCountWhy\(\{ \.\.\.p, \.\.\.patch \}, Infinity\)\); return \}/.test(tf)
+    && /tileCountWhy\(reconcileTile\(\{ \.\.\.p, \.\.\.patch \}\), Infinity\)/.test(tf) && !/printed range takes any number/.test(tf))
+  const stSrc = codeOf(fs.readFileSync('src/lib/store.js', 'utf8'))
+  ok('  placing asks with the ceiling counted — the store, the ghost, the product view and the sidebar',
+    /count: !fill,\s*onCeiling: tilesOnCeiling\(items, size\),\s*quantity: fill \? null : tileBatch\(brush\.params, tilesOnCeiling\(items, size\)\)\?\.total \?\? null,\s*brush: !fill,/.test(stSrc)
+    && /export const productReady = \(brush, items = \[\]\) => productMissing\(brush, \{ items \}\)\.length === 0/.test(stSrc)
+    && /if \(!productReady\(get\(\)\.brush, get\(\)\.items\)\) return null/.test(stSrc)
+    && /productReady\(brush, items\)/.test(codeOf(fs.readFileSync('src/three/CeilingGrid.jsx', 'utf8')))
+    && /productMissing\(brush, \{ items \}\)/.test(codeOf(fs.readFileSync('src/ui/BuildPreview.jsx', 'utf8')))
+    && /productMissing\(brush, \{ items \}\)/.test(codeOf(fs.readFileSync('src/ui/LeftPanel.jsx', 'utf8'))))
+  const tm = codeOf(fs.readFileSync('src/ui/TileMinimum.jsx', 'utf8'))
+  ok('  the reminder over the canvas: each size short, how many are up, "place N more to continue"',
+    /const short = tileShortfall\(items\)/.test(tm) && /if \(!short\.length\) return null/.test(tm)
+    && /place \{t\.more\} more to continue/.test(tm)
+    && /<TileMinimum \/>/.test(codeOf(fs.readFileSync('src/App.jsx', 'utf8'))))
+  ok('  and the fill buttons ask as the fill does, without the count',
+    /const missing = productMissing\(brush, \{ fill: true \}\)/.test(codeOf(fs.readFileSync('src/ui/FillButtons.jsx', 'utf8'))))
+}
+
+// ---------------------------------------------------------------------------
+section('CEILING TILES: A QUANTITY, THE ORDER\'S TOTAL — FROM 8, IN FOURS — LAID IN X × Y BLOCKS UNTIL IT IS UP')
+{
+  // Asked for: "before tiles xy input field, put in a quantity input field
+  // where the user puts in the quantity it wants, it will start from munumum 8
+  // and then increase by 4, user can also custom put but these conditions
+  // should still apply". Decided with the user: the order's total of its size
+  // on the ceiling; blocks of X × Y placed until it is reached, with a counter.
+  const T = await import('../src/lib/tiles.js')
+  const St = await import('../src/lib/store.js')
+  const full = { grid: 24, gridColour: 'black', size: '600x600', thickness: 25, ttype: 'wood-classic', wood: 'WD-NC-05' }
+  // (it OPENED at 16; it is asked now — "when i select a size, the quantity
+  // and tiles xy fields are coming pre filled, we dont want that" — and 16 is
+  // only what an unreadable number falls back on)
+  ok('a quantity is 8 at least for 600 × 600, in multiples of 8 — a number between taken up to the next (9, 10, 12 → 16); a new brush has none',
+    [[8, 8], [9, 16], [10, 16], [12, 16], [16, 16], [4, 8], [1, 8], [17, 24], [5000, T.TILE_QUANTITY_MAX], [null, 8], ['', 8], ['x', 8]]
+      .every(([q, want]) => T.tileQuantity(q, '600x600') === want)
+    && T.TILE_QUANTITY_DEFAULT === 8 && T.emptyTileParams().quantity === null)
+  // "the minimum quantity for ceiling tiles is 8, so we will start from 8 only"
+  ok('  8 at least for 600 × 1200 too, in fours — 4 and 2 taken up to 8, 10 to 12',
+    [[4, 8], [2, 8], [6, 8], [8, 8], [10, 12], [12, 12], [null, 8], ['x', 8]].every(([q, want]) => T.tileQuantity(q, '1200x600') === want))
+  ok('  how many are left: the quantity less those up, never below none',
+    T.tilesLeft(16, 0) === 16 && T.tilesLeft(16, 8) === 8 && T.tilesLeft(16, 20) === 0)
+  ok('a spec keeps its quantity, held to its size; a placed block (none) keeps none',
+    T.reconcileTile({ ...full, quantity: 10 }).quantity === 16 && T.reconcileTile({ ...full, size: '1200x600', quantity: 2 }).quantity === 8
+    && T.reconcileTile({ ...full, size: '1200x600', quantity: 10 }).quantity === 12
+    && T.reconcileTile({ ...full, quantity: null }).quantity === null)
+  const blk = (cols, rows) => T.reconcileTile({ ...full, cols, rows })
+  ok('no block past the quantity: with 8 of 16 up, a 4 × 4 is still to answer, a 2 × 4 is not; with no quantity given, only the count is asked',
+    JSON.stringify(T.tileMissingFields(blk(4, 4), { onCeiling: 8, quantity: 16 })) === '["Tiles X × Y"]'
+    && !T.tileMissingFields(blk(2, 4), { onCeiling: 8, quantity: 16 }).length
+    && !T.tileMissingFields(blk(4, 4), { onCeiling: 8 }).length)
+  ok('  said: "only 8 more of the quantity, 16, to place — make the block 8 or fewer"; once up, "set a quantity again to place more"',
+    T.tileCountRuleText(full, 8, 16, 16) === 'only 8 more of the quantity, 16, to place — make the block 8 or fewer'
+    && T.tileCountRuleText(full, 16, 4, 16) === 'the quantity, 16, is placed — set a quantity again to place more'
+    && T.tileCountRuleText(full, 8, 8, 16) === null
+    && T.tileCountRuleText(full, 48, 16, { quantity: 16, total: 56 }) === 'only 8 more of the quantity, 16, to place — make the block 8 or fewer')
+
+  // through the store
+  reset()
+  S().setProduct('tiles')
+  askTiles()
+  S().setBrush({ ...full, cols: 2, rows: 4, quantity: 8 })
+  const a = S().placeAt(...at(30, 30))
+  S().setBrush({ cols: 2, rows: 2 })
+  const over = S().placeAt(...at(70, 30))
+  ok('a quantity of 8: a 2 × 4 placed, then a 2 × 2 refused — the quantity is up — and the brush not ready',
+    !!a && over == null && T.tilesOnCeiling(S().items, '600x600') === 8 && !St.productReady(S().brush, S().items))
+  S().setBrush({ quantity: 16, cols: 2, rows: 4 })
+  const four = S().placeAt(...at(70, 30))
+  ok('  set again, to 16, it counts from the 8 up: a 2 × 4 goes up — 8 of the 16, 16 on the ceiling',
+    !!four && T.tilesOnCeiling(S().items, '600x600') === 16 && T.tileBatch(S().brush.params, 16).placed === 8 && T.tileBatch(S().brush.params, 16).left === 8)
+  ok('  a placed block carries no quantity of its own; the brush keeps its',
+    S().items.every((i) => i.params.quantity == null) && S().brush.params.quantity === 16)
+  ok('  a fill is not held to it', St.fillPlacements(S().brush, S().grid(), { whole: true }).length > 0)
+  reset()
+
+  // the field and the counter
+  const tf = codeOf(fs.readFileSync('src/ui/TileFields.jsx', 'utf8'))
+  ok('the Quantity field, on the brush, before the X × Y: a stepper from the size\'s minimum in fours, typed numbers held to it',
+    /\{asksTiles && brush && \([\s\S]*?label="Quantity"[\s\S]*?\{asksTiles && showsXY && \([\s\S]*?label="Tiles X × Y"/.test(tf)
+    && /min=\{firstNow\} max=\{TILE_QUANTITY_MAX\} step=\{rule\.step\}/.test(tf)
+    && /onChange=\{\(n\) => onChange\(\{ quantity: n \}\)\}/.test(tf)
+    && /data-tiles-quantity-left/.test(tf) && /quantity: brush \? gate\.before\('quantity'\) : gate\('size'\),/.test(tf))
+  const pn = codeOf(fs.readFileSync('src/ui/PickNotice.jsx', 'utf8'))
+  ok('  and while placing, the counter: "Ceiling tiles: 8 of 16 placed — 8 more", of this batch',
+    /: placing && tilesSize && tileQty\s*\? \['place', `Ceiling tiles: \$\{tilesPlaced\} of \$\{tileQty\} placed — /.test(pn)
+    && /const b = tileBatch\(s\.brush\.params, tilesOnCeiling\(s\.items, s\.brush\.params\.size \?\? DEFAULT_TILE_SIZE\)\)\s*return b \? `\$\{b\.placed\}\/\$\{b\.quantity\}` : null/.test(pn))
+  ok('  a placed block is laid without the brush\'s quantity',
+    /if \(fields\.type === 'tiles'\) \{ fields\.params\.quantity = null; fields\.params\.quantityFrom = null \}/.test(codeOf(fs.readFileSync('src/lib/store.js', 'utf8'))))
+}
+
+// ---------------------------------------------------------------------------
+section('CEILING TILES: A PLACED BLOCK GOES DOWN AS ITS TILES, EACH ITS OWN PIECE, IN ONE GROUP — THE TOTAL IN FOURS')
+{
+  // Asked for: "when we put tiles, they will be ungrouped after putting
+  // immediately" — decided with the user, each tile its own piece.
+  const T = await import('../src/lib/tiles.js')
+  const full = { grid: 24, gridColour: 'black', size: '600x600', thickness: 25, ttype: 'wood-classic', wood: 'WD-NC-05' }
+  const sq = T.TILE_COUNT_RULES['600x600']
+  const g = () => S().grid()
+  const placedNow = () => S().items.filter((i) => S().selectedIds.includes(i.id))
+  const union = (its) => {
+    const fps = its.map((it) => footprint(it, g()))
+    const i0 = Math.min(...fps.map((f) => f.i0)); const j0 = Math.min(...fps.map((f) => f.j0))
+    return { i0, j0, ci: Math.max(...fps.map((f) => f.i0 + f.ci)) - i0, cj: Math.max(...fps.map((f) => f.j0 + f.cj)) - j0 }
+  }
+  const noOverlap = (its) => its.every((x) => its.every((y) => x.id === y.id || !overlaps(footprint(x, g()), footprint(y, g()))))
+  reset()
+  S().setProduct('tiles')
+  askTiles()
+  S().setBrush({ ...full, cols: 2, rows: 4, tileOverrides: { 5: { wood: 'WD-NC-33' } } })
+  const undo0 = S().undoStack.length
+  const block = T.tileCells(T.reconcileTile({ ...full, cols: 2, rows: 4 }), g().pitch)
+  const id = S().placeAt(...at(40, 40))
+  const tiles = placedNow()
+  // ungrouped since "when placing models, make them ungrouped by default"
+  ok('a 2 × 4 placed goes down as its 8 tiles, each 1 × 1 — ungrouped, all selected, one undo step',
+    !!id && tiles.length === 8 && S().items.length === 8 && tiles.every((t) => t.params.cols === 1 && t.params.rows === 1)
+    && tiles.every((t) => !t.groupId) && S().groups.length === 0 && S().selectedIds.length === 8
+    && S().undoStack.length === undo0 + 1)
+  const u = union(tiles)
+  ok('  together they fill exactly the block\'s footprint, edge to edge, a module apart, overlapping nothing',
+    u.ci === block.ci && u.cj === block.cj && noOverlap(tiles)
+    && tiles.every((t) => (t.cell[0] - u.i0) % t.ci === 0 && (t.cell[1] - u.j0) % t.cj === 0), JSON.stringify({ u, block }))
+  const at5 = tiles.find((t) => Math.round((t.cell[0] - u.i0) / t.ci) === 1 && Math.round((t.cell[1] - u.j0) / t.cj) === 2)
+  ok('  a tile\'s own edit goes with it: tile 5 of the block wears its own colour, the rest the block\'s',
+    at5?.params.tileOverrides?.[0]?.wood === 'WD-NC-33' && tiles.filter((t) => t !== at5).every((t) => !Object.keys(t.params.tileOverrides ?? {}).length))
+  ok('  each carries the block\'s spec and no quantity', tiles.every((t) => t.params.wood === 'WD-NC-05' && t.params.size === '600x600' && t.params.quantity == null))
+  ok('  and the ceiling counts them as before: 8', T.tilesOnCeiling(S().items, '600x600') === 8)
+  S().undo()
+  ok('  one undo takes all 8 back', S().items.length === 0)
+  S().redo?.()
+  // one deleted on its own: the reminder, and one tile may go up
+  if (S().items.length !== 8) { S().setBrush({ tileOverrides: {} }); S().placeAt(...at(40, 40)) }
+  const lone = S().items[0].id
+  S().removeMany([lone])
+  ok('one tile deleted on its own: allowed, 7 left, and the reminder says "place 1 more"',
+    S().items.length === 7 && JSON.stringify(T.tileShortfall(S().items).map((t) => [t.onCeiling, t.more])) === '[[7,1]]')
+  S().setBrush({ cols: 1, rows: 1, tileOverrides: {} })
+  const back1 = S().placeAt(...at(120, 120))
+  ok('  and a single tile may then go up — 8 again, the reminder gone',
+    !!back1 && T.tilesOnCeiling(S().items, '600x600') === 8 && T.tileShortfall(S().items).length === 0)
+  S().setBrush({ cols: 1, rows: 1 })
+  ok('  a single tile more is not: 9 is not a multiple of 8', S().placeAt(...at(160, 120)) == null)
+  ok('the rule is the TOTAL: 8 at least, a multiple of 8 — a block bringing it there, whatever its own count',
+    T.tileCountAllowed(8, sq, 0) && !T.tileCountAllowed(4, sq, 0) && T.tileCountAllowed(8, sq, 8) && !T.tileCountAllowed(4, sq, 8)
+    && !T.tileCountAllowed(2, sq, 8) && T.tileCountAllowed(1, sq, 7) && T.tileCountAllowed(9, sq, 7) && !T.tileCountAllowed(5, sq, 7)
+    && T.tileCountAllowed(3, sq, 13)
+    && T.tileTotalOk(sq, 0) && T.tileTotalOk(sq, 8) && T.tileTotalOk(sq, 16) && !T.tileTotalOk(sq, 12) && !T.tileTotalOk(sq, 7)
+    && !T.tileTotalOk(sq, 13) && !T.tileTotalOk(sq, 4))
+  reset()
+  // turned with the block: a 600 × 1200 2 × 4 at 90° (8, the least of it)
+  S().setProduct('tiles')
+  askTiles()
+  S().setBrush({ ...full, size: '1200x600', cols: 2, rows: 4, rot: 90 })
+  const rid = S().placeAt(...at(60, 60))
+  const rt = placedNow()
+  const rb = T.tileCells(T.reconcileTile({ ...full, size: '1200x600', cols: 2, rows: 4 }), g().pitch)
+  const ru = rt.length ? union(rt) : null
+  ok('a block turned 90° goes down as its tiles turned with it, filling the turned footprint, overlapping nothing',
+    !!rid && rt.length === 8 && rt.every((t) => t.rot === 90 && t.params.cols === 1) && ru.ci === rb.cj && ru.cj === rb.ci && noOverlap(rt),
+    JSON.stringify({ ru, rb }))
+  reset()
+  const st = codeOf(fs.readFileSync('src/lib/store.js', 'utf8'))
+  ok('the store lays a tile block as its tiles: one undo step, all selected, ungrouped',
+    /if \(fields\.type === 'tiles'\) \{\s*const tiles = splitTileBlock\(\{ id: uid\(\), cell: \[i0, j0\], rot, \.\.\.fields \}, fp, g\)\s*get\(\)\.pushUndo\(\)\s*set\(\(s\) => landLoose\(s, tiles\)\)/.test(st)
+    && /function splitTileBlock\(block, fp, g\)/.test(st))
+  const tf = codeOf(fs.readFileSync('src/ui/TileFields.jsx', 'utf8'))
+  ok('  and a placed single tile has no X × Y to change', /const showsXY = brush \|\| nx \* nz > 1/.test(tf) && /\{asksTiles && showsXY && \(/.test(tf))
+}
+
+// ---------------------------------------------------------------------------
+section('CUSTOM FLY DESIGNS — THE ZIGZAG AND THE TWO FLOWERS, OF SINGLE FLIES')
+{
+  // Asked for, with three pictures: "make 2 custom preset for now in fly ...
+  // half of them would be mirrored and half non mirrored, minimum number would
+  // be 6 fly models and they will be even models". The user chose the zigzag
+  // and the two flowers.
+  const PR = await import('../src/lib/presets.js')
+  const St = await import('../src/lib/store.js')
+  const FLx = await import('../src/lib/fly.js')
+  const designs = PR.singleFlyDesigns()
+  // Then "make one more": the third picture's ring.
+  ok('three designs, the zigzag, the two flowers and the ring', JSON.stringify(designs.map((d) => d.key)) === '["fly-zigzag","fly-two-flowers","fly-green-ring"]')
+  ok('  each six or more single flies, an even count, half of them the mirrored fly',
+    designs.every((d) => d.wings.length >= 6 && d.wings.length % 2 === 0 && d.wings.filter((w) => w.mirrored).length === d.wings.length / 2)
+    && designs[0].wings.length === 6 && designs[1].wings.length === 10 && designs[2].wings.length === 18)
+  ok('  the ring: dark FB3_Green_4 and pale TP-GR-03 by turns, the dark plain and the pale mirrored, each laid along the ring',
+    designs[2].wings.every((w, k) => w.colour === (k % 2 ? 'TP-GR-03' : 'FB3_Green_4') && w.mirrored === (k % 2 === 1)
+      && Math.abs(Math.hypot(w.x, w.z) - 2110) < 2))
+  ok('  in the textures the pictures name', JSON.stringify([...new Set(designs[0].wings.map((w) => w.colour))]) === '["FB5_Blue_2","SR-NC-04_B","FB-BL-17"]'
+    && JSON.stringify([...new Set(designs[1].wings.map((w) => w.colour))]) === '["TP-BL-03","TP-BL-01"]'
+    && designs[1].wings.filter((w) => w.colour === 'TP-BL-01').every((w) => w.mirrored))
+  if (statementMap) {
+    ok('  every one a texture Statement Solution has', designs.every((d) => d.wings.every((w) => statementMap.textures.some((t) => t.key === w.colour))))
+  }
+  ok('a single fly keeps its Statement Solution texture; a Fly 4 is reset as before',
+    FLx.reconcileFly({ size: 1, family: 'statement-solution', colour: 'FB-BL-17' }).family === 'statement-solution'
+    && FLx.reconcileFly({ size: 1, family: 'statement-solution', colour: 'FB-BL-17' }).colour === 'FB-BL-17'
+    && FLx.reconcileFly({ size: 4, family: 'statement-solution', colour: 'FB-BL-17' }).family === 'designer-textiles')
+
+  reset()
+  const room = S().room(); const g = S().grid()
+  for (const d of designs) {
+    const r = St.presetPlacements(d.key, room, g, null, new Set())
+    const its = r.items
+    ok(`${d.key}: every wing placed in the default room, none dropped or overlapping — single flies, half mirrored, each in its texture and turned`,
+      r.skipped === 0 && its.length === d.wings.length && its.every((it, i) => it.type === 'fly' && it.params.size === 1
+        && it.params.family === 'statement-solution' && it.params.colour === d.wings[i].colour
+        && !!it.params.mirrored === d.wings[i].mirrored
+        && (it.params.pieceTurns?.[0]?.spin ?? 0) === d.wings[i].spin)
+      && its.every((a, i) => its.every((b, k) => k <= i || !overlaps(footprint(a, g), footprint(b, g)))),
+      JSON.stringify({ skipped: r.skipped, n: its.length }))
+    ok(`  where the design puts it, about the ceiling's middle`,
+      its.every((it, i) => { const c = footprintCentre(footprint(it, g), g); return Math.abs(c[0] * 1000 + d.wings[i].x) < 2 || Math.abs(c[0] * 1000 - d.wings[i].x) < 2 }))
+  }
+  // through the store: one group, one batch; deleting one takes the design
+  reset()
+  useStore.setState({ items: [], groups: [], selectedIds: [], selectedId: null })
+  const before = JSON.stringify(S().brush)
+  const res = S().applyPreset('fly-zigzag')
+  const zig = S().items.filter((i) => i.type === 'fly')
+  ok('placed by its card: six, one group named for it, one batch — and the brush left as it was',
+    res.placed === 6 && zig.length === 6 && new Set(zig.map((i) => i.groupId)).size === 1 && zig[0].groupId
+    && S().groups[0]?.name === 'Zigzag · Blue' && new Set(zig.map((i) => i.batchId)).size === 1 && zig[0].batchId
+    && JSON.stringify(S().brush) === before && FLx.singleFliesOn(S().items) === 6)
+  if (zig[2]) S().remove(zig[2].id)
+  ok('  one deleted takes the whole design', !!zig[2] && S().items.length === 0)
+  // whole or not at all: on a ceiling too small for it, nothing
+  reset()
+  S().setCeiling({ w: 2, l: 2 })
+  const small = S().applyPreset('fly-two-flowers')
+  ok('  on a ceiling it does not fit, none of it — a design with a wing left out is not half and half',
+    small.placed === 0 && S().items.length === 0, JSON.stringify(small))
+  S().resetCeiling()
+  reset()
+  const st = codeOf(fs.readFileSync('src/lib/store.js', 'utf8'))
+  ok('the store places a design whole or not at all, as one batch',
+    /if \(preset\?\.batch && skipped\) return \{ placed: 0, skipped: total \}/.test(st)
+    && /if \(preset\?\.batch\) \{\s*const bid = uid\(\)\s*items = items\.map\(\(it\) => \(\{ \.\.\.it, batchId: bid \}\)\)/.test(st))
+}
+
+// ---------------------------------------------------------------------------
+section('A FLY 8\'S WINGS TURNED AT RANDOM AS IT IS PLACED')
+{
+  // Asked for: "when placing fly 8 module, the xyz tilt (should be valid)
+  // will be randomized for each fly each time u place it".
+  const FT = await import('../src/lib/flyTurns.js')
+  const PTn = await import('../src/lib/pieceTurns.js')
+  const sets = FT.FLY8_TURN_SETS
+  const R = FT.FLY8_TURN_RANGE
+  ok('sixty sets of turns, eight wings each, every angle within its range and a turn the handles allow',
+    sets.length === 60 && sets.every((row) => row.length === 8 && row.every(([sp, ti, ro]) =>
+      Math.abs(sp) <= R.spin && Math.abs(ti) <= R.tilt && Math.abs(ro) <= R.roll && Math.abs(ti) <= PTn.PIECE_TILT_MAX && Math.abs(ro) <= PTn.PIECE_TILT_MAX)),
+    JSON.stringify(R))
+  // MADE STRONGER, twice: "can u intesify the randomisatino of xyz rotation in
+  // fly" — the first sixty (spin ±15°, tilt ±2°, roll ±9°) averaged 6.7°, 0.9°
+  // and 4.2° a wing — and then the clash test made the piece's own solid, not
+  // a slab, which left far more room ("even tho the fly/pebble is not touching
+  // any hardware it says its touching").
+  const allWings = sets.flat()
+  const meanOf = (k) => allWings.reduce((t, w) => t + Math.abs(w[k]), 0) / allWings.length
+  ok('stronger: drawn spin ±45°, tilt ±16°, roll ±30° (the most a tilt may be), and on average a wing turned three to ten times as far as the first sixty',
+    R.spin === 45 && R.tilt === 16 && R.roll === 30 && R.roll <= PTn.PIECE_TILT_MAX && meanOf(0) >= 20 && meanOf(1) >= 8 && meanOf(2) >= 16,
+    [0, 1, 2].map((k) => meanOf(k).toFixed(1)).join(' / '))
+  const steepest = Math.max(...sets.flatMap((row) => row.map(([sp, ti, ro], i) => PTn.slopeOf({ spin: sp, tilt: ti, roll: ro }, FT.FLY8_WING_FACES[i]))))
+  ok('every wing of every set, its face no more than 30° from the ceiling — its own lean (the faces it was made against) counted',
+    FT.FLY8_WING_FACES.length === 8 && FT.FLY8_WING_FACES.every((f) => Math.abs(PTn.slopeOf({}, f) - 6.4) < 0.2)
+    && steepest <= PTn.PIECE_SLOPE_MAX + 1e-6, steepest.toFixed(2))
+  ok('  no wing left level, and most turned 10° or more one way or another (a tilt counted three times, its range being a third)',
+    allWings.every((w) => w.some((x) => x !== 0))
+    && allWings.filter((w) => Math.max(Math.abs(w[0]), Math.abs(w[1]) * 3, Math.abs(w[2])) >= 10).length / allWings.length >= 0.75)
+  ok('  no two the same, and every wing turned in some — spin, tilt and roll all used',
+    new Set(sets.map((r) => JSON.stringify(r))).size === 60
+    && [0, 1, 2].every((a) => sets.some((row) => row.some((w) => w[a] !== 0))))
+  const first = FT.placedFlyTurns({ size: 8, colour: 'FB3_Blue_4' }, () => 0)
+  const last = FT.placedFlyTurns({ size: 8, colour: 'FB3_Blue_4' }, () => 0.9999)
+  ok('a Fly 8 placed takes one set, picked at random: its eight wings, as the set has them',
+    Object.keys(first.pieceTurns ?? {}).length === 8 && first.pieceTurns[0].tilt === sets[0][0][1]
+    && ((first.pieceTurns[0].spin - sets[0][0][0] + 360) % 360) === 0
+    && JSON.stringify(first.pieceTurns) !== JSON.stringify(last.pieceTurns) && first.colour === 'FB3_Blue_4')
+  ok('  a Fly 4 or a single fly is placed as it was', FT.placedFlyTurns({ size: 4 }).pieceTurns === undefined && FT.placedFlyTurns({ size: 1 }).pieceTurns === undefined)
+
+  // through the store: by a click, an X × Y and a fill — each its own
+  reset()
+  S().setProduct('fly')
+  S().setBrush({ size: 8, colour: 'FB3_Blue_4', cols: 1, rows: 1 })
+  const real = Math.random
+  let k = 0
+  const seq = [0.01, 0.51, 0.26, 0.76, 0.91, 0.41]
+  Math.random = () => seq[k++ % seq.length]
+  let a = null, b = null, xy = [], filled = [], ta = null, tb = null
+  try {
+    a = S().placeAt(...at(15, 15))
+    b = S().placeAt(...at(45, 15))
+    ta = S().items.find((i) => i.id === a)
+    tb = S().items.find((i) => i.id === b)
+    S().setBrush({ cols: 2, rows: 1 })
+    const firstOf = S().placeAt(...at(15, 50))
+    // no X × Y now: what that click selected — the one Fly a 2 × 1 brush lays
+    xy = firstOf ? S().items.filter((i) => S().selectedIds.includes(i.id)) : []
+    S().clear()
+    S().setBrush({ cols: 1, rows: 1 })
+    S().fillCeiling(true)
+    filled = S().items.filter((i) => i.type === 'fly')
+  } finally { Math.random = real }
+  const turnsOf = (it) => JSON.stringify(it?.params.pieceTurns ?? {})
+  const fromSets = (it) => sets.some((row) => JSON.stringify(PTn.cleanPieceTurns(Object.fromEntries(row.map(([spin, tilt, roll], i) => [i, { spin, tilt, roll }])), 8)) === turnsOf(it))
+  reset()
+  ok('placed by a click, each Fly 8 its own set — two clicks, two different hangs',
+    !!a && !!b && fromSets(ta) && fromSets(tb) && turnsOf(ta) !== turnsOf(tb), String([a, b]))
+  ok('  a brush still holding a 2 × 1 (no X × Y now) lays one Fly 8, turned from the sets', xy.length === 1 && xy.every(fromSets), String(xy.length))
+  ok('  a fill too: every Fly 8 laid turned, from the sets', filled.length > 1 && filled.every(fromSets) && new Set(filled.map(turnsOf)).size > 1, String(filled.length))
+  const st = codeOf(fs.readFileSync('src/lib/store.js', 'utf8'))
+  ok('the store turns them where a Fly is made from the brush: a click, an X × Y, a fill',
+    /const item = \{ id: uid\(\), cell: \[i0, j0\], rot, \.\.\.fields, params: placedFlyTurns\(fields\.params\) \}/.test(st)
+    && /params: placedFlyTurns\(structuredClone\(fields\.params\)\)/.test(st)
+    && /params: placedFlyTurns\(structuredClone\(params\)\)/.test(st))
+}
+
+// ---------------------------------------------------------------------------
+section('THE WHEEL ZOOMS TO THE POINTER — AND A PINCH TO THE FINGERS')
+{
+  // "when zooming in, zoom into where the arrow is, not the centre of the
+  // screen", then "zoom where the arrow is, not to the centre of the
+  // ceiling". The views' controls (three.js's own, src/three/pointerOrbit.js),
+  // driven here by a wheel turn off centre and by a two-finger pinch: the
+  // ceiling point under the pointer, or between the fingers, is still under
+  // it afterwards, for the perspective camera and the orthographic one.
+  const { PointerOrbitControls: OC } = await import('../src/three/pointerOrbit.js')
+  const make = () => {
+    const on = {}
+    const doc = { addEventListener: (t, f) => { (on['doc:' + t] ??= []).push(f) }, removeEventListener: (t, f) => { on['doc:' + t] = (on['doc:' + t] ?? []).filter((g) => g !== f) } }
+    const el = {
+      style: {}, addEventListener: (t, f) => { (on[t] ??= []).push(f) }, removeEventListener() {},
+      getBoundingClientRect: () => ({ left: 0, top: 0, width: 1000, height: 800 }),
+      ownerDocument: doc, getRootNode: () => doc, setPointerCapture() {}, releasePointerCapture() {}, focus() {},
+      clientHeight: 800, clientWidth: 1000,
+    }
+    return { el, on }
+  }
+  const fire = (list, e) => { for (const f of [...(list ?? [])]) f({ preventDefault() {}, stopPropagation() {}, ctrlKey: false, deltaMode: 0, button: 0, ...e }) }
+  // where the ceiling point under (800, 200) lands after a wheel turn in, or
+  // a pinch apart about it
+  const zoomed = (ortho, cursor, how = 'wheel') => {
+    const { el, on } = make()
+    const cam = ortho ? new THREE.OrthographicCamera(-500, 500, 400, -400, 0.01, 100) : new THREE.PerspectiveCamera(50, 1000 / 800, 0.01, 100)
+    cam.position.set(2, 0.5, 6)
+    const c = new OC(cam, el)
+    if (ortho) { cam.zoom = 100; cam.updateProjectionMatrix() }
+    c.target.set(0, 2.5, 0); c.zoomToCursor = cursor; c.update(); cam.updateMatrixWorld()
+    const ray = new THREE.Raycaster(); ray.setFromCamera(new THREE.Vector2(0.6, 0.5), cam)
+    const hit = new THREE.Vector3()
+    ray.ray.intersectPlane(new THREE.Plane(new THREE.Vector3(0, -1, 0), 3), hit)
+    const was = ortho ? cam.zoom : cam.position.distanceTo(hit)
+    if (how === 'wheel') fire(on.wheel, { clientX: 800, clientY: 200, deltaY: -300 })
+    else {
+      // two fingers either side of (800, 200), drawn apart in turn
+      const at = (id, x) => ({ pointerId: id, pointerType: 'touch', clientX: x, clientY: 200, pageX: x, pageY: 200 })
+      fire(on.pointerdown, at(1, 760)); fire(on.pointerdown, at(2, 840))
+      for (let k = 1; k <= 4; k++) { fire(on['doc:pointermove'], at(1, 760 - 15 * k)); fire(on['doc:pointermove'], at(2, 840 + 15 * k)) }
+      fire(on['doc:pointerup'], at(1, 700)); fire(on['doc:pointerup'], at(2, 900))
+    }
+    c.update(); cam.updateMatrixWorld()
+    const p = hit.clone().project(cam)
+    const closer = ortho ? cam.zoom > was : cam.position.distanceTo(hit) < was
+    c.dispose()
+    return { off: +Math.hypot(p.x - 0.6, p.y - 0.5).toFixed(5), closer }
+  }
+  const persp = zoomed(false, true)
+  const ortho = zoomed(true, true)
+  const plainP = zoomed(false, false)
+  const plainO = zoomed(true, false)
+  ok('a wheel turn in, off centre: the ceiling point under the pointer stays under it — perspective',
+    persp.closer && persp.off < 1e-3, JSON.stringify(persp))
+  ok('  and orthographic (Ortho)', ortho.closer && ortho.off < 1e-3, JSON.stringify(ortho))
+  ok('  (zooming to the centre, as it did, it would slide off toward the edge)', plainP.off > 0.02 && plainO.off > 0.02,
+    JSON.stringify([plainP, plainO]))
+  const pinchP = zoomed(false, true, 'pinch')
+  const pinchO = zoomed(true, true, 'pinch')
+  const pinchC = zoomed(false, false, 'pinch')
+  ok('a two-finger pinch apart: closer, and the point between the fingers stays between them — perspective and Ortho',
+    pinchP.closer && pinchP.off < 0.01 && pinchO.closer && pinchO.off < 0.01, JSON.stringify([pinchP, pinchO]))
+  ok('  (three-stdlib\'s pinch went to the orbit\'s centre: the point slid off, as it does here with the cursor zoom off)',
+    pinchC.closer && pinchC.off > 0.05, JSON.stringify(pinchC))
+  // THE DEPTH UNDER THE POINTER: a ceiling 3 m up, the camera low and far,
+  // aimed well off the orbit's centre; sixty wheel notches. With the scene to
+  // measure in, the camera comes all the way to the point, `minDistance`
+  // short, still under the ceiling and the point still under the pointer;
+  // without (the library's step, as it was), it stalls metres short.
+  const { depthUnder } = await import('../src/three/pointerOrbit.js')
+  const notches = (withScene, { hide = false } = {}) => {
+    const { el, on } = make()
+    const scene = new THREE.Scene()
+    const ceiling = new THREE.Mesh(new THREE.PlaneGeometry(40, 40).rotateX(Math.PI / 2), new THREE.MeshBasicMaterial({ side: THREE.DoubleSide }))
+    ceiling.position.y = 3
+    scene.add(ceiling)
+    // a hidden sheet nearer the camera, which must not count
+    const veil = new THREE.Mesh(new THREE.PlaneGeometry(40, 40).rotateX(Math.PI / 2), new THREE.MeshBasicMaterial({ side: THREE.DoubleSide }))
+    veil.position.y = 1.5; veil.visible = false
+    if (hide) scene.add(veil)
+    scene.updateMatrixWorld(true)
+    const cam = new THREE.PerspectiveCamera(50, 1000 / 800, 0.01, 100)
+    cam.position.set(0, 1.2, 9)
+    const c = new OC(cam, el)
+    c.minDistance = 0.4; c.maxDistance = 40; c.zoomToCursor = true
+    c.target.set(0, 2.5, 0); c.update(); cam.updateMatrixWorld()
+    if (withScene) c.depthScene = scene
+    const ray = new THREE.Raycaster(); ray.setFromCamera(new THREE.Vector2(-0.7, 0.6), cam)
+    const hit = new THREE.Vector3(); ray.ray.intersectPlane(new THREE.Plane(new THREE.Vector3(0, -1, 0), 3), hit)
+    const d0 = cam.position.distanceTo(hit)
+    let worst = 0, above = false
+    for (let k = 0; k < 60; k++) {
+      fire(on.wheel, { clientX: 150, clientY: 160, deltaY: -100 })
+      c.update(); cam.updateMatrixWorld()
+      const q = hit.clone().project(cam)
+      worst = Math.max(worst, Math.hypot(q.x + 0.7, q.y - 0.6))
+      above ||= cam.position.y > 3
+    }
+    const d = cam.position.distanceTo(hit)
+    c.dispose()
+    return { d0: +d0.toFixed(2), d: +d.toFixed(3), worst: +worst.toFixed(4), above }
+  }
+  const deep = notches(true)
+  const flat = notches(false)
+  const veiled = notches(true, { hide: true })
+  ok('sixty notches at a far point of the ceiling: all the way to it, minDistance short, under the ceiling, the point under the pointer',
+    deep.d < 0.45 && !deep.above && deep.worst < 0.01, JSON.stringify(deep))
+  ok('  (by the orbit\'s centre\'s distance, as it was, it stalls metres short)', flat.d > 1.5, JSON.stringify(flat))
+  ok('  a hidden thing in front is not what it zooms to', veiled.d < 0.45 && !veiled.above, JSON.stringify(veiled))
+  {
+    const scene = new THREE.Scene()
+    const box = new THREE.Mesh(new THREE.BoxGeometry(1, 1, 1)); box.position.set(0, 0, -5); scene.add(box)
+    const line = new THREE.Line(new THREE.BufferGeometry().setFromPoints([new THREE.Vector3(-5, 0.3, -2), new THREE.Vector3(5, 0.3, -2)])); scene.add(line)
+    scene.updateMatrixWorld(true)
+    const cam = new THREE.PerspectiveCamera(50, 1, 0.01, 100); cam.position.set(0, 0, 0); cam.updateMatrixWorld()
+    const d = depthUnder(scene, cam, 0, 0)
+    ok('the depth under the pointer: the first thing shown its ray meets — a line passed by 30 cm is not met; nothing over the sky',
+      Math.abs(d - 4.5) < 1e-6 && depthUnder(scene, cam, 0.9, 0.9) === null, String(d))
+  }
+  {
+    // with the pointer zoom off, the orbit's centre stays where it is
+    const { el, on } = make()
+    const scene = new THREE.Scene()
+    const wall = new THREE.Mesh(new THREE.PlaneGeometry(40, 40)); wall.position.z = -3; scene.add(wall); scene.updateMatrixWorld(true)
+    const cam = new THREE.PerspectiveCamera(50, 1000 / 800, 0.01, 100); cam.position.set(0, 0, 8)
+    const c = new OC(cam, el)
+    c.zoomToCursor = false; c.depthScene = scene; c.target.set(0, 0, 0); c.update()
+    fire(on.wheel, { clientX: 800, clientY: 200, deltaY: -100 }); c.update()
+    ok('  and only with the pointer zoom on: off, a wheel turn leaves the orbit\'s centre where it is',
+      c.target.length() < 1e-9, JSON.stringify(c.target))
+    c.dispose()
+  }
+  ok('  given every view\'s controls by their canvas\'s scene (OrbitControls.jsx)',
+    /controls\.depthScene = scene/.test(fs.readFileSync('src/three/OrbitControls.jsx', 'utf8')))
+  {
+    const { el } = make()
+    const c = new OC(new THREE.PerspectiveCamera(50, 1000 / 800, 0.01, 100), el)
+    c.zoomToCursor = true
+    let err = null
+    try { c._handleMouseDownDolly({ clientX: 800, clientY: 200 }) } catch (e) { err = e.message }
+    ok('a middle-button drag zooms toward the pointer, its x and its y (three.js r183 read x twice)',
+      !err && Math.abs(c._mouse?.x - 0.6) < 1e-9 && Math.abs(c._mouse?.y - 0.5) < 1e-9, err ?? JSON.stringify(c._mouse))
+    c.dispose()
+  }
+  const sc = codeOf(fs.readFileSync('src/three/Scene.jsx', 'utf8'))
+  ok('the main view\'s controls zoom to the pointer',
+    /<OrbitControls\s+makeDefault\s+enablePan\s+enableDamping\s+dampingFactor=\{0\.08\}\s+zoomToCursor\s+minDistance=\{0\.4\}/.test(sc))
+  ok('  and so do the focus editors\' (a set, a cloud, a Fly, a tile block)',
+    ['FocusView', 'CloudFocusView', 'FlyFocusView', 'TileFocusView'].every((f) =>
+      /<OrbitControls makeDefault enablePan enableDamping dampingFactor=\{0\.08\} zoomToCursor \/>/.test(codeOf(fs.readFileSync(`src/three/${f}.jsx`, 'utf8')))))
+  ok('  every one of them three.js\'s controls (OrbitControls.jsx), not drei\'s three-stdlib copy',
+    ['Scene', 'FocusView', 'CloudFocusView', 'FlyFocusView', 'TileFocusView'].every((f) => {
+      const src = fs.readFileSync(`src/three/${f}.jsx`, 'utf8')
+      return /import \{ OrbitControls \} from '\.\/OrbitControls\.jsx'/.test(src) && !/import \{[^}]*\bOrbitControls\b[^}]*\} from '@react-three\/drei'/.test(src)
+    })
+    && /new PointerOrbitControls\(cam\)/.test(fs.readFileSync('src/three/OrbitControls.jsx', 'utf8'))
+    && /from 'three\/examples\/jsm\/controls\/OrbitControls\.js'/.test(fs.readFileSync('src/three/pointerOrbit.js', 'utf8')))
+}
+
+// ---------------------------------------------------------------------------
+section('DOWNLOADING TEXTURES — ONE AS IT IS, SEVERAL AS A ZIP')
+{
+  // "have a download functionality for single or multiple textures ... when a
+  // texture is selected a download button comes in the same panel as where
+  // the close button is, and every sub category should have a download all
+  // button which downloads the zip". lib/download.js, used by both viewers.
+  const DL = await import('../src/lib/download.js')
+  const zlib = await import('node:zlib')
+  const rnd = new Uint8Array(100000).map((_, i) => (i * 2654435761) >>> 24)
+  ok('the zip\'s CRC-32: the standard check value, and node\'s own on 100 kB',
+    DL.crc32(new TextEncoder().encode('123456789')) === 0xcbf43926 && (!zlib.crc32 || zlib.crc32(rnd) === DL.crc32(rnd)))
+
+  // a zip read back by hand, the way an unzipper walks it: from the end record
+  // to the central directory, from each entry there to its local header
+  const readZip = (buf) => {
+    const v = new DataView(buf.buffer, buf.byteOffset, buf.byteLength)
+    const e = buf.byteLength - 22
+    if (v.getUint32(e, true) !== 0x06054b50) return null
+    const count = v.getUint16(e + 10, true)
+    let at = v.getUint32(e + 16, true)
+    const out = []
+    for (let k = 0; k < count; k++) {
+      if (v.getUint32(at, true) !== 0x02014b50) return null
+      const flags = v.getUint16(at + 8, true); const method = v.getUint16(at + 10, true)
+      const crc = v.getUint32(at + 16, true); const size = v.getUint32(at + 24, true)
+      const nl = v.getUint16(at + 28, true); const local = v.getUint32(at + 42, true)
+      const name = new TextDecoder().decode(buf.subarray(at + 46, at + 46 + nl))
+      if (v.getUint32(local, true) !== 0x04034b50) return null
+      const start = local + 30 + v.getUint16(local + 26, true) + v.getUint16(local + 28, true)
+      const data = buf.subarray(start, start + size)
+      // the file's own header says the same as the directory: flags, method, CRC
+      const same = v.getUint16(local + 6, true) === flags && v.getUint16(local + 8, true) === method && v.getUint32(local + 14, true) === crc
+      out.push({ name, flags, method, ok: same && DL.crc32(data) === crc, data })
+      at += 46 + nl
+    }
+    return out
+  }
+  const a = new Uint8Array([1, 2, 3, 4, 5]); const b = rnd.subarray(0, 4096)
+  const z = new Uint8Array(await new Blob(DL.zipParts([{ name: 'WD-NC-05.jpg', data: a }, { name: 'Floral · A é.jpg', data: b }, { name: 'WD-NC-05.jpg', data: b }])).arrayBuffer())
+  const back = readZip(z)
+  ok('a zip of three: read back, each stored whole, its CRC right, its name UTF-8 — and a second of a name made "(2)"',
+    back?.length === 3 && back.every((f) => f.ok && f.method === 0 && f.flags === 0x0800)
+    && JSON.stringify(back.map((f) => f.name)) === JSON.stringify(['WD-NC-05.jpg', 'Floral · A é.jpg', 'WD-NC-05 (2).jpg'])
+    && back[0].data.join() === a.join() && back[2].data.length === 4096, JSON.stringify(back?.map((f) => [f.name, f.ok, f.method])))
+
+  // downloadFiles, with the fetch and the save stood in for
+  const store = { 'u/a.jpg': a, 'u/b.jpg': b, 'u/c.jpg': rnd }
+  const fetcher = async (url) => (store[url]
+    ? { ok: true, status: 200, arrayBuffer: async () => store[url].slice().buffer }
+    : { ok: false, status: 404 })
+  const saved = []
+  const save = (blob, name) => saved.push({ blob, name })
+  const steps = []
+  const one = await DL.downloadFiles([{ url: 'u/a.jpg', name: 'WD-NC-05_595x595.jpg' }], 'ignored', { fetcher, save })
+  ok('one file: saved as it is, under its own name, as a JPEG — no zip',
+    one?.files === 1 && saved[0]?.name === 'WD-NC-05_595x595.jpg' && saved[0].blob.type === 'image/jpeg' && saved[0].blob.size === 5)
+  const many = await DL.downloadFiles([{ url: 'u/a.jpg', name: 'a.jpg' }, { url: 'u/b.jpg', name: 'b.jpg' }, { url: 'u/c.jpg', name: 'c.jpg' }],
+    'Wood Classic - Base colour / 600 × 600', { fetcher, save, onProgress: (d, t) => steps.push(`${d}/${t}`) })
+  const zipped = saved[1] ? readZip(new Uint8Array(await saved[1].blob.arrayBuffer())) : null
+  ok('  several: one zip, named for what it holds (a "/" made safe), every file in it whole, progress told as each lands',
+    many?.files === 3 && saved[1]?.name === 'Wood Classic - Base colour - 600 × 600.zip' && saved[1].blob.type === 'application/zip'
+    && zipped?.length === 3 && zipped.every((f) => f.ok) && zipped[2].data.length === rnd.length
+    && steps.join() === '1/3,2/3,3/3', JSON.stringify({ name: saved[1]?.name, steps }))
+  let threw = null
+  try { await DL.downloadFiles([{ url: 'u/a.jpg', name: 'a.jpg' }, { url: 'u/gone.jpg', name: 'gone.jpg' }], 'x', { fetcher, save }) } catch (e) { threw = e.message }
+  ok('  one that cannot be fetched fails the lot, naming it — nothing saved short', /gone\.jpg could not be fetched \(404\)/.test(threw ?? '') && saved.length === 2, threw)
+  ok('  a file\'s weight for the tooltip: MB or KB, none when a size is unknown',
+    DL.sizeText([{ bytes: 2753548 }]) === '2.8 MB' && DL.sizeText([{ bytes: 3857 }]) === '4 KB'
+    && DL.sizeText([{ bytes: 1 }, {}]) === null && DL.sizeText([{ bytes: 150e6 }]) === '150 MB')
+
+  // the Cloud Series' file: full size, named for design, shape and colour
+  const { seriesDownload } = await import('../src/lib/cloudSeries.js')
+  const cs = seriesDownload('CL-01', 'hexagon', 'Blue')
+  ok('a Cloud Series panel downloads as its full-size file, named "CL-01_hexagon_Blue.jpg" — not the preview, not "Blue.jpg"',
+    !!cs && /textures\/clouds\/cloud-series\/CL-01\/hexagon\/Blue\.jpg$/.test(cs.url) && cs.name === 'CL-01_hexagon_Blue.jpg'
+    && cs.bytes > 0 && seriesDownload('CL-01', 'hexagon', 'Nope') === null, JSON.stringify(cs))
+
+  const tv = codeOf(fs.readFileSync('src/ui/TileRangeViewer.jsx', 'utf8'))
+  ok('the tiles\' viewer: Download beside the ×, once something is chosen, for every file it is',
+    /\{chosen && chosenFiles\.length > 0 && \(\s*<DownloadButton\s+look="bar"\s+data-range-download/.test(tv)
+    && tv.indexOf('data-range-download') < tv.indexOf('aria-label="Close the range viewer"')
+    && /g\.sets\.flatMap\(\(s\) => \(s\.chosen \? s\.panels : s\.panels\.filter\(\(x\) => x\.chosen\)\)\)/.test(tv)
+    && /\(g\.faces \?\? \[\]\)\.filter\(\(f\) => f\.chosen\)\)\)\.map\(fileOf\)/.test(tv))
+  ok('  the full-size files, from the asset folder (not the previews), by their own names',
+    /const fileOf = \(f\) => \(f\?\.file \? \{ url: assetUrl\(\(f\.dir \?\? TILE_TEX\) \+ f\.file\), name: baseName\(f\.file\), bytes: f\.bytes \} : null\)/.test(tv))
+  ok('  and Download all on every sub-category — by its label when there are several, by the range\'s title when it is one',
+    /\{groups\.length > 1 \? \(/.test(tv) && /data-range-download-all=\{`\$\{t\.id\}\|\$\{g\.key\}`\}\s*files=\{filesOf\(g\)\}/.test(tv)
+    && /\{groups\.length === 1 && filesOf\(groups\[0\]\)\.length > 1 && \(/.test(tv)
+    && /const filesOf = \(g\) => \(g\.sets \? g\.sets\.flatMap\(\(s\) => s\.panels\) : g\.faces \?\? \[\]\)\.map\(fileOf\)\.filter\(Boolean\)/.test(tv))
+  const sv = codeOf(fs.readFileSync('src/ui/CloudSeriesViewer.jsx', 'utf8'))
+  ok('the Cloud Series viewer: Download beside the × for the chosen design, Download all by each design',
+    /\{chosenFile && \(\s*<DownloadButton\s+look="bar"\s+data-series-download\s+files=\{\[chosenFile\]\}/.test(sv)
+    && sv.indexOf('data-series-download') < sv.indexOf('aria-label="Close the Cloud Series viewer"')
+    && /data-series-download-all=\{design\}\s+files=\{designFiles\(design, colours\)\}/.test(sv)
+    && /const chosenFile = current \? seriesDownload\(current\.design, shape, current\.colour\) : null/.test(sv))
+  const db = codeOf(fs.readFileSync('src/ui/DownloadButton.jsx', 'utf8'))
+  ok('the button says what it is doing — "Zipping 3 / 8…", "Saved", "Failed — retry" — and a click on it goes no further',
+    /`Zipping \$\{state\.done\} \/ \$\{state\.total\}…`/.test(db) && /'Saved'/.test(db) && /'Failed — retry'/.test(db)
+    && /const run = async \(e\) => \{\s*\/\/[^\n]*\n\s*e\.stopPropagation\(\)/.test(fs.readFileSync('src/ui/DownloadButton.jsx', 'utf8')))
+}
+
+// ---------------------------------------------------------------------------
+section('VIEW IN DETAIL: THE CHOSEN TEXTURE A LITTLE BIGGER')
+{
+  // "in view in detail modal, enlarge the selected textures a lil"
+  const vc = fs.readFileSync('src/ui/viewerCards.js', 'utf8')
+  ok('one size for both viewers: 6% up, above its neighbours',
+    /export const CHOSEN_CARD = 'relative z-10 scale-\[1\.06\]'/.test(vc))
+  const tv = codeOf(fs.readFileSync('src/ui/TileRangeViewer.jsx', 'utf8'))
+  ok('the tiles\' viewer: the chosen face, eased', /className=\{`group flex min-w-0 flex-col gap-1\.5 text-left transition-transform duration-200 ease-out \$\{\s*face\.chosen \? CHOSEN_CARD : ''\}/.test(tv))
+  ok('  a set chosen whole, as one', /data-range-set=\{set\.id\} className=\{`flex min-w-0 flex-col gap-1\.5 transition-transform duration-200 ease-out \$\{set\.chosen \? CHOSEN_CARD : ''\}`\}/.test(tv))
+  ok('  and one panel picked out of a set, 8%, over its three', /panel\.chosen \? 'z-10 scale-\[1\.08\] ring-2 ring-accent'/.test(tv))
+  const sv = codeOf(fs.readFileSync('src/ui/CloudSeriesViewer.jsx', 'utf8'))
+  ok('the Cloud Series viewer: the chosen colourway, the same',
+    /import \{ CHOSEN_CARD \} from '\.\/viewerCards\.js'/.test(sv)
+    && /className=\{`group flex min-w-0 flex-col gap-1\.5 text-left transition-transform duration-200 ease-out \$\{chosen \? CHOSEN_CARD : ''\}`\}/.test(sv))
+}
+
+section('THE SINGLE FLY HIDDEN FOR NOW')
+{
+  // "hide the single fly option for now"
+  const FLh = await import('../src/lib/fly.js')
+  const PRh = await import('../src/lib/presets.js')
+  const Ph = await import('../src/lib/buildPreview.js')
+  ok('hidden, not gone: the model is still there, the choice offers Fly 4 and Fly 8',
+    FLh.flySizes().join() === '1,4,8' && FLh.flySizesOffered().join() === '4,8'
+    && FLh.isHiddenFlySize(1) && !FLh.isHiddenFlySize(4) && !FLh.isHiddenFlySize(null))
+  const ffh = codeOf(fs.readFileSync('src/ui/FlyFields.jsx', 'utf8'))
+  ok('  the Size choice lists the offered sizes, two to a row',
+    /const sizes = flySizesOffered\(\)/.test(ffh) && !/flySizes\(\)/.test(ffh) && /cols=\{sizes\.length > 2 \? 3 : 2\}/.test(ffh))
+  ok('  the build preview\'s typical Fly is the smallest offered: Fly 4',
+    Ph.previewSpec({ type: 'fly', params: FLh.defaultFlyParams() })?.params.size === 4)
+
+  // A brush TAKEN from a ceiling, a layout or a preset drops it.
+  const g = S().grid()
+  S().clear()
+  S().setProduct('fly')
+  S().setBrush({ size: 1, batch: 6, family: 'designer-textiles', colour: 'FB3_Rust_4' })
+  const one = { ...S().brush.params, mirrored: false }
+  const doc = { ...S().toJSON(), items: [{ type: 'fly', cell: [Math.floor(g.cols / 2), Math.floor(g.rows / 2)], rot: 0, params: one }] }
+  S().setBrush({ size: 4 })
+  S().openDoc(doc)
+  ok('a ceiling with a single fly opens with it drawn, a single fly still',
+    S().items.length === 1 && S().items[0].params.size === 1, JSON.stringify(S().items.map((i) => i.params.size)))
+  ok('  but the brush it leads is no single fly: its size is asked again',
+    S().brush.type === 'fly' && S().brush.params.size == null && S().brush.params.batch == null, JSON.stringify(S().brush.params))
+  S().setBrush({ size: 4 })
+  S().openDoc(doc, { brush: { type: 'fly', params: one } })
+  ok('  nor a single-fly brush saved with it', S().brush.params.size == null, JSON.stringify(S().brush.params))
+  S().setBrush({ size: 8, colour: 'FB3_Rust_4' })
+  S().openDoc({ ...doc, items: [{ ...doc.items[0], params: { ...one, size: 8, batch: undefined, colour: 'FB3_Rust_4' } }] })
+  ok('  a Fly 8 still leads its brush as it was', S().brush.params.size === 8, JSON.stringify(S().brush.params))
+
+  // The custom single-fly designs still place their single flies, and leave the brush.
+  // (the Fly's bar shows none since — "there will be no presets in fly and
+  // pebble" — but the design is still defined, and still places whole)
+  const zig = PRh.getPreset('fly-zigzag')
+  S().setBrush({ size: 4 })
+  const res = zig && S().applyPreset('fly-zigzag')
+  ok('the single-fly designs still defined and placed whole, the brush left as it was',
+    !!zig && res?.placed === 6 && S().items.every((i) => i.params.size === 1) && S().brush.params.size === 4,
+    JSON.stringify({ res, brush: S().brush.params.size }))
+  const st = fs.readFileSync('src/lib/store.js', 'utf8')
+  // A preset and a saved layout no longer give a brush at all ("when we click
+  // on some layout preset, the fields get filled right, we dont want that"),
+  // so a saved ceiling is the one place a brush is taken from.
+  const presetSrc = st.slice(st.indexOf('  applyPreset(presetKey, { add = false } = {}) {'), st.indexOf('  saveLayout(name) {'))
+  const layoutSrc = st.slice(st.indexOf('  applyLayout(layoutId) {'), st.indexOf('  arraySelected(rows, cols'))
+  ok('  a brush taken from a saved ceiling goes through the same guard; a preset or a saved layout takes none',
+    /get\(\)\.setBrush\(brushable\(lead\.type, structuredClone\(lead\.params\)\)\)/.test(st)
+    && presetSrc.length > 0 && !/brush:/.test(presetSrc) && layoutSrc.length > 0 && !/brush:/.test(layoutSrc))
+  S().clear()
+}
+
+section('CEILING TILES: THE BLOCK FITTED TO WHAT IS LEFT OF THE QUANTITY, SO PLACE STAYS')
+{
+  // "why no place button here": the quantity stepped down to 8 under the
+  // opening 4 × 4 — a block past the quantity — hid Place, the reason folded.
+  const T = await import('../src/lib/tiles.js')
+  const St = await import('../src/lib/store.js')
+  const full = { grid: 24, gridColour: 'black', size: '600x600', thickness: 25, ttype: 'wood-classic', wood: 'WD-NC-05' }
+  const b = (cols, rows, extra = {}) => T.reconcileTile({ ...full, cols, rows, ...extra })
+  ok('fitted: 4 × 4 under 8 is 4 × 2, and under 12 too (12 is not a multiple of 8); with 16 of 24 up, 4 × 2; a 600 × 1200 4 × 4 under 8 is 4 × 2, under 12 4 × 3',
+    JSON.stringify(T.tileBlockFit(b(4, 4), 0, 8)) === '{"cols":4,"rows":2}'
+    && JSON.stringify(T.tileBlockFit(b(4, 4), 0, 12)) === '{"cols":4,"rows":2}'
+    && JSON.stringify(T.tileBlockFit(b(4, 4, { size: '1200x600' }), 0, 12)) === '{"cols":4,"rows":3}'
+    && JSON.stringify(T.tileBlockFit(b(4, 4), 16, 24)) === '{"cols":4,"rows":2}'
+    && JSON.stringify(T.tileBlockFit(b(4, 4, { size: '1200x600' }), 0, 8)) === '{"cols":4,"rows":2}')
+  ok('  X kept nearest, then Y: 3 × 5 under 8 is 2 × 4, not 1 × 8',
+    JSON.stringify(T.tileBlockFit(b(3, 5), 0, 8)) === '{"cols":2,"rows":4}')
+  ok('  and only a count the rule allows: with 3 up (some deleted) and 20 ordered, 13 — the total back in fours — not 4 × 4',
+    JSON.stringify(T.tileBlockFit(b(5, 4), 3, 20)) === '{"cols":1,"rows":13}')
+  ok('  left alone when it fits, when the quantity is up, or with no quantity',
+    T.tileBlockFit(b(4, 4), 0, 16) == null && T.tileBlockFit(b(4, 4), 8, 8) == null && T.tileBlockFit(b(4, 4), 0, null) == null)
+
+  // through the store, as the sidebar does it
+  reset()
+  S().setProduct('tiles')
+  askTiles()
+  S().setBrush({ ...full })
+  ok('the brush opens at 16 and 4 × 4, ready', S().brush.params.quantity === 16 && S().brush.params.cols * S().brush.params.rows === 16
+    && St.productReady(S().brush, S().items))
+  S().setBrush({ quantity: 8 })
+  ok('  the quantity stepped down to 8: the block is 4 × 2 and Place is ready — the picture\'s case',
+    S().brush.params.cols === 4 && S().brush.params.rows === 2 && St.productReady(S().brush, S().items)
+    && !St.productMissing(S().brush, { items: S().items }).length, JSON.stringify([S().brush.params.cols, S().brush.params.rows]))
+  S().setBrush({ cols: 4, rows: 4 })
+  ok('  a block typed past it is the user\'s, and still says why: Tiles X × Y',
+    S().brush.params.rows === 4 && St.productMissing(S().brush, { items: S().items })[0] === 'Tiles X × Y')
+  S().setBrush({ quantity: 24 })
+  const first = S().placeAt(...at(30, 30))
+  ok('  24 with a 4 × 4: one block down, the next fitted to the 8 left — 4 × 2 — and ready',
+    !!first && T.tilesOnCeiling(S().items, '600x600') === 16 && S().brush.params.cols === 4 && S().brush.params.rows === 2
+    && St.productReady(S().brush, S().items), JSON.stringify([S().brush.params.cols, S().brush.params.rows]))
+  const second = S().placeAt(...at(70, 30))
+  ok('  and it goes down: 24 of 24, the brush left as it was', !!second && T.tilesOnCeiling(S().items, '600x600') === 24
+    && S().brush.params.rows === 2 && !St.productReady(S().brush, S().items))
+  reset()
+  const st = fs.readFileSync('src/lib/store.js', 'utf8')
+  ok('  the store fits it as the quantity or size changes (not a typed block) and after each block',
+    /const refit = \('quantity' in patch \|\| 'size' in patch\) && !\('cols' in patch \|\| 'rows' in patch\)/.test(st)
+    && /set\(\(s\) => landLoose\(s, tiles\)\)\s*\/\/[^\n]*\n[^\n]*\n\s*set\(\(s\) => \(s\.brush\.type === 'tiles' \? \{ brush: \{ \.\.\.s\.brush, params: fitTileBrush\(s\.brush\.params, s\.items\) \} \} : \{\}\)\)/.test(st))
+}
+
+section('CEILING TILES: ONE TILE IN ANOTHER RANGE, FROM THE EDITOR')
+{
+  // "in ceiling editing modal, we should be able to change the range too not
+  // just the textures of the tiles"
+  const T = await import('../src/lib/tiles.js')
+  const fam = T.tileTypeOf('CT2').family
+  const firstArt = T.patternsFor(fam)[0]?.code
+  ok('a range\'s first face, for what a spec lacks: Arabic\'s first print; a veneer kept; nothing when nothing lacks',
+    !!firstArt && T.tileFirstFace(T.reconcileTile({ size: '600x600', grid: 24, gridColour: 'black', thickness: 25, ttype: 'CT2' })).pattern === firstArt
+    && JSON.stringify(T.tileFirstFace(T.reconcileTile({ size: '600x600', grid: 24, gridColour: 'black', thickness: 25, ttype: 'wood-classic', wood: 'WD-NC-05' }))) === '{}')
+
+  // a tile placed by hand: its own piece
+  reset()
+  S().setProduct('tiles')
+  askTiles()
+  S().setBrush({ size: '600x600', grid: 24, gridColour: 'black', thickness: 25, ttype: 'wood-classic', wood: 'WD-NC-05', quantity: 8, cols: 4, rows: 2 })
+  S().placeAt(...at(30, 30))
+  const one = S().items[0]
+  S().updateTileOf(one.id, 0, { wood: 'WD-NC-37' })
+  const undoBefore = S().undoStack.length
+  const got = S().setTileRange(one.id, 0, 'CT2')
+  const now = S().items.find((i) => i.id === got)
+  ok('a tile placed by hand takes the range itself: Arabic, its first print, its old veneer edit gone, one undo step',
+    got === one.id && now?.params.ttype === 'CT2' && now.params.pattern === firstArt && !Object.keys(now.params.tileOverrides ?? {}).length
+    && S().items.length === 8 && S().undoStack.length === undoBefore + 1, JSON.stringify(now?.params && { t: now.params.ttype, p: now.params.pattern }))
+  S().undo()
+  ok('  and undone, Wood Classic again with its edit', S().items.find((i) => i.id === one.id)?.params.ttype === 'wood-classic'
+    && S().items.find((i) => i.id === one.id)?.params.tileOverrides?.[0]?.wood === 'WD-NC-37')
+
+  // a block from a preset: one piece, no group (15 × 11 in the test room)
+  reset()
+  S().setProduct('tiles')
+  askTiles()
+  S().applyPreset('tile-wood')
+  const blk = S().items[0]
+  const g = S().grid()
+  const n = (blk.params.cols ?? 1) * (blk.params.rows ?? 1)
+  const woods = Array.from({ length: n }, (_, i) => T.tileFinishOf(blk.params, i).wood)
+  const bfp = footprint(blk, g)
+  S().openEditor(blk.id)
+  S().selectFinOf(blk.id, 14)
+  const piece = S().setTileRange(blk.id, 14, 'CT2')
+  const pieces = S().items
+  const changed = pieces.find((i) => i.id === piece)
+  ok('a tile of a preset\'s block: the block goes down as its tiles, one of them Arabic with its first print',
+    n > 1 && pieces.length === n && pieces.filter((i) => i.params.ttype === 'CT2').length === 1
+    && changed?.params.ttype === 'CT2' && changed.params.pattern === firstArt && pieces.every((i) => i.params.cols === 1 && i.params.rows === 1),
+    JSON.stringify({ n, len: pieces.length }))
+  // ungrouped, as a placement is now (landLoose)
+  ok('  ungrouped, the rest keeping their veneers',
+    S().groups.length === 0 && pieces.every((i) => !i.groupId)
+    && pieces.filter((i) => i !== changed).every((i) => woods.includes(T.tileFinishOf(i.params, 0).wood))
+    && new Set(pieces.filter((i) => i !== changed).map((i) => T.tileFinishOf(i.params, 0).wood)).size === new Set(woods.filter((_, k) => k !== 14)).size)
+  const cfp = changed ? footprint(changed, g) : null
+  const fps = pieces.map((i) => footprint(i, g))
+  ok('  where the block was: inside its footprint, none overlapping',
+    !!cfp && fps.every((f) => f.i0 >= bfp.i0 - 1 && f.j0 >= bfp.j0 - 1 && f.i0 + f.ci <= bfp.i0 + bfp.ci + 1 && f.j0 + f.cj <= bfp.j0 + bfp.cj + 1)
+    && fps.every((f, a) => fps.every((h, b2) => a === b2 || !overlaps(f, h))), JSON.stringify(cfp))
+  ok('  the editor follows the tile onto its piece, the tile still picked',
+    S().editId === piece && S().selectedId === piece && S().selectedFin?.id === piece && S().selectedFin.index === 0)
+  S().undo()
+  ok('  one undo: the block back whole, Wood Classic', S().items.length === 1 && S().items[0].params.cols * S().items[0].params.rows === n
+    && S().items[0].params.ttype === 'wood-classic')
+
+  ok('  nor the range it is in already', !!S().items[0] && S().setTileRange(S().items[0].id, 3, 'wood-classic') === false)
+  S().closeEditor()
+  reset()
+
+  // refused whole: a range not made in this tile's size — Floral is 600 × 600
+  // only, so not on a 1200 × 600 tile (no range is narrowed by board now)
+  S().setProduct('tiles')
+  askTiles()
+  S().setBrush({ size: '1200x600', grid: 24, gridColour: 'black', thickness: 25, ttype: 'wood-classic', wood: 'WD-NC-05', quantity: 8, cols: 2, rows: 4 })
+  S().placeAt(...at(30, 30))
+  const mis = T.tileTypesOffered().find((t) => T.tileRangeMisfit(t.id, { size: '1200x600', thickness: 25 }))
+  const before = JSON.stringify(S().items)
+  ok('a range not made in the tile\'s size is refused, nothing changed',
+    !!mis && !!S().items[0] && S().setTileRange(S().items[0].id, 0, mis.id) === false && JSON.stringify(S().items) === before, mis?.id)
+  ok('  and Embossed, made in every board, goes on a 25 mm tile',
+    !!S().items[1] && !!S().setTileRange(S().items[1].id, 0, 'CT6'))
+  reset()
+
+  // the editor: the same list as the block's
+  const tf = codeOf(fs.readFileSync('src/ui/TileFields.jsx', 'utf8'))
+  const te = codeOf(fs.readFileSync('src/ui/TileEditor.jsx', 'utf8'))
+  // (the block's form asks the main range and then Arte's collection; one
+  // tile picks its range in one list, grouped under the four — tileRangeOptions)
+  ok('the one-tile editor offers a Range, every range grouped under the four main ones (tileRangeOptions), through setTileRange',
+    /export function tileRangeOptions\(p\)/.test(tf) && /options=\{tileCategoryOptions\(p\)\}/.test(tf)
+    && /<div data-tile-range=\{index\}>\s*<Select\s*value=\{p\.ttype \?\? ''\}\s*options=\{tileRangeOptions\(p\)\}/.test(te)
+    && /const id = setTileRange\(item\.id, index, ttype\)/.test(te))
+  // (in the editor modal too since "we should be able to change the range too here")
+  ok('  not on a file that is a block already', /\{\(blockOf === 1 \|\| tileIsField\(p\)\) && \(\s*<Field label="VMT Print Series"/.test(te))
+}
+
+// ---------------------------------------------------------------------------
+section('THE X × Y: AN INFO BUTTON')
+{
+  // Asked for: "add info button in X Y section". The label's tooltip shows
+  // only to a mouse resting on it; an ⓘ is pressed, by touch or keyboard too.
+  const XYx = await import('../src/lib/xy.js')
+  const TL = await import('../src/lib/tiles.js')
+  // (not the baffles: their X × Y is gone — "remove x y thing from baffle altogether")
+  const types = ['clouds', 'fly', 'pebble', 'tiles']
+  const info = Object.fromEntries(types.map((t) => [t, XYx.xyInfo(t)]))
+  ok('every product\'s X × Y has its explanation: what X and Y are, the limits, the group, the grid, and the two Fill buttons',
+    types.every((t) => info[t].length >= 5 && /X is how many across, Y how many down/.test(info[t][0])
+      && (t === 'tiles' ? info[t][0].includes('Each can be 1 up to the Quantity.') : info[t][0].includes(`1\u00a0to\u00a0${XYx.XY_FIELD.max}`))
+      && info[t].some((l) => /to edit or move alone/.test(l) && /Group/.test(l) && !/one group/.test(l))
+      && info[t].some((l) => /Click the X\u00a0×\u00a0Y to choose it: how many/.test(l) && /every block of that many/.test(l) && /with a picture of the one picked/.test(l)
+        && /Confirm sets it and moves on to the next question/.test(l) && !/grows|Move over|squares/.test(l)
+        && (t === 'tiles' ? /starting at what is left of the Quantity/.test(l) && /what it measures/.test(l) : !/Quantity/.test(l)))
+      && info[t].some((l) => /Fill rest of the ceiling/.test(l) && /Fill whole ceiling/.test(l)))
+    && XYx.xyInfo('nope').length === 0 && XYx.xyInfo('baffles').length === 0,
+    JSON.stringify(Object.fromEntries(types.map((t) => [t, info[t].length]))))
+  ok('  each in its own words: edge to edge for clouds, Fly and Pebble; the tile rules from the tiles\' own table',
+    ['clouds', 'fly', 'pebble'].every((t) => info[t].some((l) => /edge to edge/.test(l)))
+    && info.tiles.some((l) => l.includes(`multiples of ${TL.TILE_COUNT_RULES['600x600'].step} for ${TL.TILE_SIZES['600x600'].label}`)
+      && l.includes(`of ${TL.TILE_COUNT_RULES['1200x600'].step} for ${TL.TILE_SIZES['1200x600'].label}`))
+    && /4\u00a0×\u00a02 places 8 tiles/.test(info.tiles[0]) && /3\u00a0×\u00a02 places 6 clouds/.test(info.clouds[0]))
+  const xyf = codeOf(fs.readFileSync('src/ui/XYField.jsx', 'utf8'))
+  const tf = codeOf(fs.readFileSync('src/ui/TileFields.jsx', 'utf8'))
+  const bits = codeOf(fs.readFileSync('src/ui/bits.jsx', 'utf8'))
+  ok('the ⓘ sits beside the picker, by its first line, in every product\'s X × Y and the tiles\' own',
+    /<InfoToggle top label=\{`About \$\{words\.label\}`\} lines=\{xyInfo\(type\)\}>\s*<div data-xy=\{type\}[^>]*>\s*(\{\}\s*)*<TablePicker/.test(xyf)
+    && /<InfoToggle top label="About Tiles X × Y" lines=\{xyInfo\('tiles'\)\}>\s*<div data-tiles-xy>\s*<TablePicker/.test(tf)
+    && /<div className=\{`flex \$\{top \? 'items-start' : 'items-center'\} gap-1\.5`\}>/.test(bits))
+  ok('  a real button: named, says whether it is open and what it opens, and toggles a list under the row',
+    /export function InfoToggle\(\{ label, lines, top = false, children \}\)/.test(bits)
+    && /data-info-button\s*aria-label=\{label\}\s*title=\{label\}\s*aria-expanded=\{open\}\s*aria-controls=\{id\}\s*onClick=\{\(\) => setOpen\(\(v\) => !v\)\}/.test(bits)
+    && /\{open && \(\s*<ul id=\{id\} data-info-panel/.test(bits))
+  ok('  and pressing it chooses nothing, so the X × Y stays open under it',
+    /if \(t\.hasAttribute\('data-info-button'\)\) return false/.test(bits))
+}
+
+// ---------------------------------------------------------------------------
+section('THE PRESETS SCALED TO THE CANVAS, AND A NOTE ON THE HARDWARE')
+{
+  // "can you scale the preset layout thing based on screen size. for example
+  // - it should not appear very small on big screen sizes"
+  const D = await import('../src/lib/dial.js')
+  const BM = await import('../src/lib/bom.js')
+  ok('the presets drawn larger on a bigger canvas, by its tighter side: 1 to 1060 × 600, up to 1.8, never smaller',
+    D.PRESET_BASE.w === 1060 && D.PRESET_BASE.h === 600 && D.PRESET_SCALE_MAX === 1.8
+    && D.presetScale(960, 664) === 1 && D.presetScale(600, 400) === 1
+    && D.presetScale(1600, 1024) === 1.51 && D.presetScale(1430, 790) === 1.32
+    && D.presetScale(2240, 1384) === 1.8 && D.presetScale(5000, 3000) === 1.8
+    && D.presetScale(3000, 600) === 1 && D.presetScale(0, 900) === 1 && D.presetScale(NaN, 900) === 1,
+    JSON.stringify([D.presetScale(1600, 1024), D.presetScale(1430, 790), D.presetScale(2240, 1384)]))
+  const car = codeOf(fs.readFileSync('src/ui/PresetCarousel.jsx', 'utf8'))
+  ok('  measured off the canvas as it changes, and drawn on a box of its own, scaled from its foot, with no transition',
+    /const k = presetScale\(host\.clientWidth, host\.clientHeight\)/.test(car) && /const ro = new ResizeObserver\(measure\)\s*ro\.observe\(host\)/.test(car)
+    && /style=\{\{ '--preset-k': scale \}\}/.test(car)
+    && /<div ref=\{drawn\} data-preset-drawn className="origin-bottom" style=\{\{ transform: `scale\(\$\{scale\}\)` \}\}>/.test(car))
+  ok('  laid out 1/k as wide so it fits, sent away by its height as drawn, and measured as drawn for the lines beside it',
+    /w-\[min\(490px,calc\(\(100%-24px\)\/var\(--preset-k\)\)\)\]/.test(car) && /translate-y-\[calc\(100%\*var\(--preset-k\)\+24px\)\]/.test(car)
+    && /const el = drawn\.current\s*const canvas = box\.current\.parentElement/.test(car) && /\}, \[shows, setStrip, scale\]\)/.test(car))
+  ok('  a drag turns it a card per card as DRAWN, so the card stays under the pointer',
+    /const k = el && el\.offsetWidth \? el\.getBoundingClientRect\(\)\.width \/ el\.offsetWidth : 1/.test(car)
+    && /step: SPACING \* \(k > 0 \? k : 1\)/.test(car) && /pos\.current = clampPos\(d\.from - dx \/ d\.step, n\)/.test(car) && !/dx \/ SPACING/.test(car))
+  ok('  what sat just above it at a fixed height now sits just above it as drawn: the tiles\' minimum, the single-Fly notes',
+    BM.aboveStrip(null, 150) === 150 && BM.aboveStrip({ h: 196, left: 430 }, 150) === 216 && BM.aboveStrip({ h: 0, left: 0 }, 112) === 112
+    && /style=\{\{ bottom: aboveStrip\(strip, 150\) \}\}/.test(fs.readFileSync('src/ui/TileMinimum.jsx', 'utf8')) && !/bottom-\[150px\]/.test(fs.readFileSync('src/ui/TileMinimum.jsx', 'utf8'))
+    && /style=\{\{ bottom: aboveStrip\(strip, 112\) \}\}/.test(fs.readFileSync('src/ui/SingleFlyBatch.jsx', 'utf8')) && !/absolute bottom-28/.test(fs.readFileSync('src/ui/SingleFlyBatch.jsx', 'utf8')))
+
+  // "Show info box of how the hardware will be different in reality" — "it
+  // will be on the right bottom".
+  const hn = fs.readFileSync('src/ui/HardwareNote.jsx', 'utf8')
+  const app = codeOf(fs.readFileSync('src/App.jsx', 'utf8'))
+  ok('a note on the hardware, over the bottom-right of the canvas, once something is placed',
+    /<BomTiles \/>[\s\S]{0,200}<HardwareNote \/>/.test(app)
+    && /const placed = useStore\(\(s\) => s\.items\.length > 0\)[\s\S]*if \(!placed\) return null/.test(hn)
+    && /className="pointer-events-none absolute right-3 z-\[14\]/.test(hn) && /style=\{\{ bottom: notePlace\(strip\) \}\}/.test(hn))
+  ok('  in the corner beside the presets where they leave it room, else lifted above them',
+    BM.NOTE_W === 200 && BM.notePlace(null) === 12 && BM.notePlace({ h: 130, left: 235 }) === 12
+    && BM.notePlace({ h: 130, left: 200 }) === 12 + 130 + BM.LINES_GAP && BM.notePlace({ h: 0, left: 0 }) === 12)
+  ok('  folded to a chip that says it, pressed open to the explanation: a guide, what the real hardware depends on, confirm it',
+    /chip: 'Hardware shown is indicative'/.test(hn) && /title: 'About the hardware'/.test(hn)
+    && /They are a guide, not the exact hardware that will be supplied\./.test(hn)
+    && /depends on the product, the ceiling it hangs from and the site\./.test(hn)
+    && /Confirm the hardware specification with UniVicoustic/.test(hn)
+    && /aria-expanded=\{open\}\s*aria-controls=\{id\}/.test(hn) && /onClick=\{\(\) => setOpen\(\(v\) => !v\)\}/.test(hn)
+    && /\{open && \(\s*<div\s*id=\{id\}\s*role="note"/.test(hn))
+}
+
+// ---------------------------------------------------------------------------
+section('THE LOGO: NO HOUSE BESIDE IT')
+{
+  // A house was added beside the logo as a Home button, then taken off again:
+  // "remove the home button". The logo is as it was: it opens the product
+  // screen (see "the logo opens it again").
+  const bar = codeOf(fs.readFileSync('src/ui/TopBar.jsx', 'utf8'))
+  const bits = codeOf(fs.readFileSync('src/ui/bits.jsx', 'utf8'))
+  ok('no house beside the logo, and the logo still opens the product screen as it did',
+    !/HomeIcon|data-logo-home-icon/.test(bar) && !/export function HomeIcon/.test(bits)
+    && /data-logo-home\s*onClick=\{\(\) => useStore\.getState\(\)\.openLanding\('logo'\)\}\s*title="Choose a product"\s*aria-label="UniVicoustic Ceiling Configurator — choose a product"\s*className="flex shrink-0 flex-col justify-center gap-\[3px\] rounded-md/.test(bar))
+}
+
+// ---------------------------------------------------------------------------
+section('RESET SETTINGS: THE FORM BACK TO BLANK, THE CEILING KEPT')
+{
+  // "Add an option to reset settings, like reset to nothing, but DOESNOT
+  // clears up the ceiling".
+  reset()
+  useStore.setState({ undoStack: [], redoStack: [], redoFrom: null, flyBatch: null, batchLeave: null })
+  S().setCeiling({ w: 6, l: 5 })
+  S().setProduct('clouds')
+  S().setBrush({ shape: 'circle', size: 900, family: 'cloud-series', colour: 'CL-05_Red', cols: 2, rows: 1 })
+  S().placeAt(...at(20, 20))
+  const answered = JSON.stringify(S().brush.params)
+  const items0 = JSON.stringify(S().items)
+  const zone0 = JSON.stringify(S().ceilingOverride)
+  const undo0 = S().undoStack.length
+  const n0 = S().brushResets
+  S().select(S().items[0]?.id)
+  const sel0 = JSON.stringify(S().selectedIds)
+  const was = S().resetBrush()
+  ok('Reset settings blanks the form, as the product starts — and hands back what it took',
+    JSON.stringify(S().brush.params) === JSON.stringify(emptyParamsFor('clouds')) && S().brush.type === 'clouds'
+    && JSON.stringify(was) === answered && S().brushResets === n0 + 1)
+  ok('  and leaves the ceiling: what is placed, the zone, the selection, the undo history',
+    S().items.length > 0 && JSON.stringify(S().items) === items0 && JSON.stringify(S().ceilingOverride) === zone0
+    && JSON.stringify(S().selectedIds) === sel0 && S().undoStack.length === undo0)
+  ok('  a blank form has nothing to reset',
+    S().resetBrush() === null && S().brushResets === n0 + 1)
+  ok('  its Undo puts the answers back, on the same product only',
+    S().restoreBrush('baffles', was) === false && S().restoreBrush('clouds', was) === true
+    && JSON.stringify(S().brush.params) === answered && S().brushResets === n0 + 2)
+  // Every product resets to its own blank.
+  const per = {}
+  for (const [t, patch] of [['baffles', { btype: 'blade' }], ['tiles', { size: '600x600' }], ['fly', { size: 4 }], ['pebble', { cols: 3 }]]) {
+    S().setProduct(t); S().setBrush(patch); S().resetBrush()
+    per[t] = JSON.stringify(S().brush.params) === JSON.stringify(emptyParamsFor(t))
+  }
+  ok('  on every product', Object.values(per).every(Boolean), JSON.stringify(per))
+  // A batch of single flies part-placed: it asks first, as changing product does.
+  S().setProduct('fly')
+  useStore.setState({
+    brush: { type: 'fly', params: { ...emptyParamsFor('fly'), size: 4 } },
+    flyBatch: { id: 'b-reset', total: 6, depth: 0 },
+    items: [...S().items, { ...S().items[0], id: 'fly-in-batch', batchId: 'b-reset' }],
+  })
+  const asked = S().resetBrush()
+  ok('  with single flies part-placed it asks first, and changes nothing yet',
+    asked === null && !!S().batchLeave && S().brush.params.size === 4)
+  useStore.setState({ flyBatch: null, batchLeave: null, items: S().items.filter((i) => i.id !== 'fly-in-batch') })
+
+  const lp = codeOf(fs.readFileSync('src/ui/LeftPanel.jsx', 'utf8'))
+  ok('the sidebar: Reset settings in the product panel\'s header, off while nothing is chosen',
+    /right=\{\(\s*<button\s*type="button"\s*data-reset-settings\s*disabled=\{blank\}\s*onClick=\{resetSettings\}/.test(lp)
+    && /const blank = JSON\.stringify\(brush\.params\) === JSON\.stringify\(emptyParamsFor\(brush\.type\)\)/.test(lp)
+    && /What is on the ceiling stays\./.test(lp))
+  ok('  a note with its own Undo, while the form is still the blank it left; the form starts again from the top',
+    /const canUndoReset = !!undoReset && undoReset\.type === brush\.type && undoReset\.blank === brush\.params/.test(lp)
+    && /\{canUndoReset && \(\s*<div data-reset-settings-note role="status"/.test(lp)
+    && /Settings reset\. The ceiling is unchanged\./.test(lp) && /data-reset-settings-undo onClick=\{undoResetSettings\}/.test(lp)
+    && /resetTimer\.current = setTimeout\(\(\) => setUndoReset\(null\), 10000\)/.test(lp)
+    && /<Steps frontier=\{missing\[0\] \?\? null\} resetKey=\{`\$\{brush\.type\}:\$\{brushResets\}`\}>/.test(lp))
+  reset()
+}
+
+// ---------------------------------------------------------------------------
+section('NO OVERFLOW: THE PAGE IS THE WINDOW, THE BAR FITS IT')
+{
+  // "see this, overflowing, check the horizontal and vertical overflow and
+  // fix": in Preview the layout presets slide below the canvas, and the page
+  // grew under the view (1314 px in a 1080 window); and the top bar needed
+  // about 1400 px, so on narrower windows it scrolled sideways.
+  const app = codeOf(fs.readFileSync('src/App.jsx', 'utf8'))
+  const bar = fs.readFileSync('src/ui/TopBar.jsx', 'utf8')
+  ok('what is under the bar is clipped, so what slides out of view stays out of the page',
+    /<div className="relative flex min-h-0 flex-1 overflow-hidden" inert=\{behind \? true : undefined\}>\s*<LeftPanel \/>/.test(app))
+  ok('  the bar folds its labels: the four view buttons to their icons below 1440 px, named for screen readers',
+    /const WIDE_LABEL = 'hidden min-\[1440px\]:inline'/.test(bar)
+    // Spin went: "remove spin button"
+    && ['Measure', 'Preview', 'Walls'].every((w) => new RegExp(`<span className=\\{WIDE_LABEL\\}>${w}<\\/span>`).test(bar) && new RegExp(`aria-label="${w}"`).test(bar))
+    && !/aria-label="Spin"/.test(bar))
+  // The theme's button went ("remove dark mode button"); the count is a pill
+  // now ("x models placed"), still gone below 1200 px.
+  ok('  and below 1200 px the count, "draft" and "Copy" — "Save", "Link" in their place',
+    /const MID_LABEL = 'hidden min-\[1200px\]:inline'/.test(bar) && /const MID_ONLY = 'min-\[1200px\]:hidden'/.test(bar)
+    && /data-placed-count=\{items\.length\}\s*className="mr-1 hidden h-7 [^"]*min-\[1200px\]:inline-flex"/.test(bar)
+    && /Save<span className=\{MID_LABEL\}> draft<\/span>/.test(bar)
+    && /<span className=\{MID_ONLY\}>Link<\/span>\s*<span className=\{MID_LABEL\}>Copy link<\/span>/.test(bar)
+    && !/toggleTheme|aria-label=\{theme === 'dark' \? 'Light' : 'Dark'\}/.test(bar) && /aria-label="Copy link"/.test(bar))
+}
+
+// ---------------------------------------------------------------------------
+section('THE SILHOUETTE GRID\'S REVEAL, BLACK')
+{
+  // "The border has a thin line running in middle of it, its slightly dark,
+  // we have to make it darker, make it black". The line is a strip of its own
+  // in the Silhouette files, about 3 mm wide in the slot down each rail; it
+  // was drawn in the grid's colour.
+  const T = await import('../src/lib/tiles.js')
+  // Hand-built: a 14.7 mm rail with a 3 mm strip in its middle, on the same
+  // edge; a 15 mm rail alone; a 3 mm piece on ANOTHER edge.
+  // `w` across the rail: along x for an x± rail, along z for a z± one.
+  const piece = (w, at, side) => {
+    const alongZ = side[0] === 'x'
+    const m = new THREE.Mesh(new THREE.BoxGeometry(alongZ ? w : 0.6, 0.002, alongZ ? 0.6 : w))
+    if (alongZ) m.position.x = at; else m.position.z = at
+    m.updateMatrixWorld(true)
+    m.userData.railSide = side
+    return m
+  }
+  const rail = piece(0.0147, 0.3, 'x+'); const strip = piece(0.003, 0.3, 'x+')
+  const plain = piece(0.015, -0.3, 'x-'); const stray = piece(0.003, -0.25, 'z+')
+  const found = T.revealStrips([rail, strip, plain, stray])
+  ok('a strip no wider than 6 mm inside a wider rail on the same edge is the reveal; a plain rail, and a narrow piece on another edge, are not',
+    T.REVEAL_MAX_M === 0.006 && found.length === 1 && found[0] === strip, String(found.length))
+  // Black, as asked: every channel all but nothing, whatever the grid's colour.
+  const ch = [16, 8, 0].map((sh) => (T.REVEAL_COLOUR >> sh) & 0xff)
+  ok('  and it is drawn BLACK — every channel under 0x10', ch.every((v) => v < 0x10), ch.join(','))
+  // "now if the grid color is black, it will be white lines, silhoutte only":
+  // the reveal is the grid's opposite.
+  ok('  the other way round on a black grid: white (the white grid\'s own), and black on a white one; unanswered is a black grid, so white',
+    T.revealColourFor('white') === T.REVEAL_COLOUR && T.revealColourFor('black') === T.GRID_COLOURS.white.hex
+    && T.revealColourFor(null) === T.GRID_COLOURS.white.hex && T.DEFAULT_GRID_COLOUR === 'black')
+  {
+    const tbx = codeOf(fs.readFileSync('src/three/useTileBlock.js', 'utf8'))
+    ok('  each block has its own reveal material, on its strips, set with the grid\'s colour and freed with the block',
+      /const revealMat = new THREE\.MeshStandardMaterial\(\{\s*name: 'GridReveal',\s*color: new THREE\.Color\(revealColourFor\(DEFAULT_GRID_COLOUR\)\)/.test(tbx)
+      && /if \(o\.userData\.tileGrid\) o\.material = railMat\s*else if \(o\.userData\.tileGridReveal\) o\.material = revealMat/.test(tbx)
+      && /block\.revealMat\?\.color\.setHex\(revealColourFor\(gridColour\)\)/.test(tbx)
+      && /block\?\.revealMat\?\.dispose\(\)/.test(tbx))
+  }
+
+  // On the six real files, loaded as the app loads them.
+  const realFetch = globalThis.fetch
+  const realWarn = console.warn
+  globalThis.fetch = async (url) => {
+    const rel = decodeURIComponent(String(url)).replace(/^.*?\/assets\//, '')
+    const b = fs.readFileSync(path.join(ASSETS, rel))
+    return { ok: true, status: 200, arrayBuffer: async () => b.buffer.slice(b.byteOffset, b.byteOffset + b.byteLength) }
+  }
+  console.warn = () => {}
+  const per = {}
+  try {
+    for (const m of T.TILE_MODELS) {
+      const built = await T.loadTileModel({ ttype: 'wood-classic', size: m.sizeKey, grid: m.grid })
+      const reveal = []; let grid = 0
+      built?.object.traverse((o) => { if (!o.isMesh) return; if (o.userData.tileGridReveal) reveal.push(o); if (o.userData.tileGrid) grid++ })
+      per[`${m.sizeKey}/${m.grid}`] = {
+        reveals: built?.reveals, strips: reveal.length, grid,
+        black: reveal.every((o) => o.material.color.getHex() === T.REVEAL_COLOUR && !o.userData.tileGrid && /^[xz][+-]$/.test(o.userData.railSide)),
+      }
+    }
+  } finally {
+    globalThis.fetch = realFetch
+    console.warn = realWarn
+  }
+  const sil = Object.entries(per).filter(([k]) => k.endsWith('/silhouette'))
+  const teg = Object.entries(per).filter(([k]) => !k.endsWith('/silhouette'))
+  ok('on the files: each Silhouette model has its four reveal strips, black, out of the grid\'s colour and on their rail\'s edge; no Tegular model has any',
+    sil.length === 2 && sil.every(([, v]) => v.reveals === 4 && v.strips === 4 && v.grid === 4 && v.black)
+    && teg.length === 4 && teg.every(([, v]) => v.reveals === 0 && v.strips === 0 && v.grid === 4),
+    JSON.stringify(per))
+  const tl = codeOf(fs.readFileSync('src/lib/tiles.js', 'utf8'))
+  // "the corners dont overextend": how far each strip runs past the strip
+  // across it, measured at load, to be cut where the line ends.
+  const trims = {}
+  globalThis.fetch = async (url) => {
+    const rel = decodeURIComponent(String(url)).replace(/^.*?\/assets\//, '')
+    const b = fs.readFileSync(path.join(ASSETS, rel))
+    return { ok: true, status: 200, arrayBuffer: async () => b.buffer.slice(b.byteOffset, b.byteOffset + b.byteLength) }
+  }
+  console.warn = () => {}
+  try {
+    for (const m of T.TILE_MODELS) {
+      const built = await T.loadTileModel({ ttype: 'wood-classic', size: m.sizeKey, grid: m.grid })
+      trims[`${m.sizeKey}/${m.grid}`] = built?.revealTrim ?? null
+    }
+  } finally {
+    globalThis.fetch = realFetch
+    console.warn = realWarn
+  }
+  const mm = (v) => Math.round(v * 10000) / 10
+  ok('each Silhouette strip runs a few mm past the strip across it at each end (to be cut where the line ends); a Tegular grid has nothing to cut',
+    Object.entries(trims).every(([k, t]) => (k.endsWith('/silhouette')
+      ? !!t && ['xNeg', 'xPos', 'zNeg', 'zPos'].every((e) => t[e] > 0.003 && t[e] < 0.01)
+      : t === null)),
+    JSON.stringify(Object.fromEntries(Object.entries(trims).map(([k, t]) => [k, t && Object.fromEntries(Object.entries(t).map(([e, v]) => [e, mm(v)]))]))))
+
+  // Which sides carry the line on: a block of 4 x 2 is laid as eight tiles.
+  const RV = await import('../src/lib/tileReveal.js')
+  reset()
+  S().setProduct('tiles')
+  askTiles()
+  S().setBrush({ size: '600x600', grid: 'silhouette', gridColour: 'white', thickness: 25, ttype: 'wood-classic', wood: 'WD-NC-24', quantity: 8, cols: 4, rows: 2 })
+  S().placeAt(...at(40, 40))
+  const tilesUp = S().items.filter((i) => i.type === 'tiles')
+  const g8 = S().grid()
+  const fpOf = (it) => footprint(it, g8)
+  const minI = Math.min(...tilesUp.map((it) => fpOf(it).i0)); const minJ = Math.min(...tilesUp.map((it) => fpOf(it).j0))
+  const at8 = (ci, cj) => tilesUp.find((it) => { const f = fpOf(it); return Math.round((f.i0 - minI) / f.ci) === ci && Math.round((f.j0 - minJ) / f.cj) === cj })
+  const key = (it) => RV.revealEndsKey(RV.revealEnds(it, S().items, g8))
+  ok('a 4 x 2 block, as eight tiles: a corner tile carries its lines on only inward; an edge tile on three sides; none on a tile of another grid',
+    tilesUp.length === 8 && key(at8(0, 0)) === '0101' && key(at8(3, 1)) === '1010' && key(at8(1, 0)) === '1101' && key(at8(2, 1)) === '1110',
+    JSON.stringify({ n: tilesUp.length, c00: tilesUp.length && key(at8(0, 0)), c31: tilesUp.length && key(at8(3, 1)), e10: tilesUp.length && key(at8(1, 0)), e21: tilesUp.length && key(at8(2, 1)) }))
+  {
+    // the same tile beside one on a Tegular grid: that side does not carry on
+    const t00 = at8(0, 0); const t10 = at8(1, 0)
+    const other = S().items.map((i) => (i.id === t10.id ? { ...i, params: { ...i.params, grid: 15 } } : i))
+    const turned = { ...t00, rot: 90 }
+    const kTurned = RV.revealEndsKey(RV.revealEnds(turned, S().items, g8))
+    ok('  a neighbour on another grid does not carry the line; a turned tile reads its sides in its own frame',
+      RV.revealEndsKey(RV.revealEnds(t00, other, g8)) === '0001' && kTurned !== key(t00), `${RV.revealEndsKey(RV.revealEnds(t00, other, g8))} / turned ${kTurned}`)
+  }
+  reset()
+  const tb = codeOf(fs.readFileSync('src/three/useTileBlock.js', 'utf8'))
+  const ts = codeOf(fs.readFileSync('src/three/TileSet.jsx', 'utf8'))
+  ok('  each tile cuts its strips back at the field\'s edge where nothing carries the line on, scaled along their length',
+    /copy\.userData\.fieldAt = \[i, j\]/.test(tb) && /field: \{ nx, nz \}/.test(tb)
+    && /export function useRevealTrim\(block, model, key\)/.test(tb)
+    && /const neg = along === 'x' \? \(i === 0 && !carries\.xNeg \? trim\.xNeg : 0\) : \(j === 0 && !carries\.zNeg \? trim\.zNeg : 0\)/.test(tb)
+    && /const pos = along === 'x' \? \(i === nx - 1 && !carries\.xPos \? trim\.xPos : 0\) : \(j === nz - 1 && !carries\.zPos \? trim\.zPos : 0\)/.test(tb)
+    && /o\.scale\[along\] = k\s*o\.position\[along\] = a \+ neg - k \* a/.test(tb)
+    && /const revealKey = useStore\(\(s\) => \(model\?\.revealTrim \? revealEndsKey\(revealEnds\(item, s\.items, g\)\) : ''\)\)\s*useRevealTrim\(block, model, revealKey\)/.test(ts))
+  ok('  marked once the rails know their edges, so a field drops each with its rail',
+    /const strips = revealStrips\(group\.children\.filter\(\(m\) => m\.userData\.tileGrid\)\)\s*for \(const m of strips\) \{\s*m\.material = REVEAL_MAT\s*m\.userData\.tileGrid = false\s*m\.userData\.tileGridReveal = true/.test(tl)
+    && tl.indexOf('m.userData.railSide = c.x < 0') < tl.indexOf('const strips = revealStrips('))
+}
+
+// ---------------------------------------------------------------------------
+section('STATEMENT SOLUTION: VIEW IN DETAIL, EACH DESIGN SEEN FROM BELOW')
+{
+  // "Statement solutions need a view in detail where each has a pictorial
+  // reference of it shown of what the statement solution would look like in
+  // the bottom view".
+  const SS = await import('../src/lib/statementShots.js')
+  const FP = await import('../src/lib/flyPresets.js')
+  const PP = await import('../src/lib/pebblePresets.js')
+  const FL = await import('../src/lib/fly.js')
+  const PB = await import('../src/lib/pebble.js')
+  reset()
+  const room = S().room()
+  const pitch = room.pitch ?? S().grid().pitch
+  const fly8 = FP.FLY_PRESETS.find((p) => p.size === 8)
+  const flyParams = FL.reconcileFly({ ...emptyParamsFor('fly'), preset: fly8?.id })
+  const sc = SS.statementScene('fly', flyParams, room)
+  const it = sc?.items[0]
+  const cg = sc && gridOf(sc.room)
+  const fpF = it && footprint(it, cg)
+  const margin = Math.ceil(SS.STATEMENT_MARGIN_M / pitch)
+  ok('a design\'s scene: one assembly in that preset, in a ceiling cut to it with a margin each side, centred',
+    !!sc && sc.items.length === 1 && it.type === 'fly' && it.params.preset === fly8.id
+    && fpF.i0 === margin && fpF.j0 === margin && cg.cols - (fpF.i0 + fpF.ci) === margin && cg.rows - (fpF.j0 + fpF.cj) === margin
+    && sc.room.ceiling.y === room.ceiling.y && sc.room.id !== room.id,
+    JSON.stringify({ fp: fpF, cols: cg?.cols, rows: cg?.rows, margin }))
+  const cells = productCells({ type: 'fly', params: flyParams }, pitch)
+  ok('  a design longer than wide (a Fly 8) lies long ways for its picture — turned a quarter, the picture landscape',
+    cells.cj > cells.ci && it.rot === 90 && it.params.rot === 90 && fpF.ci > fpF.cj, JSON.stringify({ cells, rot: it?.rot, fp: fpF }))
+  const pb = PB.reconcilePebble({ ...emptyParamsFor('pebble'), preset: PP.PEBBLE_PRESETS[0]?.id })
+  const scP = SS.statementScene('pebble', pb, room)
+  ok('  a Pebble, wider than long, unturned; nothing without a spec or a room',
+    !!scP && scP.items[0].rot === 0 && scP.items[0].type === 'pebble'
+    && SS.statementScene('fly', null, room) === null && SS.statementScene('fly', flyParams, null) === null)
+  const kA = SS.statementShotKey('fly', flyParams, sc, '#f4f6f8')
+  const higher = SS.statementScene('fly', flyParams, { ...room, ceiling: { ...room.ceiling, y: room.ceiling.y + 0.5 } })
+  const fpKeys = SS.statementKeys('fly', flyParams)
+  ok('the pictures: a few at a time, each tried again once if it comes back empty, kept under all that shapes the picture',
+    SS.STATEMENT_PARALLEL === 3 && SS.STATEMENT_TRIES === 2 && SS.STATEMENT_PX === 480
+    && kA.startsWith(`fly|${fly8.id}|`) && kA === SS.statementShotKey('fly', flyParams, sc, '#f4f6f8')
+    && kA !== SS.statementShotKey('fly', flyParams, sc, '#202020')
+    && kA !== SS.statementShotKey('fly', { ...flyParams, colour: 'X' }, sc, '#f4f6f8')
+    && kA === SS.statementShotKey('fly', flyParams, higher, '#f4f6f8')
+    && SS.STATEMENT_TIMES.length === 3 && SS.STATEMENT_WAIT_MS > SS.STATEMENT_TIMES.at(-1),
+    kA)
+  ok('  the textures it wears: its colour and each piece\'s own, once each',
+    fpKeys.length >= 2 && new Set(fpKeys).size === fpKeys.length && fpKeys.includes(flyParams.colour)
+    && Object.values(flyParams.wingOverrides ?? {}).every((o) => !o?.colour || fpKeys.includes(o.colour))
+    && SS.statementKeys('pebble', { colour: 'A', pebbleOverrides: { 1: { colour: 'B' }, 2: { colour: 'A' } } }).join() === 'A,B',
+    fpKeys.join())
+  // "why these are black": held through the picture, loaded before it, let go after; a black picture is no picture.
+  const PS = await import('../src/lib/pebbleStatement.js')
+  const r1 = PS.holdStatement(['K1', 'K2', 'K1'])
+  const r2 = PS.holdStatement(['K1'])
+  const h1 = PS.heldStatement().sort().join()
+  r1()
+  const h2 = PS.heldStatement().join()
+  r1()
+  r2()
+  const pst = codeOf(fs.readFileSync('src/lib/pebbleStatement.js', 'utf8'))
+  const sss = codeOf(fs.readFileSync('src/lib/statementShots.js', 'utf8'))
+  ok('a picture\'s textures are held: the ceiling\'s clean-up keeps them till it is taken, then they go',
+    h1 === 'K1,K2' && h2 === 'K1' && PS.heldStatement().length === 0
+    && /const keep = new Set\(keys\)\s*for \(const k of held\.keys\(\)\) keep\.add\(k\)/.test(pst)
+    && /const release = holdStatement\(keys\)/.test(sss)
+    && /const loaded = await Promise\.all\(keys\.map\(\(k\) => loadStatementTexture\(k\)/.test(sss)
+    && /finally \{\s*release\(\)\s*\}/.test(sss),
+    `${h1} / ${h2}`)
+  const px = (rgb, n) => new Uint8ClampedArray(Array.from({ length: n }, () => [...rgb, 255]).flat())
+  const mix = new Uint8ClampedArray([...px([0, 0, 0], 10), ...px([30, 40, 60], 90)])
+  ok('  a picture with its pieces black is not kept, but taken again — unless the ceiling behind is dark',
+    SS.blackShare(px([0, 0, 0], 4)) === 1 && Math.abs(SS.blackShare(mix) - 0.1) < 1e-9 && SS.blackShare(px([16, 30, 52], 8)) === 0
+    && SS.STATEMENT_BLACK_MAX > 0.01 && SS.STATEMENT_BLACK_MAX < 0.05 && SS.BLACK_LEVEL <= 4
+    && SS.darkCeiling('#111111') && !SS.darkCeiling('#f4f6f8') && !SS.darkCeiling(null)
+    && /if \(!darkBehind && blackShare\(data\.data\) > STATEMENT_BLACK_MAX\) \{\s*resolve\(null\)/.test(sss))
+  ok('  kept in the browser: read before it is shot, put when taken; one that failed is tried again on the next opening',
+    /readKept\(key\)\.then\(\(kept\) => \{\s*if \(kept\) \{/.test(sss) && /if \(url\) keepShot\(job\.key, url\)/.test(sss)
+    && SS.STATEMENT_KEEP_MAX >= 60 && typeof SS.retryFailedShots === 'function'
+    && SS.statementShotState('fly', flyParams, room) === 'waiting' && SS.statementShotState('fly', null, room) === 'failed'
+    && (await SS.readKept('x')) === null)
+  // "can u please brighten the thumbnails": each picture lifted by a gamma
+  // curve as it comes back — the darks and middles most, white left white.
+  const lift = [0, 20, 64, 128, 200, 255].map((v) => SS.liftChannel(v))
+  ok('the pictures brightened as they come back: a gamma under 1, darks and middles lifted most, black and white kept, nothing reordered',
+    SS.STATEMENT_GAMMA > 0.5 && SS.STATEMENT_GAMMA < 1 && lift[0] === 0 && lift[5] === 255
+    && lift[1] - 20 > 15 && lift[3] - 128 > 20 && lift[4] - 200 < 20 && lift.every((v, k) => k === 0 || v > lift[k - 1])
+    && /return url \? await brighten\(url, \{ darkBehind: darkCeiling\(job\.background\) \}\) : null/.test(codeOf(fs.readFileSync('src/lib/statementShots.js', 'utf8')))
+    && (await SS.brighten('data:x')) === 'data:x' && (await SS.brighten(null)) === null,
+    lift.join(','))
+  const sv = codeOf(fs.readFileSync('src/ui/StatementViewer.jsx', 'utf8'))
+  const ff = codeOf(fs.readFileSync('src/ui/FlyFields.jsx', 'utf8'))
+  const pf = codeOf(fs.readFileSync('src/ui/PebbleFields.jsx', 'utf8'))
+  // Since "in fly and pebble, instead of drawing in real time for statement
+  // solutions just take pics": the viewer loads each design's picture, saved
+  // once (see STATEMENT SOLUTION PICTURES, SAVED ONCE); it draws none.
+  ok('the viewer: every design a card, its saved picture from below (its textures if it has none); a click picks it, Done, the × and Escape close',
+    /src=\{statementPictureUrl\(type, id\)\}/.test(sv) && /data-statement-picture/.test(sv) && /<PresetCompartments codes=\{codes\} \/>/.test(sv)
+    && /onClick=\{\(\) => onPick\(preset\.id\)\}/.test(sv) && /data-statement-done\s*onClick=\{onClose\}/.test(sv)
+    && /if \(e\.key === 'Escape'\) \{ e\.preventDefault\(\); e\.stopPropagation\(\); onClose\(\); return \}/.test(sv)
+    && /<BelowPicture type=\{type\} id=\{preset\.id\} codes=\{codes\} name=\{nameOf\(preset\)\} \/>/.test(sv))
+  ok('  while one loads, a pulsing tile; with none saved, its textures, said so — and nothing drawn, so no spinner and no count of drawn ones',
+    /onLoad=\{\(\) => setState\('ready'\)\}/.test(sv) && /onError=\{\(\) => setState\('failed'\)\}/.test(sv)
+    && /state === 'loading' && <span className="absolute inset-0 animate-pulse bg-fill-2"/.test(sv)
+    && /data-statement-failed/.test(sv) && /Picture not available — its textures shown/.test(sv)
+    && !/animate-spin|data-statement-progress|statementShot|retryFailedShots|shotRoom/.test(sv))
+  ok('  opened from View in detail in the Fly\'s and the Pebble\'s Preset fields',
+    /<StatementDetailButton count=\{FLY_PRESETS\.length\} onOpen=\{\(\) => setViewing\(true\)\} \/>/.test(ff)
+    && /<StatementDetailButton count=\{offeredPebblePresets\(\)\.length\} onOpen=\{\(\) => setViewing\(true\)\} \/>/.test(pf)
+    && !/paramsOf=/.test(ff) && !/paramsOf=/.test(pf)
+    && /onClick=\{\(e\) => \{ e\.stopPropagation\(\); e\.preventDefault\(\); onOpen\(\) \}\}/.test(sv))
+  reset()
+}
+
+// ---------------------------------------------------------------------------
+section('THE EDIT BUTTON ZOOMS IN; ISOLATE HIDDEN; NEST; THE BAFFLES\' PRESETS, HIDDEN')
+{
+  // Asked for, together: "only edit should be seen when hovering over model,
+  // and make that button a lil bigger" (see EDIT CHIP), "when i click on edit
+  // on hovering them, it should automatically zoom into the view", "have we
+  // hid isolate options from everywhere?" (no — and then, to hide it),
+  // "Change heraboard name to nest in ceiling tiles", and "remove the current
+  // presets from baffles".
+  const StI = await import('../src/lib/store.js')
+  const PRI = await import('../src/lib/presets.js')
+  const TI = await import('../src/lib/tiles.js')
+  const em = codeOf(fs.readFileSync('src/ui/EditModal.jsx', 'utf8'))
+  const chipSrc = codeOf(fs.readFileSync('src/three/EditChip.jsx', 'utf8'))
+
+  // ---- Edit from the hover zooms in --------------------------------------------
+  reset()
+  S().applyPreset('tile-floral')
+  const id = S().items[0]?.id
+  S().openEditor(id, { x: 10, y: 10 }, { zoom: true })
+  ok('Edit from the hover opens the editor with a zoom asked for', !!id && S().editId === id && S().editZoom === true,
+    JSON.stringify([id, S().editId, S().editZoom]))
+  S().closeEditor()
+  ok('  closing the editor forgets it', S().editZoom === false && S().editId === null)
+  S().openEditor(id)
+  ok('  every other way into the editor asks for none — the E key, Duplicate, the group panel',
+    S().editId === id && S().editZoom === false)
+  S().closeEditor()
+  ok('  the hover\'s button asks for it',
+    /openEditor\(item\.id, \{ x: e\.clientX, y: e\.clientY \}, \{ zoom: true \}\)/.test(chipSrc))
+  ok('the editor presses its own Zoom into view for you — once it stands where it will, for what it edits, once',
+    /const zoomAsked = useStore\(\(s\) => s\.editZoom\)/.test(em)
+    && /if \(!zoomAsked \|\| !pos\) return\s*useStore\.setState\(\{ editZoom: false \}\)\s*frameSets\(multi \? picked\.map\(\(i\) => i\.id\) : \[item\.id\]\)/.test(em)
+    && /\}, \[zoomAsked, pos\]\)/.test(em)
+    // the very request its header button makes
+    && /onClick=\{\(\) => frameSets\(multi \? picked\.map\(\(i\) => i\.id\) : \[item\.id\]\)\}/.test(em))
+  const n0 = S().viewFrame?.n ?? 0
+  S().frameSets([id])
+  ok('  and that request moves the camera rig (viewFrame), each time it is made',
+    S().viewFrame?.n === n0 + 1 && S().viewFrame.ids.join() === id)
+
+  // ---- Isolate, hidden everywhere -------------------------------------------
+  ok('Isolate is hidden: the switch is off', StI.ISOLATE_OFFERED === false)
+  ok('  the editor offers no Isolate button', /\{ISOLATE_OFFERED && !isPebble && \(/.test(em))
+  for (const f of ['src/three/BaffleSet.jsx', 'src/three/TileSet.jsx']) {
+    const c = codeOf(fs.readFileSync(f, 'utf8'))
+    ok(`  a double-click on a ${path.basename(f, '.jsx')} opens nothing`,
+      /if \(ISOLATE_OFFERED\) askFocus\(item\.id\)/.test(c) && (c.match(/askFocus\(/g) ?? []).length === 1)
+  }
+  // NO OTHER WAY IN: the files that call askFocus or openFocus are these and
+  // the chooser itself (which only opens from askFocus). A new caller would be
+  // a new way into Isolate that the switch does not reach.
+  const walk = (d) => fs.readdirSync(d, { withFileTypes: true })
+    .flatMap((e) => (e.isDirectory() ? walk(path.join(d, e.name)) : /\.jsx?$/.test(e.name) ? [path.join(d, e.name)] : []))
+  const callers = walk('src').filter((f) => !/[\\/]lib[\\/]store\.js$/.test(f))
+    .filter((f) => /\b(askFocus|openFocus)\(/.test(codeOf(fs.readFileSync(f, 'utf8'))))
+    .map((f) => path.basename(f)).sort().join()
+  ok('  and there is no other way in', callers === 'BaffleSet.jsx,EditModal.jsx,FocusChooser.jsx,TileSet.jsx', callers)
+  const paint = codeOf(fs.readFileSync('src/ui/PaintPanel.jsx', 'utf8'))
+  ok('  the Paint note no longer sends anyone to Isolate',
+    /\{ISOLATE_OFFERED\s*\? 'Paint goes on whole sets here; open a tile block in Isolate to paint one tile\. Esc puts the tool down\.'\s*: 'Paint goes on whole sets\. Esc puts the tool down\.'\}/.test(paint))
+  ok('  but it is hidden, not gone: the views are kept and the store still opens them',
+    S().askFocus(id) === true && S().focusAsk === id && fs.existsSync('src/ui/FocusChooser.jsx') && fs.existsSync('src/ui/FocusModal.jsx'))
+  S().cancelFocusAsk()
+
+  // ---- Nest ------------------------------------------------------------------
+  ok('CT7 is called Nest in ceiling tiles', TI.patternLabel('CT7') === 'Nest' && TI.PATTERN_LABELS.CT7 === 'Nest', TI.patternLabel('CT7'))
+  const nest = PRI.getPreset('tile-heraboard')
+  ok('  and its preset is "Nest bands", under the key it always had, still CT7 Oat and Latte',
+    nest?.label === 'Nest bands' && /^Nest Oat and Latte/.test(nest.hint)
+    && PRI.buildPreset('tile-heraboard', S().room(), S().grid()).some((it) => it.params.ttype === 'CT7'))
+  ok('  HeraBoard is said nowhere on screen any more',
+    ['src/lib/tiles.js', 'src/lib/presets.js'].every((f) => !/['"`][^'"`\n]*HeraBoard/.test(codeOf(fs.readFileSync(f, 'utf8')))))
+
+  // ---- the baffles' presets, hidden ---------------------------------------------
+  ok('the baffles\' bar offers none of its presets now',
+    PRI.presetsShownFor('baffles').length === 0 && PRI.PRESET_BARS_HIDDEN.includes('baffles'))
+  ok('  all five are still defined, for when they come back',
+    PRI.presetsFor('baffles').map((p) => p.key).join() === 'vmt-field,blade-field,tapered-wave,ombre-run,perimeter',
+    PRI.presetsFor('baffles').map((p) => p.key).join())
+  ok('  and a ceiling with one placed still builds it',
+    PRI.buildPreset('vmt-field', S().room(), S().grid()).length > 0)
+  // (and the Fly's and the Pebble's none at all since)
+  ok('  the other bars: tiles 5, clouds 13; the Fly and the Pebble none',
+    ['tiles', 'clouds'].every((t) => JSON.stringify(PRI.presetsShownFor(t)) === JSON.stringify(PRI.presetsFor(t)))
+    && PRI.presetsShownFor('tiles').length === 5 && PRI.presetsShownFor('clouds').length === 13
+    && PRI.presetsShownFor('pebble').length === 0 && PRI.presetsShownFor('fly').length === 0)
+  reset()
+}
+
+// ---------------------------------------------------------------------------
+section('EDIT LIKE ISOLATE; THE X × Y BIGGER, NOTHING CUT OFF; QUANTITY AND X × Y ASKED; GRID NAMES; THE FOUR MAIN RANGES')
+{
+  // Asked for, together: "make the edit view ui mimic to the isolate view ui
+  // … like buttons and all wherever applicable"; "improve xy ui, the input xy
+  // field, the grid selector needs to be bigger and when we get inside it,
+  // some cells were being cutt of from edges"; "when i select a size, the
+  // quantity and tiles xy fields are coming pre filled, we dont want that";
+  // "tegular name change to 15/25mm exposed t grid"; "silhouette name change
+  // to 15mm shadow line grid"; "four main categories in ceiling tiles are arte,
+  // wood classics, wood perforations, and nest — all the other textures come
+  // under arte".
+  const T = await import('../src/lib/tiles.js')
+  const St = await import('../src/lib/store.js')
+  const C = await import('../src/lib/catalog.js')
+  const PR = await import('../src/lib/presets.js')
+  const em = codeOf(fs.readFileSync('src/ui/EditModal.jsx', 'utf8'))
+  const tp = codeOf(fs.readFileSync('src/ui/TablePicker.jsx', 'utf8'))
+  const tf = codeOf(fs.readFileSync('src/ui/TileFields.jsx', 'utf8'))
+  const st = codeOf(fs.readFileSync('src/lib/store.js', 'utf8'))
+
+  // ---- 1. the editor, as Isolate ----------------------------------------------
+  ok('the editor shows its fields as Isolate does: open, not folded, and its choices as buttons, not dropdowns',
+    !/<Folds\b|DropdownChoices/.test(em) && !/import \{[^}]*\b(Folds|DropdownChoices)\b/.test(em))
+  ok('  closed with a Done button, as Isolate is, where the × was; Escape still closes it',
+    /<Button variant="solid" className="h-7 shrink-0 px-3" data-edit-done onClick=\{closeEditor\} title="Close \(Esc\)">\s*Done\s*<\/Button>/.test(em)
+    && !/&times;/.test(em))
+  ok('  and the editor\'s own fields Isolate lacks are kept — a baffle\'s type and shape (not `focus`), the actions',
+    /: <SetEditor item=\{item\} \/>\}/.test(em) && /onClick=\{\(\) => setTurnRefused\(!rotate\(item\.id\)\)\}>Rotate<\/Button>/.test(em)
+    && /\{isTile \? <TileEditor item=\{item\} printOnly \/>/.test(em))
+
+  // ---- 2. the X × Y: bigger, and no cell cut off --------------------------------
+  const num = (k) => Number(tp.match(new RegExp(`const ${k} = (\\d+)`))?.[1])
+  const [CONTENT, PREVIEW_H, PREVIEW_PAD, CAPTION_H, CAPTION_GAP] = ['CONTENT', 'PREVIEW_H', 'PREVIEW_PAD', 'CAPTION_H', 'CAPTION_GAP'].map(num)
+  const previewPitch = new Function(`return ${tp.match(/export function previewPitch\(c, r, w, h\) \{[\s\S]*?\n\}/)[0].replace('export ', '')}`)()
+  const w = CONTENT - 2 * PREVIEW_PAD
+  const h = PREVIEW_H - 2 * PREVIEW_PAD - CAPTION_H - CAPTION_GAP
+  const over = []
+  for (const [c, r] of [[12, 10], [10, 12], [4, 4], [1, 120], [120, 1], [8, 15], [16, 16], [40, 50], [7, 3], [3, 7], [1, 1], [2000, 1], [1, 2000]]) {
+    const p = previewPitch(c, r, w, h)
+    const gap = p >= 14 ? 3 : p >= 7 ? 2 : p >= 4 ? 1 : 0
+    if (c * p - gap > w + 0.01 || r * p - gap > h + 0.01) over.push(`${c}x${r}`)
+  }
+  ok('every block fits its picture whole: the height it is given is the frame\'s less the padding AND the caption — 12 × 10 lost its bottom row',
+    over.length === 0 && /const h = PREVIEW_H - 2 \* PREVIEW_PAD - CAPTION_H - CAPTION_GAP/.test(tp), over.join(', '))
+  ok('  and never squeezed: the picture keeps its size, and would scale rather than clip (a viewBox)',
+    /viewBox=\{`0 0 \$\{Math\.max\(1, bw\)\} \$\{Math\.max\(1, bh\)\}`\}\s*className="block max-h-full max-w-full shrink-0"/.test(tp))
+  ok('the modal bigger: 420 px wide and a 260 px picture (360 and 220)', CONTENT === 420 && PREVIEW_H === 260)
+  ok('the field bigger: a 44 px grid, a 16 px count (14 while there is none), 12 px type, 68 px tall at the least (30, 13 and 11)',
+    /data-picker-mini className="grid shrink-0 grid-cols-4 gap-\[3px\]" style=\{\{ width: 44 \}\}/.test(tp)
+    && /className="flex min-h-\[68px\] w-full items-center gap-3\.5 rounded-lg border border-line bg-surface px-3\.5 py-3/.test(tp)
+    && /data-picker-now className=\{`block truncate whitespace-nowrap font-semibold tabular-nums \$\{none \? 'text-\[14px\] text-txt-3' : 'text-\[16px\] text-txt'\}`\}/.test(tp)
+    && /<span className="shrink-0 text-\[12px\] font-medium text-accent">\{none \? 'Choose…' : 'Change…'\}<\/span>/.test(tp))
+  ok('  with nothing chosen it says so — "Not chosen", Choose… — and lights no square; the modal selects nothing until a block is picked',
+    /const none = cols == null \|\| rows == null/.test(tp) && /\{none \? 'Not chosen' : `\$\{cols\} × \$\{rows\}`\}/.test(tp)
+    && /const lit = cols != null && rows != null && c <= cols && r <= rows/.test(tp)
+    && /useState\(cols == null \|\| rows == null \? null : \{ c: fit\(cols\), r: fit\(rows\) \}\)/.test(tp)
+    && /const selGood = !!sel && ok\(sel\.c, sel\.r\)/.test(tp) && /if \(!p \|\| !ok\(p\.c, p\.r\)\) return/.test(tp)
+    && /Pick a block above to see it here/.test(tp))
+
+  // ---- 3. the quantity and the X × Y, asked -------------------------------------
+  ok('a new tile brush has no quantity and no X × Y', T.emptyTileParams().quantity === null && T.emptyTileParams().cols === null)
+  reset()
+  S().setProduct('tiles')
+  S().setBrush({ size: '600x600' })
+  const b1 = S().brush.params
+  ok('choosing a size fills in neither: quantity and X × Y still to answer, asked next, in that order',
+    b1.quantity === null && b1.cols === null && b1.rows === null
+    && St.productMissing(S().brush).slice(0, 2).join() === 'Quantity,Tiles X × Y',
+    JSON.stringify([b1.quantity, b1.cols, b1.rows, St.productMissing(S().brush)]))
+  S().setBrush({ quantity: 16 })
+  ok('  the quantity given, the X × Y is still not', S().brush.params.quantity === 16 && S().brush.params.cols === null
+    && St.productMissing(S().brush)[0] === 'Tiles X × Y')
+  S().setBrush({ cols: 2, rows: 4 })
+  S().setBrush({ size: '1200x600' })
+  ok('  once picked it stays picked through a change of size', S().brush.params.cols === 2 && S().brush.params.rows === 4)
+  ok('  and a fill, which lays blocks of its own, is not asked either',
+    !St.productMissing({ type: 'tiles', params: { ...b1, ttype: 'wood-classic', grid: 24, gridColour: 'black', thickness: 25, wood: 'WD-NC-05' } }, { fill: true }).length)
+  ok('the brush\'s chain: the quantity and the X × Y after the size (tileBrushRequired); a placed block has neither question',
+    T.tileBrushRequired({}).map(([k]) => k).slice(0, 3).join() === 'size,quantity,cols'
+    && !T.tileRequired({}).some(([k]) => k === 'quantity' || k === 'cols'))
+  ok('  the store keeps an unanswered X × Y unanswered (reconcileTile would give a field 4 × 4), and fits nothing to a quantity not given',
+    /const unchosen = base\.cols == null && !\('cols' in patch \|\| 'rows' in patch\) && tileIsField\(reconciled\)/.test(st)
+    && /if \(params\?\.quantity == null \|\| params\?\.cols == null \|\| params\?\.rows == null\) return params/.test(st))
+  ok('  the Quantity field empty until chosen, its first nudge the least there may be',
+    /hint=\{quantity == null \? '—' : `\$\{quantity\} tiles`\}/.test(tf) && /startAt=\{firstNow\}/.test(tf)
+    && /const batch = tileBatch\(p, onCeiling\)\s*const quantity = batch\?\.quantity \?\? null/.test(tf))
+  reset()
+
+  // ---- 4, 5. the grids' names ---------------------------------------------------
+  ok('the grids are called "15 mm Exposed T Grid", "24 mm Exposed T Grid" and "15 mm Shadow Line Grid"',
+    T.gridLabel(15) === '15 mm Exposed T Grid' && T.gridLabel(24) === '24 mm Exposed T Grid' && T.gridLabel('silhouette') === '15 mm Shadow Line Grid')
+  ok('  everywhere they are named: the shared list and the presets\' hints; Tegular and Silhouette on screen nowhere',
+    C.TILE_SHARED.grids.map((g) => g.label).join() === '15 mm Exposed T Grid,24 mm Exposed T Grid,15 mm Shadow Line Grid'
+    && PR.PRESETS.every((pr) => !/Tegular|Silhouette/.test(`${pr.label} ${pr.hint ?? ''}`))
+    && !/['"`][^'"`\n]*(Tegular|Silhouette)/.test(codeOf(fs.readFileSync('src/lib/tiles.js', 'utf8'))))
+
+  // ---- 6. the four main ranges --------------------------------------------------
+  ok('the Range offers four: Arte, Wood Classics, Wood Perforations, Nest',
+    T.tileCategoriesOffered().map((c) => c.label).join() === 'Arte,Wood Classics,Wood Perforations,Nest',
+    T.tileCategoriesOffered().map((c) => c.label).join())
+  ok('  Arte is every other printed range: Artwork, Arabic, Heritage, Ornamental, Floral, Embossed — not Nest, not a photographed one',
+    T.arteFamiliesOffered().map((t) => t.label).join() === 'Artwork,Arabic,Heritage,Ornamental,Floral,Embossed'
+    && !T.isArteFamily('CT7') && !T.isArteFamily('univicstrip') && !T.isArteFamily('wood-classic'),
+    T.arteFamiliesOffered().map((t) => t.label).join())
+  ok('  a range\'s main range: Arte for Arte\'s, the range itself for the other three',
+    T.tileCategoryOf('CT5') === 'arte' && T.tileCategoryOf('CT1') === 'arte' && T.tileCategoryOf('CT7') === 'CT7'
+    && T.tileCategoryOf('wood-classic') === 'wood-classic' && T.tileCategoryOf('perforated') === 'perforated' && T.tileCategoryOf(null) === null)
+  const base = { size: '600x600', grid: 24, gridColour: 'black', thickness: 25 }
+  ok('reconcile writes it off the range; keeps Arte alone while its collection is to choose; drops a lone other',
+    T.reconcileTile({ ...base, ttype: 'CT5' }).category === 'arte'
+    && T.reconcileTile({ ...base, ttype: 'CT7' }).category === 'CT7'
+    && T.reconcileTile({ ...base, category: 'arte', ttype: null }).category === 'arte'
+    && T.reconcileTile({ ...base, category: 'wood-classic', ttype: null }).category === null
+    && T.reconcileTile({ ...base, ttype: 'wood-classic', category: 'arte' }).category === 'wood-classic')
+  ok('Arte asks its collection next — "Arte collection" — and only Arte does',
+    T.tileMissingFields({ ...base, category: 'arte' }).join() === 'Arte collection'
+    && T.tileMissingFields({ ...base }).join() === 'VMT Print Series'
+    && !T.tileRequired({ ...base, ttype: 'wood-classic' }).some(([k]) => k === 'ttype'))
+  // a collection not made in the size chosen is dropped, and Arte kept
+  const misfit = T.arteFamiliesOffered().find((t) => T.tileRangeMisfit(t.id, { size: '1200x600' }))
+  ok('  a collection the size is not made in is dropped, and Arte stays chosen so another can be picked',
+    !!misfit && (() => { const r = T.reconcileTile({ ...base, ttype: misfit.id, size: '1200x600' }); return r.ttype === null && r.category === 'arte' })(),
+    misfit?.id)
+  ok('  Arte is greyed out only where none of its collections can be had',
+    T.tileCategoryMisfit('arte', { size: '600x600' }) === null
+    && T.tileCategoryMisfit('arte', { size: '1200x600' }) === (T.arteFamiliesOffered().every((t) => T.tileRangeMisfit(t.id, { size: '1200x600' })) ? T.tileCategoryMisfit('arte', { size: '1200x600' }) : null))
+  // through the store, as the form does it
+  reset()
+  S().setProduct('tiles')
+  askTiles()
+  S().setBrush({ ...base })
+  S().setBrush({ category: 'arte', ttype: null })
+  ok('in the store: Arte chosen, the next question is its collection', S().brush.params.category === 'arte'
+    && St.productMissing(S().brush)[0] === 'Arte collection', St.productMissing(S().brush).join())
+  S().setBrush({ ttype: 'CT5' })
+  ok('  a collection chosen, then its pattern', S().brush.params.category === 'arte' && S().brush.params.ttype === 'CT5'
+    && St.productMissing(S().brush)[0] === 'Pattern', St.productMissing(S().brush).join())
+  S().setBrush({ category: 'wood-classic', ttype: 'wood-classic' })
+  ok('  Wood Classics chosen instead: that range, its veneer next', S().brush.params.category === 'wood-classic'
+    && S().brush.params.ttype === 'wood-classic' && St.productMissing(S().brush)[0] === 'Base colour', St.productMissing(S().brush).join())
+  reset()
+  // the form
+  ok('the Range field lists the four (tileCategoryOptions); choosing Arte keeps a collection already chosen, another range sets itself',
+    /options=\{tileCategoryOptions\(p\)\}/.test(tf)
+    && /if \(c === ARTE\) \{\s*if \(!isArteFamily\(p\.ttype\)\) setSpec\(\{ category: ARTE, ttype: null \}, 'range'\)\s*\} else setSpec\(\{ category: c, ttype: c \}, 'range'\)/.test(tf)
+    && /summary=\{tileCategoryLabel\(category\)\}/.test(tf))
+  ok('  the Arte collection field under it, Arte\'s alone, waiting its turn',
+    /\{arte && \(\s*<Field label="Arte collection" locked=\{lock\('collection'\)\}/.test(tf)
+    && /options=\{arteCollectionOptions\(p\)\}\s*onChange=\{\(ttype\) => setSpec\(\{ ttype \}, 'collection'\)\}/.test(tf)
+    && /collection: gate\.before\('ttype'\),/.test(tf) && /\.\.\.\(arte \? \['collection'\] : \[\]\),/.test(tf)
+    && /range: gate\.before\('category'\),/.test(tf))
+  const rv = codeOf(fs.readFileSync('src/ui/TileRangeViewer.jsx', 'utf8'))
+  ok('  the range viewer in the same order: "Arte" over its six, then "Other ranges" — Wood Classics, Wood Perforations, Nest',
+    /const main = \['wood-classic', 'perforated', NEST_FAMILY\]/.test(rv)
+    && /\.\.\.all\.filter\(\(t\) => isArteFamily\(t\.id\)\),\s*\.\.\.main\.map\(\(id\) => others\.find\(\(t\) => t\.id === id\)\)\.filter\(Boolean\),/.test(rv)
+    && /\{i === 0 \? 'Arte' : 'Other ranges'\}/.test(rv) && !/>\s*Printed\s*</.test(rv))
+  ok('  one tile\'s own Range: every range in one list, grouped — "— Arte —" over its six, then the other three',
+    /\.\.\.\(arte\.length \? \[\{ value: '__arte', label: '— Arte —', disabled: true \}\] : \[\]\),\s*\.\.\.arte\.map\(rangeOption\),/.test(tf))
+}
+
+// ---------------------------------------------------------------------------
+section('VMT PRINT SERIES AND TILE THICKNESS; THE TILE EDITOR: THE PRINT ALONE; A TURN THAT SAYS WHY; CLOUDS: NO COLOUR CORE, A COLOUR CHOSEN; NO FLY OR PEBBLE PRESETS; NO PET ON A PEBBLE; STATEMENT SOLUTION IN THE PEBBLE\'S EDITOR; THE MODULE\'S OWN BOM')
+{
+  // Asked for, together: "the input field range name's will be changed to vmt
+  // print series"; "users should only be able to edit the print in a ceiling
+  // tile, nothing else, in editing modal"; "some presets are not rotating, i
+  // checked in clouds"; "colour core fabric is not in clouds" ("we have to
+  // remove it"); "add a default colour for clouds when none is selected"
+  // (pre-chosen); "there will be no presets in fly and pebble"; "in pebble, no
+  // solid pet"; "in pebble edit modal, there is no statement solution, it
+  // should be there"; "bom should only show the bom of the module in the edit
+  // modal"; "thickness field name needs to changed to tile thickness".
+  const T = await import('../src/lib/tiles.js')
+  const CL = await import('../src/lib/clouds.js')
+  const LY = await import('../src/lib/layers.js')
+  const PB = await import('../src/lib/pebble.js')
+  const PR = await import('../src/lib/presets.js')
+  const St = await import('../src/lib/store.js')
+  const tf = codeOf(fs.readFileSync('src/ui/TileFields.jsx', 'utf8'))
+  const te = codeOf(fs.readFileSync('src/ui/TileEditor.jsx', 'utf8'))
+  const gp = codeOf(fs.readFileSync('src/ui/GroupPanel.jsx', 'utf8'))
+  const em = codeOf(fs.readFileSync('src/ui/EditModal.jsx', 'utf8'))
+  const sc = codeOf(fs.readFileSync('src/ui/Schedule.jsx', 'utf8'))
+  const pf = codeOf(fs.readFileSync('src/ui/PebbleFields.jsx', 'utf8'))
+  const rv = codeOf(fs.readFileSync('src/ui/TileRangeViewer.jsx', 'utf8'))
+  const app = codeOf(fs.readFileSync('src/App.jsx', 'utf8'))
+
+  // ---- 1, 10. the names --------------------------------------------------------
+  ok('the tiles\' Range is "VMT Print Series" and their Thickness "Tile thickness" — on the field, in "still to choose", in its viewer',
+    /<Field label="VMT Print Series" locked=\{lock\('range'\)\}/.test(tf) && /<Field label="Tile thickness" hint=/.test(tf)
+    && !/<Field label="(Range|Thickness)"/.test(tf) && /<Field label="VMT Print Series" hint=/.test(te)
+    && T.tileMissingFields({ size: '600x600', grid: 24, gridColour: 'black' }).join() === 'Tile thickness,VMT Print Series'
+    && /steps\?\.chose\('VMT Print Series'\)/.test(tf) && /VMT Print Series\s*<\/h2>/.test(rv))
+  ok('  its lists read "Choose a print series…"; the baffles\' and clouds\' Thickness keep their name',
+    (tf.match(/label: 'Choose a print series…'/g) ?? []).length === 2 && !/Choose a range…/.test(tf)
+    && /<Field label="Thickness"/.test(codeOf(fs.readFileSync('src/ui/BaffleFields.jsx', 'utf8'))))
+
+  // ---- 2. the tile editor: the print alone ----------------------------------------
+  // Then "we should be able to change the range too here": the VMT Print
+  // Series and Arte's collection show in the editor with the print; the size,
+  // quantity, X × Y, grid and thickness stay the sidebar's.
+  ok('the editor shows a tile\'s range and print: everything above the range is the sidebar\'s (printOnly)',
+    /export default function TileFields\(\{ params: p, onChange, brush = false, printOnly = false \}\)/.test(tf)
+    // the wrap present, not merely "before" when it is missing (-1)
+    && tf.indexOf('{!printOnly && (<>') >= 0 && tf.indexOf('{!printOnly && (<>') < tf.indexOf('label="Tile size"')
+    && tf.indexOf('</>)}') > tf.indexOf('label="Tile thickness"') && tf.indexOf('</>)}') < tf.indexOf('label="VMT Print Series"')
+    && tf.indexOf('label="Arte collection"') < tf.indexOf('{!ranged ? null : hasSets')
+    && /data-tile-fields=\{printOnly \? 'print' : 'all'\}/.test(tf))
+  ok('  the editor asks for it — one tile, one tile\'s own panel (its own VMT Print Series too), and a group of tiles',
+    /\{isTile \? <TileEditor item=\{item\} printOnly \/>/.test(em)
+    && /<TileFields params=\{item\.params\} onChange=\{patch\} printOnly=\{printOnly\} \/>/.test(te)
+    && /<TileFinishEditor item=\{item\} index=\{index\} printOnly=\{printOnly\} \/>/.test(te)
+    && /\{\(blockOf === 1 \|\| tileIsField\(p\)\) && \(/.test(te) && !/\{!printOnly && \(blockOf === 1/.test(te)
+    && /if \(type === 'tiles'\) return <TileFields params=\{params\} onChange=\{onChange\} printOnly \/>/.test(gp))
+  ok('  Rotate, Duplicate and Delete stay (decided with the user); the sidebar keeps every field',
+    /data-edit-rotate/.test(em) && />\s*Duplicate\s*<\/Button>/.test(em) && />Delete<\/Button>/.test(em)
+    && /<TileFields params=\{brush\.params\} onChange=\{answer\} brush \/>/.test(codeOf(fs.readFileSync('src/ui/LeftPanel.jsx', 'utf8'))))
+
+  // ---- 3. a turn: measured as the square it is, and saying why when it cannot ------
+  const pitch = 0.001
+  const layer = (shape, i0, j0, rot = 0) => LY.cloudLayer({ shape, size: 1200, drop: 0.5 }, { i0, j0, ci: 1166, cj: 1170 }, pitch, rot, { ci: 1166, cj: 1170 })
+  // one turned 45 degrees, and a neighbour on its diagonal: the box round the
+  // turned square reaches over the neighbour's corner, the square itself
+  // (its edge 583 mm out along the diagonal) does not. Two squares 1416 mm
+  // apart both turned, the chequer's, do meet: tip to tip, 824 + 824 mm.
+  const a = layer('square', 0, 0, 45)
+  const diag = layer('square', 1100, 1100, 0)
+  const both = layer('square', 1416, 0, 45)
+  const out = LY.squareOutline(a)
+  const boxMeets = Math.max(...out.map(([x]) => x)) > diag.cx - diag.hx && Math.max(...out.map(([, z]) => z)) > diag.cz - diag.hz
+  ok('a square cloud turned off the grid is measured as a square — its outline, not the box round it',
+    a.sq && out.length === 4 && Math.abs(Math.max(...out.map(([x]) => x)) - a.cx - 0.583 * Math.SQRT2) < 0.01)
+  ok('  so one whose box meets a neighbour but whose shape does not may turn; two that truly meet may not',
+    boxMeets && !LY.planOverlap(a, diag) && LY.planOverlap(a, both))
+  ok('  square on, still its box', !LY.planOverlap(layer('square', 0, 0, 0), layer('square', 1170, 0, 0)) && LY.planOverlap(layer('square', 0, 0, 0), layer('square', 1100, 0, 0)))
+  // the layered presets turn now where the shapes allow
+  reset()
+  S().setProduct('clouds')
+  S().applyPreset('cloud-rust-steps')
+  const steps = S().items.map((it) => it.id)
+  const turned = steps.filter((id) => { const ok2 = S().rotate(id); if (ok2) S().undo(); return ok2 })
+  ok('the Rust steps\' three squares, layered, each turn now (one of three did)', steps.length === 3 && turned.length === 3, `${turned.length} of ${steps.length}`)
+  ok('a turn refused says why — in the editor under Rotate, and by R in the bar (the selection bar\'s Rotate already did)',
+    /turnRefusedText: \(n = 1\) => \(n > 1/.test(codeOf(fs.readFileSync('src/lib/store.js', 'utf8')))
+    && S().turnRefusedText(1) === 'No room to turn it here — it would hit a neighbour, the wall, or another cloud\'s wire'
+    && /onClick=\{\(\) => setTurnRefused\(!rotate\(item\.id\)\)\}>Rotate<\/Button>/.test(em)
+    && /\{turnRefused && \(\s*<p data-edit-turn-refused/.test(em)
+    && /if \(!s\.rotateSelected\(\)\) s\.sayInBar\(s\.turnRefusedText\(n\)\)/.test(app))
+  reset()
+
+  // ---- 4, 5. clouds: no Colour Core; a colour chosen --------------------------------
+  ok('clouds: Cloud Series and Designer Textiles — no Colour Core Fabric', CL.CLOUD_FAMILIES.join() === 'cloud-series,designer-textiles')
+  ok('  no preset puts Colour Core on a cloud any more', PR.PRESETS.filter((p) => p.type === 'clouds')
+    .every((p) => { const g0 = S().grid(); return PR.buildPreset(p.key, S().room(), g0).every((it) => it.params.family !== 'colour-core-fabric') }))
+  ok('a cloud\'s colour is chosen for it: CL-01 Blue on a new brush; in Designer Textiles, its first panel',
+    CL.emptyCloudParams().colour === 'CL-01_Blue' && CL.CLOUD_DEFAULT_COLOUR === 'CL-01_Blue'
+    && CL.defaultCloudColour('designer-textiles') === (TEXTILE_PANELS[0]?.key ?? null))
+  reset()
+  S().setProduct('clouds')
+  S().setBrush({ shape: 'hexagon' }); S().setBrush({ size: 1200 })
+  ok('  so a cloud may go up once its shape and size are chosen', St.productMissing(S().brush).length === 0 && S().brush.params.colour === 'CL-01_Blue',
+    St.productMissing(S().brush).join())
+  S().setBrush({ family: 'designer-textiles', colour: null })
+  ok('  and a change of series lands on that series\' default, never on none', S().brush.params.colour === (TEXTILE_PANELS[0]?.key ?? null) && !!S().brush.params.colour)
+  reset()
+
+  // ---- 6. no presets on the Fly's or the Pebble's bar -------------------------------
+  ok('the Fly\'s and the Pebble\'s bars offer no presets — their custom ones neither; still defined, a saved one still builds',
+    PR.presetsShownFor('fly').length === 0 && PR.presetsShownFor('pebble').length === 0
+    && PR.PRESET_BARS_HIDDEN.join() === 'fly,baffles,pebble' && PR.presetsFor('pebble').length > 0 && PR.presetsFor('fly').length > 0
+    && PR.buildPreset('pebble-field', S().room(), S().grid()).length > 0)
+
+  // ---- 7. no PET on a Pebble ------------------------------------------------------
+  ok('a Pebble comes in Designer Textiles and Statement Solution — no Solid Coloured PET, anywhere it is offered',
+    PB.PEBBLE_FAMILIES.join() === 'designer-textiles,statement-solution' && PB.PEBBLE_OWN_FAMILIES.join() === 'designer-textiles'
+    && PB.emptyPebbleParams().family === 'designer-textiles' && !/Solid Coloured PET — the range the PET baffles/.test(pf))
+  ok('  one saved in PET opens in the default fabric, its pebbles\' own gone; the Pebble presets in the cloth',
+    (() => { const r = PB.reconcilePebble({ model: 'pebble', family: 'pet-solid', colour: 'Teal', pebbleOverrides: { 1: { colour: 'Navy' } } })
+      return r.family === 'designer-textiles' && r.colour === PB.PEBBLE_RESET_FINISH.colour && JSON.stringify(r.pebbleOverrides) === '{}' })()
+    && PR.presetsFor('pebble').every((p) => PR.buildPreset(p.key, S().room(), S().grid()).every((it) => it.params.family !== 'pet-solid')))
+
+  // ---- 8. Statement Solution in the Pebble's editor -----------------------------------
+  ok('the Pebble\'s editor offers Statement Solution as the sidebar does; a preset Pebble shows its series and preset, changeable',
+    /\{ value: PRESET_SERIES, label: COLOUR_FAMILIES\['statement-solution'\]\?\.label \?\? 'Statement Solution' \},/.test(pf)
+    && !/placed \? \[\] :/.test(pf) && !/if \(fixed\)/.test(pf)
+    && /<PebblePresetPicker value=\{p\.preset\} onPick=\{\(id\) => onChange\(\{ preset: id \}\)\} \/>/.test(pf))
+  ok('  chosen in the editor it writes nothing until a preset is picked; leaving it, a series starts at its first colour',
+    /const \[wantsPresets, setWantsPresets\] = useState\(false\)/.test(pf)
+    && /const presetSeries = p\.preset != null \|\| \(placed && wantsPresets\)/.test(pf)
+    && /\? \{ family: v, preset: null, colour: pebbleColours\(v\)\[0\]\?\.code \?\? null, pebbleOverrides: \{\} \}/.test(pf))
+  // a placed Pebble given a preset in the editor, through the store
+  reset()
+  const pid = 'pbx'
+  useStore.setState({ items: [{ id: pid, type: 'pebble', cell: [1000, 1000], rot: 0, ...PB.pebbleCells({ model: 'pebble' }, 0.001), params: PB.reconcilePebble({ model: 'pebble', family: 'designer-textiles', colour: 'FB3_Green_7' }) }] })
+  const anyPreset = (await import('../src/lib/pebblePresets.js')).PEBBLE_PRESETS?.find((x) => x.model === 'pebble')
+  if (anyPreset) {
+    S().update(pid, { params: { preset: anyPreset.id } })
+    ok('  a placed Pebble takes a Statement Solution preset in the editor', S().items[0].params.preset === anyPreset.id && S().items[0].params.family === 'statement-solution')
+    S().update(pid, { params: { family: 'designer-textiles', preset: null, colour: PB.pebbleColours('designer-textiles')[0].code, pebbleOverrides: {} } })
+    ok('  and leaves it for the cloth, at its first shade', !S().items[0].params.preset && S().items[0].params.family === 'designer-textiles' && S().items[0].params.colour === PB.PEBBLE_FABRICS[0])
+  } else ok('(no Pebble-model preset to try)', true)
+  reset()
+
+  // ---- 9. the module's own BOM -----------------------------------------------------
+  ok('the editor\'s BOM is what it edits — this set, or the several — not the ceiling',
+    /\{tab === 'schedule' \? <Schedule only=\{multi \? picked : \[item\]\} \/>/.test(em)
+    && /export default function Schedule\(\{ only = null \}\)/.test(sc) && /const items = only \?\? all/.test(sc)
+    && /const sections = only \? null : scheduleByGroup\(items, groups\)/.test(sc)
+    && /data-schedule-only/.test(sc) && /label=\{only \? 'Area' : 'Ceiling'\}/.test(sc))
+  ok('  and the counts it shows are that set\'s: the schedule of one set is its own lines alone',
+    (() => {
+      reset()
+      S().setProduct('clouds')
+      S().applyPreset('cloud-green-hive')
+      const all = S().items
+      const one = St.buildSchedule([all[0]])
+      return all.length > 1 && one.totalQty === 1 && St.buildSchedule(all).totalQty === all.length
+    })())
+  reset()
+}
+
+// ---------------------------------------------------------------------------
+section('A ZOOMED-IN POP ON A SWATCH — every colour and print, on hover')
+{
+  // Asked for: "when we hover over colors or prints a zoomed in pop on hover
+  // should appear on it".
+  const sz = codeOf(fs.readFileSync('src/ui/SwatchZoom.jsx', 'utf8'))
+  const bitsZ = codeOf(fs.readFileSync('src/ui/bits.jsx', 'utf8'))
+  const appZ = codeOf(fs.readFileSync('src/App.jsx', 'utf8'))
+  const tfZ = codeOf(fs.readFileSync('src/ui/TileFields.jsx', 'utf8'))
+  const teZ = codeOf(fs.readFileSync('src/ui/TileEditor.jsx', 'utf8'))
+  const cfZ = codeOf(fs.readFileSync('src/ui/CloudFields.jsx', 'utf8'))
+  ok('one for the whole app, mounted once, marking what zooms with one class',
+    /export const ZOOM_CLASS = 'swatch-zoom'/.test(sz) && (appZ.match(/<SwatchZoom \/>/g) ?? []).length === 1
+    && /import SwatchZoom from '\.\/ui\/SwatchZoom\.jsx'/.test(appZ))
+  ok('  every swatch built on the shared classes is zoomable as it stands — the square and the 2:1',
+    /export const SWATCH = 'swatch-zoom /.test(bitsZ) && /export const WIDE_SWATCH = 'swatch-zoom /.test(bitsZ))
+  ok('  and the ones drawn otherwise carry it: a tile set\'s four panels, a cloud\'s design pictures',
+    /className=\{`swatch-zoom relative aspect-square overflow-hidden/.test(tfZ) && /className=\{`swatch-zoom block aspect-square w-full overflow-hidden rounded bg-white/.test(cfZ))
+  ok('a sharper picture where there is one: a tile\'s built preview, a Cloud Series design\'s 480 px picture, fitted',
+    (tfZ.match(/data-zoom-src=\{previewUrl\(/g) ?? []).length === 3 && /data-zoom-src=\{previewUrl\(panel\.file\) \?\? undefined\}/.test(teZ)
+    && /data-zoom-src=\{seriesPreviewUrl\(d, shape, chosen\) \?\? undefined\}/.test(cfZ) && /data-zoom-fit="contain"/.test(cfZ)
+    && /fit: el\.getAttribute\('data-zoom-fit'\) === 'contain' \? 'object-contain' : 'object-cover'/.test(sz))
+  ok('it shows the swatch itself, bigger — a copy with no ids, data or aria of its own, so nothing finds it for the real one',
+    /const copy = el\.cloneNode\(true\)/.test(sz) && /n\.removeAttribute\('id'\)/.test(sz)
+    && /if \(a\.name\.startsWith\('data-'\) \|\| a\.name\.startsWith\('aria-'\)\) n\.removeAttribute\(a\.name\)/.test(sz)
+    && /box\.current\.replaceChildren\(copy\.current\)/.test(sz))
+  ok('  its name under it — its data-zoom-label, else its title, held back from the browser\'s own tooltip while it shows',
+    /const label = el\.getAttribute\('data-zoom-label'\) \?\? el\.getAttribute\('title'\) \?\? el\.getAttribute\('aria-label'\) \?\? ''/.test(sz)
+    && /stashed = el\.getAttribute\('title'\)\s*if \(stashed != null\) el\.removeAttribute\('title'\)/.test(sz)
+    && /if \(current && stashed != null && !current\.hasAttribute\('title'\)\) current\.setAttribute\('title', stashed\)/.test(sz))
+  ok('  never in the way: after a short rest, no pointer events, gone on a press, a key, a scroll or the wheel, and not for a touch; an unnamed placeholder does not zoom',
+    /export const ZOOM_DELAY_MS = 140/.test(sz) && /className="pointer-events-none fixed z-\[95\]/.test(sz)
+    && /for \(const t of \['pointerdown', 'keydown', 'wheel', 'scroll'\]\) window\.addEventListener\(t, hide, true\)/.test(sz)
+    && /if \(e\.pointerType === 'touch'\) return/.test(sz)
+    && /if \(!el\.hasAttribute\('title'\) && !el\.hasAttribute\('aria-label'\) && !el\.hasAttribute\('data-zoom-label'\)\) return/.test(sz))
+  // where it goes, run as written
+  const placeSrc = sz.match(/export function zoomPlacement\(rect, w, h, vw, vh\) \{[\s\S]*?\n\}/)?.[0]
+  const zoomPlacement = placeSrc ? new Function(`const GAP = 10; const MARGIN = 8; return ${placeSrc.replace('export ', '')}`)() : null
+  const right = zoomPlacement?.({ left: 100, top: 300, right: 150, bottom: 350, width: 50, height: 50 }, 196, 230, 1500, 920)
+  const left = zoomPlacement?.({ left: 1300, top: 300, right: 1350, bottom: 350, width: 50, height: 50 }, 196, 230, 1500, 920)
+  const low = zoomPlacement?.({ left: 100, top: 880, right: 150, bottom: 910, width: 50, height: 30 }, 196, 230, 1500, 920)
+  ok('beside the swatch — to its right where there is room, else its left — level with its middle, kept on screen',
+    !!right && right.left === 160 && right.top === 325 - 115
+    && left.left === 1300 - 10 - 196
+    && low.top === 920 - 8 - 230, JSON.stringify({ right, left, low }))
+  ok('the size: a 184 px picture, twice as wide for a 2:1 swatch', /export const ZOOM_PX = 184/.test(sz) && /w: wide \? ZOOM_PX \* 2 : ZOOM_PX/.test(sz))
+}
+
+// ---------------------------------------------------------------------------
+section('THE PRODUCT VIEW, SUPERSAMPLED — no broken wires on a 1x screen')
+{
+  // Asked for, on a picture of the sidebar's product view: "these pixels are
+  // getting distorted". At dpr [1, 2] a 1x screen drew the card 1:1, and the
+  // suspension wires — under a pixel wide there — broke into dashes, the fins'
+  // edges into steps. Measured: a 319 x 299 canvas, backed by 319 x 299.
+  const bpv = codeOf(fs.readFileSync('src/three/BuildPreviewView.jsx', 'utf8'))
+  ok('the product view draws at twice the screen\'s pixels at least, three at most — shrunk to fit, it is supersampled',
+    /export const PREVIEW_DPR = \[2, 3\]/.test(bpv) && /dpr=\{PREVIEW_DPR\}/.test(bpv) && !/dpr=\{\[1, 2\]\}/.test(bpv))
+  ok('  still antialiased as well', /gl=\{\{ antialias: true/.test(bpv))
+}
+
+// ---------------------------------------------------------------------------
+section('A CLOUD HANGS 1500 MM AT THE MOST')
+{
+  // Asked for: "1500 is the maximum suspension height for clouds" (it was 2000).
+  const CLd = await import('../src/lib/clouds.js')
+  ok('the clouds\' suspension height runs 50 to 1500 mm, opening at 480',
+    CLd.CLOUD_DROP.max === 1.5 && CLd.CLOUD_DROP.min === 0.05 && CLd.CLOUD_DROP.default === 0.48)
+  ok('  a cloud saved hanging lower comes back at 1500; one inside it is kept',
+    CLd.reconcileCloud({ shape: 'square', size: 600, drop: 1.8 }).drop === 1.5
+    && CLd.reconcileCloud({ shape: 'square', size: 600, drop: 1.2 }).drop === 1.2)
+  ok('  and the field\'s slider stops there, read off the same limit',
+    /max=\{Math\.round\(CLOUD_DROP\.max \* 1000\)\}/.test(codeOf(fs.readFileSync('src/ui/CloudFields.jsx', 'utf8'))))
+  ok('  no cloud preset hangs past it', PR_FLOW.PRESETS.filter((p) => p.type === 'clouds')
+    .every((p) => PR_FLOW.buildPreset(p.key, S().room(), S().grid()).every((it) => it.params.drop <= 1.5)))
+}
+
+section('VIEW IN DETAIL ON EVERY PRODUCT')
+{
+  // Asked for: "we want a view in detail modal for every product". The tiles'
+  // range, the Cloud Series and Statement Solution had theirs; the rest —
+  // the baffles' finishes, Designer Textiles (clouds, fabric tiles), the Fly's
+  // and the Pebble's colours — have FinishViewer.
+  const rd = (f) => codeOf(fs.readFileSync(f, 'utf8')).replace(/\r/g, '')
+  const FV = rd('src/ui/FinishViewer.jsx')
+  ok('the finish viewer: a "View in detail" button, and a modal of every finish big, one click a pick',
+    /export function DetailButton\(/.test(FV) && /export default function FinishViewer\(/.test(FV)
+    && /data-finish-card=\{it\.code\}/.test(FV) && /onClick=\{\(\) => onPick\(it\.code, it\)\}/.test(FV)
+    && /aria-pressed=\{on\}/.test(FV) && /\{on && <Tick \/>\}/.test(FV))
+  ok('  the button opens it and goes no further (a button in a step is a choice there)',
+    /onClick=\{\(e\) => \{ e\.stopPropagation\(\); e\.preventDefault\(\); onOpen\(\) \}\}/.test(FV))
+  ok('  Escape closes it, and only it — heard first, in the capture phase, and kept from the app',
+    /if \(e\.key === 'Escape'\) \{ e\.preventDefault\(\); e\.stopPropagation\(\); onClose\(\); return \}/.test(FV)
+    && /addEventListener\('keydown', key, true\)/.test(FV))
+  ok('  Done, the × and a press outside close it; a pick there never reaches the form behind',
+    /data-finish-done[\s\S]{0,40}onClick=\{onClose\}/.test(FV) && /aria-label="Close the viewer"/.test(FV)
+    && /if \(pressed\.current && e\.target === e\.currentTarget\) onClose\(\)/.test(FV)
+    && /onClick=\{\(e\) => \{\s*e\.stopPropagation\(\)/.test(FV))
+  ok('  it opens at the finish chosen, and its footer names it',
+    /querySelector\(`\[data-finish-card="\$\{CSS\.escape\(String\(value\)\)\}"\]`\)/.test(FV) && /data-finish-chosen/.test(FV))
+
+  const uses = (f, name, pick) => {
+    const c = rd(f)
+    return /import FinishViewer, \{ DetailButton \} from '\.\/FinishViewer\.jsx'/.test(c)
+      && new RegExp(`<DetailButton name="${name}"`).test(c) && new RegExp(`kind="${name}"`).test(c) && pick.test(c)
+  }
+  ok('baffles: every series\' finishes (VMT\'s woods, the Blade\'s PET), a pick the run\'s finish',
+    uses('src/ui/BaffleFields.jsx', 'baffles', /onPick=\{\(code\) => onChange\(\{ family, colour: code \}\)\}/))
+  ok('Designer Textiles (a cloud\'s, a fabric tile\'s): every panel under its colour family, a pick the colour',
+    uses('src/ui/TextileColourPicker.jsx', 'textiles', /emit\(key\) \}\}/)
+    && /groups=\{groups\.map\(\(g\) => \(\{/.test(rd('src/ui/TextileColourPicker.jsx')))
+  ok('  offered before a colour family is chosen as well as under the colours', (rd('src/ui/TextileColourPicker.jsx').match(/<DetailButton name="textiles"/g) ?? []).length === 2)
+  ok('the Fly\'s ten shades, a pick as a swatch\'s',
+    uses('src/ui/FlyFields.jsx', 'fly', /onPick=\{\(key\) => pickFabric\(key\)\}/))
+  ok('the Pebble\'s colours, a pick as a swatch\'s',
+    uses('src/ui/PebbleFields.jsx', 'pebble', /onPick=\{\(code\) => onChange\(\{ colour: code \}\)\}/))
+  ok('and the three that had one keep it: the tiles\' print series, the Cloud Series, Statement Solution',
+    /<TileRangeViewer /.test(rd('src/ui/TileFields.jsx')) && /<CloudSeriesViewer /.test(rd('src/ui/CloudFields.jsx'))
+    && /<StatementDetailButton /.test(rd('src/ui/FlyFields.jsx')) && /<StatementDetailButton /.test(rd('src/ui/PebbleFields.jsx')))
+  {
+    // a hook after an early return breaks React's order of hooks
+    const fp = rd('src/ui/BaffleFields.jsx')
+    const body = fp.slice(fp.indexOf('export function FinishPicker('))
+    const tc = rd('src/ui/TextileColourPicker.jsx')
+    ok('  its open/closed state is held before any early return (FinishPicker, the textile picker)',
+      body.indexOf('const [viewing, setViewing] = useState(false)') >= 0
+      && body.indexOf('const [viewing, setViewing] = useState(false)') < body.indexOf('return (')
+      && tc.indexOf('const [viewing, setViewing] = useState(false)') >= 0
+      && tc.indexOf('const [viewing, setViewing] = useState(false)') < tc.indexOf('if (!ready)'))
+  }
+}
+
+section('CABLES NEVER CUT SHORT: ORTHO STANDS BACK, AND A HAIRLINE DOWN EVERY CABLE')
+{
+  // Shown in a video, in Ortho: the ceiling cut off part way and every cable
+  // of a VMT run stopping short of it, each at its own height. The
+  // orthographic camera stood where the perspective one had, a few metres
+  // off, and zoomed by its zoom: everything nearer than its own plane was cut
+  // away. And a cable is drawn at its true 2 mm, a third of a pixel from an
+  // ordinary distance, so in perspective too it came and went in stretches.
+  const VW = await import('../src/lib/views.js')
+  const rd = (f) => codeOf(fs.readFileSync(f, 'utf8')).replace(/\r/g, '')
+  const SC = rd('src/three/Scene.jsx')
+  ok('an orthographic camera stands 60 m back — past the orbit\'s own 40, past any ceiling',
+    VW.ORTHO_STANDOFF === 60)
+  ok('  put there when Ortho comes on, along the same line of sight (the picture unchanged, its zoom from the old distance)',
+    /o\.position\.copy\(target\)\.addScaledVector\(look\.lengthSq\(\) > 0 \? look\.normalize\(\) : new THREE\.Vector3\(0, -1, 0\), ORTHO_STANDOFF\)/.test(SC)
+    && /o\.zoom = orthoZoomFor\(cam\.position\.distanceTo\(target\), height, cam\.fov\)/.test(SC))
+  ok('  kept there whatever moves it, once nothing is steering',
+    /if \(camera\.isOrthographicCamera\) \{\s*const off = camera\.position\.clone\(\)\.sub\(controls\.target\)[\s\S]{0,200}addScaledVector\(off\.normalize\(\), ORTHO_STANDOFF\)/.test(SC))
+  ok('  Home, Zoom into view and the cube land it there too, framing by zoom',
+    /goalPos\.sub\(goalTarget\)\.setLength\(ORTHO_STANDOFF\)\.add\(goalTarget\)/.test(SC) && /const zoomed = easeZoom\(goalDistance\)/.test(SC)
+    && /const swingTo = camera\.isOrthographicCamera \? ORTHO_STANDOFF : g\.distance/.test(SC)
+    && /Math\.abs\(dist - swingTo\) < 0\.001/.test(SC))
+  ok('  and the orbit lets it stand there (it would pull it in to 40)', /maxDistance=\{ortho \? ORTHO_STANDOFF : 40\}/.test(SC))
+
+  const HL = await import('../src/lib/hairline.js')
+  const pts = (g) => { const p = g?.attributes.position; return p ? [...Array(p.count)].map((_, i) => new THREE.Vector3().fromBufferAttribute(p, i)) : [] }
+  const near = (a, b, tol = 1e-3) => a.distanceTo(b) < tol
+  {
+    const cyl = new THREE.CylinderGeometry(0.001, 0.001, 1.2, 8)
+    const ax = pts(HL.axisGeometry(cyl))
+    ok('a cable\'s hairline runs its axis, end to end',
+      ax.length === 2 && [[0, 1], [1, 0]].some(([i, j]) => near(ax[i], new THREE.Vector3(0, -0.6, 0)) && near(ax[j], new THREE.Vector3(0, 0.6, 0))), JSON.stringify(ax))
+    ok('  nothing for what is not slender (a fitting, a panel)',
+      HL.axisGeometry(new THREE.BoxGeometry(0.3, 0.3, 0.3)) === null && HL.axisGeometry(new THREE.CylinderGeometry(0.05, 0.05, 0.02, 12)) === null)
+  }
+  {
+    // ONE mesh, several cables — as a cloud's wires come — slanting, each with
+    // a fitting at its foot far wider than it: one hairline each, on the wire
+    const parts = []
+    const ends = [[0.3, 0.3], [-0.3, 0.3], [0.3, -0.3]]
+    for (const [x, z] of ends) {
+      // in segments along it, as a modelled wire is; its fitting wide enough
+      // that judged end to end it would not be slender at all
+      const wire = new THREE.CylinderGeometry(0.0065, 0.0065, 1, 8, 10).toNonIndexed()
+      const foot = new THREE.CylinderGeometry(0.08, 0.08, 0.02, 16).toNonIndexed()
+      foot.translate(0, -0.51, 0) // its top on the wire's foot: one piece with it
+      const both = new THREE.BufferGeometry()
+      both.setAttribute('position', new THREE.Float32BufferAttribute([...wire.attributes.position.array, ...foot.attributes.position.array], 3))
+      // stand it from (x, 0, z) up to the ceiling's fixing at the middle
+      // each to its own point on the fixing plate, as the cloud's model has them
+      const top = new THREE.Vector3(x * 0.05, 1, z * 0.05), bottom = new THREE.Vector3(x, 0, z)
+      const q = new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 1, 0), top.clone().sub(bottom).normalize())
+      both.scale(1, top.distanceTo(bottom), 1)
+      // rescale the foot back (scale stretched it): fine — it stays a wide disc
+      both.applyQuaternion(q)
+      both.translate(...bottom.clone().add(top).multiplyScalar(0.5).toArray())
+      parts.push(both)
+    }
+    const merged = new THREE.BufferGeometry()
+    merged.setAttribute('position', new THREE.Float32BufferAttribute(parts.flatMap((g) => [...g.attributes.position.array]), 3))
+    const segs = pts(HL.axisGeometry(merged))
+    const onWire = (a, b) => ends.some(([x, z]) => {
+      const lo = new THREE.Vector3(x, 0, z), hi = new THREE.Vector3(x * 0.05, 1, z * 0.05)
+      const line = new THREE.Line3(lo, hi)
+      return [a, b].every((p) => line.closestPointToPoint(p, false, new THREE.Vector3()).distanceTo(p) < 0.004)
+    })
+    ok('  a cloud\'s wires, one mesh: a hairline for each wire, slanting with it — the wide fitting at its foot neither fails it nor pulls it off the wire',
+      segs.length === 6 && [0, 2, 4].every((k) => onWire(segs[k], segs[k + 1])), JSON.stringify(segs.map((v) => v.toArray().map((n) => +n.toFixed(3)))))
+  }
+  {
+    const mat = new THREE.MeshStandardMaterial({ color: 0x2b2e31 })
+    const rod = new THREE.Mesh(new THREE.CylinderGeometry(1, 1, 1, 8), mat)
+    rod.scale.set(0.001, 1.2, 0.001)
+    const line = HL.addHairline(rod, { axis: HL.UNIT_AXIS })
+    const want = new THREE.Color(0x2b2e31).lerp(new THREE.Color(0xffffff), HL.HAIRLINE_LIFT)
+    const hits = []
+    line?.raycast(new THREE.Raycaster(), hits)
+    ok('a hairline: inside its cable (scaled, hidden and gone with it), never a pick target, once only',
+      !!line && line.isLineSegments && line.parent === rod && line.userData.hairline === true && hits.length === 0
+      && HL.addHairline(rod, { axis: HL.UNIT_AXIS }) === null && rod.children.length === 1)
+    ok('  in the cable\'s colour lifted toward white (an unlit line in #2b2e31 read as a black stroke), not tone-mapped, shared',
+      line.material.color.getHex() === want.getHex() && line.material.toneMapped === false && line.material.userData.shared === true
+      && line.geometry.userData.shared === true)
+  }
+  {
+    // a model run's rods, built — each carries one
+    const depth = 0.194
+    const blade = new THREE.BoxGeometry(1.8, depth, 0.016)
+    blade.translate(0, -depth / 2, 0)
+    const finset = {
+      size: { length: 27.8, depth: 2.0, thickness: 0.25 },
+      fins: [{ centre: new THREE.Vector3(0, 0, 0) }],
+      unit: { finTopY: 0, hardwareAboveFin: 0.05, hardwareX: [-0.5, 0.5], hardware: [], suspension: { x: 0.0732, z: 0.0721 },
+        fin: { geometry: blade, material: new THREE.MeshStandardMaterial() } },
+    }
+    const run = buildModelRun(finset, { model: 'test', drop: 1.192, count: 3, spacing: 100, sizeMm: { l: 1800, w: 25, h: 150 }, finOverrides: {} }, null)
+    const rods = []
+    run.traverse((o) => { if (o.isMesh && o.geometry?.type === 'CylinderGeometry') rods.push(o) })
+    ok('a baffle run\'s rods each carry a hairline, the rod\'s whole length',
+      rods.length > 0 && rods.every((r) => r.children.some((c) => c.userData.hairline && c.geometry === HL.UNIT_AXIS)), String(rods.length))
+    const { buildBaffleSet } = await import('../src/lib/baffle.js')
+    const { reconcile: rc } = await import('../src/lib/store.js')
+    const set = buildBaffleSet(rc({ ...defaultBaffleParams(), btype: 'blade', shape: 'standard', width: 150, thickness: 25, length: 2400, model: null, count: 3, drop: 1.2 }))
+    const wires = []
+    set.traverse((o) => { if (o.isMesh && o.geometry?.type === 'CylinderGeometry') wires.push(o) })
+    ok('  and a drawn (catalogue) baffle\'s wires', wires.length > 0 && wires.every((w) => w.children.some((c) => c.userData.hairline)), String(wires.length))
+  }
+  ok('every other cable carries one too: a cloud\'s wires, a tile field\'s rods, the Fly\'s and the Pebble\'s',
+    /addHairlines\(wires\)/.test(rd('src/three/useCloudModel.js')) && /addHairlines\(rods\)/.test(rd('src/three/useTileBlock.js'))
+    && (rd('src/three/FlySet.jsx').match(/<Hairline length=\{run\}/g) ?? []).length === 2
+    && /<Hairline length=\{drop\}/.test(rd('src/three/PebbleSet.jsx')))
+}
+
+section('NO X × Y BUT THE TILES\' — CLOUDS, FLY AND PEBBLE LAY ONE A CLICK')
+{
+  // Asked for: "remove x y thing from fly, pebble and clouds too", after the
+  // baffles' went. A tile's X × Y is its block and stays.
+  const X = await import('../src/lib/xy.js')
+  const FL = await import('../src/lib/fly.js')
+  const rd = (f) => codeOf(fs.readFileSync(f, 'utf8')).replace(/\r/g, '')
+  ok('no product offers the count: XY_OFFERED is empty, and everything that lays a count reads it there',
+    Array.isArray(X.XY_OFFERED) && X.XY_OFFERED.length === 0 && Object.isFrozen(X.XY_OFFERED)
+    && /const counted = xyOffered\(brush\.type\)/.test(rd('src/lib/store.js')) && /const counted = xyOffered\(brush\.type\)/.test(rd('src/ui/BuildPreview.jsx')))
+  // a Fly in the store, with a 3 × 2 left on its brush
+  reset()
+  useStore.setState({ items: [], groups: [], selectedIds: [], selectedId: null, undoStack: [] })
+  S().setCeiling({ w: 12, l: 10 })
+  S().setProduct('fly')
+  const size = FL.flySizesOffered().find((n) => n > 1) ?? FL.flySizesOffered()[0]
+  S().setBrush({ size }); S().setBrush({ colour: 'FB3_Blue_4' }); S().setBrush({ cols: 3, rows: 2 })
+  const gf = S().grid()
+  const fid = S().placeAt(Math.round(gf.cols / 2), Math.round(gf.rows / 2))
+  ok('a Fly brush still holding 3 × 2 lays ONE Fly a click, carrying no count', !!fid && S().items.length === 1
+    && !('cols' in S().items[0].params) && !('rows' in S().items[0].params), `${S().items.length} placed`)
+  const n = S().fillCeiling(true).placed
+  ok('  and its Fill still lays many, edge to edge', n > 1 && S().items.length === n, String(n))
+  reset()
+  const lp = rd('src/ui/LeftPanel.jsx')
+  ok('the form: no X × Y field anywhere in the sidebar; the Fill buttons last, under the clouds\', Fly\'s and Pebble\'s forms',
+    !/XYField/.test(lp)
+    && /<PebbleFields params=\{brush\.params\} onChange=\{answer\} \/>[\s\S]{0,400}?\{\(brush\.type === 'clouds' \|\| brush\.type === 'pebble' \|\| \(brush\.type === 'fly' && !isSingleFly\(brush\.params\)\)\) && \(\s*<FillButtons type=\{brush\.type\} \/>/.test(lp))
+  ok('  and their Fill says how it lays them without naming an X × Y they no longer have (a tile\'s still does)',
+    /type === 'tiles' \? ', as the X × Y lays them' : ', edge to edge'/.test(rd('src/ui/FillButtons.jsx')))
+  ok('a ceiling tile keeps its X × Y: its block', /label="Tiles X × Y"/.test(rd('src/ui/TileFields.jsx')))
+}
+
+section('STATEMENT SOLUTION PICTURES, SAVED ONCE')
+{
+  // Asked for: "in fly and pebble, instead of drawing in real time for
+  // statement solutions just take pics. save in device in appropriate folder
+  // and use it." scripts/shoot-statements.mjs takes them with the app's own
+  // renderer and saves them under assets/previews/statement/; the viewer
+  // loads them.
+  const SP = await import('../src/lib/statementPictures.js')
+  const FPm = await import('../src/lib/flyPresets.js')
+  const PPm = await import('../src/lib/pebblePresets.js')
+  const Pm = await import('../src/lib/pebble.js')
+  const rd = (f) => codeOf(fs.readFileSync(f, 'utf8')).replace(/\r/g, '')
+  ok('a design\'s picture: assets/previews/statement/<fly|pebble>/<design>.webp, served at /assets/ like every asset',
+    SP.statementPictureUrl('fly', 'woodland') === '/assets/previews/statement/fly/woodland.webp'
+    && SP.statementPictureFile('pebble', 'aged-ink') === 'previews/statement/pebble/aged-ink.webp'
+    && SP.STATEMENT_EXT === 'webp' && JSON.stringify(SP.STATEMENT_TYPES) === '["fly","pebble"]')
+  const offered = PPm.PEBBLE_PRESETS.filter((p) => !Pm.presetOnlyModel(p.model)).map((p) => p.id)
+  ok('  pictured: the designs each viewer offers — every Fly design, the Pebble\'s own',
+    SP.statementDesigns('fly') === FPm.FLY_PRESETS && JSON.stringify(SP.statementDesigns('pebble').map((p) => p.id)) === JSON.stringify(offered)
+    && SP.statementDesigns('tiles').length === 0
+    && /export const offeredPebblePresets = \(\) => PEBBLE_PRESETS\.filter\(\(p\) => !presetOnlyModel\(p\.model\)\)/.test(rd('src/ui/PebblePresetPicker.jsx')))
+  const fp = SP.statementPictureParams('pebble', offered[0])
+  ok('  each of the design itself — on a fresh brush, unturned — not of whatever the brush holds',
+    fp?.preset === offered[0] && fp.rot === 0
+    && /reconcileFly\(\{ \.\.\.defaultFlyParams\(\), preset: id, rot: 0 \}\)/.test(rd('src/lib/statementPictures.js'))
+    && /reconcilePebble\(\{ \.\.\.defaultPebbleParams\(\), preset: id, rot: 0 \}\)/.test(rd('src/lib/statementPictures.js')))
+  // nothing in the app draws them: the live renderer is reached only from the
+  // development hook the script uses
+  const users = []
+  const walk = (d) => { for (const f of fs.readdirSync(d, { withFileTypes: true })) { const fp2 = `${d}/${f.name}`; if (f.isDirectory()) walk(fp2); else if (/\.(js|jsx)$/.test(f.name) && /statementShots\.js/.test(rd(fp2))) users.push(fp2) } }
+  walk('src')
+  ok('the app draws none: only main.jsx reaches the renderer, and only in development, for the script',
+    JSON.stringify(users) === '["src/main.jsx"]'
+    && /if \(import\.meta\.env\.DEV\) \{\s*import\('\.\/lib\/statementShots\.js'\)\.then\(\(m\) => \{\s*window\.__statementShots = \{ take: m\.takeStatementPicture, designs: m\.statementDesignIds \}/.test(rd('src/main.jsx')),
+    JSON.stringify(users))
+  const shots = rd('src/lib/statementShots.js')
+  ok('  the script\'s camera: the design\'s own spec, the same renderer, WebP — and a browser that cannot write WebP gives none rather than a PNG by that name',
+    /const params = statementPictureParams\(type, id\)/.test(shots) && /const url = statementShot\(type, params, room\)/.test(shots)
+    && /c\.toDataURL\(`image\/\$\{STATEMENT_EXT\}`, STATEMENT_QUALITY\)/.test(shots)
+    && /if \(!out\.startsWith\(`data:image\/\$\{STATEMENT_EXT\}`\)\) reject/.test(shots))
+  const sc = rd('scripts/shoot-statements.mjs')
+  const pkg = JSON.parse(fs.readFileSync('package.json', 'utf8'))
+  ok('the script: into ASSET_DIR (as the API serves it), named as the app asks for them, from the DEV server only',
+    /const ASSET_DIR = path\.resolve\(process\.env\.ASSET_DIR \?\? path\.join\(here, '\.\.', '\.\.', 'assets'\)\)/.test(sc)
+    && /fs\.writeFileSync\(path\.join\(ASSET_DIR, statementPictureFile\(type, id\)\), buf\)/.test(sc)
+    && /run this against the DEV server/.test(sc) && /localStorage\.clear\(\)/.test(sc))
+  ok('  puppeteer-core is NOT made a dependency of the app (a download only the script wants): found where you say',
+    !('puppeteer-core' in { ...pkg.dependencies, ...pkg.devDependencies }) && !('puppeteer' in { ...pkg.dependencies, ...pkg.devDependencies })
+    && /process\.env\.PUPPETEER_CORE_DIR/.test(sc))
+  ok('  a design no longer offered keeps its picture (said, never deleted); one it could not take fails the run',
+    /not offered any more \(left where they are\)/.test(sc) && !/fs\.(rm|unlink)/.test(sc) && /process\.exit\(failed \? 1 : 0\)/.test(sc))
+  // the pictures themselves, where the assets are here (a fresh clone has none)
+  const dir = path.resolve('..', 'assets', 'previews', 'statement')
+  if (fs.existsSync(dir)) {
+    const missing = SP.STATEMENT_TYPES.flatMap((t) => SP.statementDesigns(t).map((p) => SP.statementPictureFile(t, p.id))
+      .filter((f) => !fs.existsSync(path.resolve('..', 'assets', f))))
+    ok('every design offered has its picture saved (else run scripts/shoot-statements.mjs)', missing.length === 0, missing.join(', '))
+  }
+}
+
+section('THE WALKTHROUGH — BUILDING A BAFFLE RUN')
+{
+  // Asked for: "make a walkthrough, there will be a button and then on
+  // clicking on that button walkthrough will start", then "use a product, lets
+  // say baffle and use that for walkthrough, go through its fields and all the
+  // options and stuff, then edit modal too and all".
+  const WT = await import('../src/lib/walkthrough.js')
+  const STG = await import('../src/lib/walkthroughStage.js')
+  const SES = await import('../src/lib/session.js')
+  const rd = (f) => codeOf(fs.readFileSync(f, 'utf8')).replace(/\r/g, '')
+  const S_ = WT.WALKTHROUGH_STEPS
+  const ids = S_.map((x) => x.id)
+  ok('34 steps, each named once, each with a title and a few words',
+    S_.length === 34 && new Set(ids).size === 34 && S_.every((x) => x.title && x.body && x.body.length < 320)
+    && ids[0] === 'welcome' && !S_[0].targets && ids.at(-1) === 'again')
+  ok('  in order: the product, the ceiling, the form; every baffle question; the product view, Fill, Place; placed, Edit, the editor and its BOM; then the rest',
+    ids.join() === 'welcome,product,ceiling,form,type,shape,thickness,length,height,direction,fins,spacing,series,colour,viewer,suspension,product-view,fill,place,placed,hover,editor,editor-actions,edit-finish,edit-dimensions,schedule,done,view-controls,bom,presets,view-buttons,edit,keep,again')
+  // every question the tour opens is one the baffle form asks
+  const bf = fs.readFileSync('src/ui/BaffleFields.jsx', 'utf8')
+  const fields = S_.map((x) => x.stage?.field).filter(Boolean)
+  ok('  every baffle question in the form, each opened at its step and lit',
+    ['Baffle type', 'Shape', 'Thickness', 'Baffle length', 'Baffle height', 'Direction', 'Fins in the baffle', 'Baffle spacing', 'Series', 'Colour', 'Suspension height']
+      .every((f) => fields.includes(f) && new RegExp(`label=["{]\`?${f}`).test(bf))
+    && S_.filter((x) => x.stage?.field && x.id !== 'viewer').every((x) => x.targets?.[0] === `[data-steps] [data-step="${x.stage.field}"]`),
+    fields.join(', '))
+  // every part of the screen a step lights is marked in the app
+  const src = ['src/App.jsx', 'src/ui/TopBar.jsx', 'src/ui/LeftPanel.jsx', 'src/ui/ProductSwitcher.jsx', 'src/ui/BuildPreview.jsx', 'src/ui/BomTiles.jsx', 'src/ui/PresetCarousel.jsx', 'src/three/Scene.jsx', 'src/ui/bits.jsx',
+    'src/ui/SelectionBar.jsx', 'src/three/EditChip.jsx', 'src/ui/EditModal.jsx', 'src/ui/SetEditor.jsx', 'src/ui/FillButtons.jsx', 'src/ui/FinishViewer.jsx']
+    .map((f) => fs.readFileSync(f, 'utf8')).join('\n')
+  const marked = (sel) => (sel.match(/\[[^\]]+\]/g) ?? ['x']).every((part) => {
+    const m = part.match(/^\[(data-[a-z-]+|role)(?:="([^"]+)")?\]$/)
+    if (!m) return false
+    if (m[1] === 'role') return new RegExp(`role="${m[2]}"`).test(src)
+    if (m[1] === 'data-step') return true // a question's label, checked above
+    return m[2] ? new RegExp(`${m[1] === 'data-tour' ? 'tour' : m[1]}="${m[2]}"`).test(src) : new RegExp(`\\b${m[1]}\\b`).test(src)
+  })
+  const unmarked = S_.flatMap((x) => x.targets ?? []).filter((sel) => !marked(sel))
+  ok('  every part of the screen a step lights is marked in the app', unmarked.length === 0, unmarked.join(', '))
+  ok('  the editor\'s parts named for it: its actions, its finish, its size and run',
+    /data-tour="edit-actions"/.test(rd('src/ui/EditModal.jsx'))
+    && /tour="edit-finish"/.test(rd('src/ui/SetEditor.jsx')) && /tour="edit-dimensions"/.test(rd('src/ui/SetEditor.jsx')))
+
+  // ---- the example's answers make a whole run
+  ok('the example: VMT, Standard, 25 mm, 2400, Vertical, 100 mm apart, Wood Classic (its first colour, as the form picks it), then WD-NC-21',
+    JSON.stringify(WT.BAFFLE_ANSWERS) === JSON.stringify([{ btype: 'vmt' }, { shape: 'standard' }, { thickness: 25 }, { length: 2400 }, { rot: 0 }, { spacing: 100 }, { family: 'wood-classic', colour: 'WD-NC-12' }, { colour: 'WD-NC-21' }]))
+
+  // ---- set aside, staged, put back — through the real store
+  if (!globalThis.localStorage) {
+    const m = new Map()
+    globalThis.localStorage = { getItem: (k) => (m.has(k) ? m.get(k) : null), setItem: (k, v) => m.set(k, String(v)), removeItem: (k) => m.delete(k) }
+  }
+  reset()
+  useStore.setState({ items: [], groups: [], selectedIds: [], selectedId: null, undoStack: [], redoStack: [] })
+  S().setCeiling({ w: 7.5, l: 7 })
+  S().setProduct('clouds')
+  S().setBrush({ shape: 'hexagon' }); S().setBrush({ size: 1200 }); S().setBrush({ family: 'cloud-series', colour: 'CL-04_Blue' })
+  const gU = S().grid()
+  S().placeAt(2000, 2000)
+  S().resetBrush(); S().setBrush({ shape: 'circle' })
+  const userItems = S().items, userBrush = S().brush, userUndo = S().undoStack, userSel = S().selectedIds
+  const held = []
+  const stop = keepSession(useStore, { delay: 5 })
+  STG.setAside()
+  held.push(SES.sessionHeld())
+  ok('set aside: the user\'s ceiling, form and history out of the way; the session held',
+    STG.isSetAside() && S().items.length === 0 && S().undoStack.length === 0 && held[0] === true)
+  const at = (id) => S_.find((x) => x.id === id).stage
+  const look = () => ({ type: S().brush.type, p: S().brush.params, items: S().items.length, sel: S().selectedIds.length, edit: S().editId, hover: S().hoverId, tool: S().tool })
+  STG.stageTo(at('type')); const a1 = look()
+  STG.stageTo(at('height')); const a2 = look()
+  STG.stageTo(at('series')); const a3 = look()
+  STG.stageTo(at('place')); const a4 = look()
+  STG.stageTo(at('placed')); const a5 = look(); const demo = S().items[0]?.id
+  STG.stageTo(at('hover')); const a6 = look()
+  STG.stageTo(at('editor')); const a7 = look()
+  STG.stageTo(at('view-controls')); const a8 = look()
+  STG.stageTo(at('spacing')); const a9 = look()
+  ok('  each step\'s stage: a baffle brush answered so far — VMT first; the height picked from the length; the series with its first colour',
+    a1.type === 'baffles' && a1.p.btype === 'vmt' && a1.p.shape == null && a1.items === 0
+    && a2.p.length === 2400 && a2.p.width === 200 && a2.p.rot == null
+    && a3.p.family === 'wood-classic' && a3.p.colour === 'WD-NC-12', JSON.stringify([a1.p.btype, a2.p.width, a3.p.colour]))
+  ok('  then Place on; the run placed in the middle and selected; its Edit chip held; its editor open; the editor shut after',
+    a4.tool === 'place' && a4.items === 0 && a4.p.colour === 'WD-NC-21'
+    && a5.items === 1 && a5.sel === 1 && !!demo && a6.hover === demo && a7.edit === demo && a7.hover == null
+    && a8.edit == null && a8.items === 1 && a8.sel === 0, JSON.stringify({ a4, a5: { items: a5.items, sel: a5.sel }, a7: a7.edit, a8: { edit: a8.edit, sel: a8.sel } }))
+  ok('  and going back: the run off the ceiling again, the answers taken back to that step',
+    a9.items === 0 && a9.edit == null && a9.p.spacing === 100 && a9.p.family == null)
+  await new Promise((r) => setTimeout(r, 30))
+  ok('  nothing of the tour\'s is kept as the session meanwhile', !/"baffles"/.test(localStorage.getItem('univ.session.v1') ?? ''))
+  STG.putBack()
+  ok('put back: the very same ceiling, form, history and selection; the session no longer held',
+    !STG.isSetAside() && S().items === userItems && S().brush === userBrush && S().undoStack === userUndo && S().selectedIds === userSel
+    && !SES.sessionHeld())
+  STG.putBack()
+  ok('  a second put-back does nothing; set-aside twice keeps the first', S().items === userItems
+    && (STG.setAside(), S().items.length === 0, STG.setAside(), STG.putBack(), S().items === userItems))
+  stop()
+  reset()
+
+  // ---- the session held: a waiting save made first; nothing while held
+  {
+    let st8 = { items: [1], obstructions: [], groups: [], ceilingOverride: null, roomId: 'r', brush: { type: 'clouds', params: {} }, background: 'a',
+      toJSON: () => ({ version: 3, items: st8.items }) }
+    const subs = new Set()
+    const fk = { getState: () => st8, subscribe: (fn) => { subs.add(fn); return () => subs.delete(fn) } }
+    const poke = (patch) => { st8 = { ...st8, ...patch }; subs.forEach((f) => f(st8)) }
+    localStorage.removeItem('univ.session.v1')
+    const stop2 = keepSession(fk, { delay: 50 })
+    poke({ items: [1, 2] })
+    SES.holdSession(true)
+    const first = readSession()?.doc.items.length
+    poke({ items: [9, 9, 9, 9] })
+    await new Promise((r) => setTimeout(r, 90))
+    const during = readSession()?.doc.items.length
+    SES.holdSession(false)
+    poke({ items: [1, 2] })
+    await new Promise((r) => setTimeout(r, 90))
+    ok('the session, held: a save waiting when the hold starts is made first; nothing is kept while held; kept again after',
+      first === 2 && during === 2 && readSession()?.doc.items.length === 2, JSON.stringify([first, during]))
+    stop2()
+    localStorage.removeItem('univ.session.v1')
+  }
+  // what only the page can do — run in the browser tests; here, said
+  const stg = rd('src/lib/walkthroughStage.js')
+  ok('  then what only the page can: the question\'s section opened by its header, View in detail opened, the editor\'s tab picked',
+    /if \(el && el\.dataset\.stepOpen !== 'true'\) el\.querySelector\('\[data-step-header\]'\)\?\.click\(\)/.test(stg)
+    && /if \(stage\.viewer && !document\.querySelector\('\[data-finish-viewer\]'\)\)/.test(stg)
+    && /document\.getElementById\(stage\.editor === 'schedule' \? 'edit-tab-schedule' : 'edit-tab-edit'\)/.test(stg)
+    && /if \(tab && tab\.getAttribute\('aria-selected'\) !== 'true'\) tab\.click\(\)/.test(stg))
+  ok('  the camera kept and put back too (lib/viewKeep, registered by the scene)',
+    /view = keepView\(\)/.test(rd('src/lib/walkthroughStage.js')) && /restoreView\(view\)/.test(rd('src/lib/walkthroughStage.js'))
+    && /<ViewKeeper \/>/.test(rd('src/three/Scene.jsx')) && /controls\?\.dispatchEvent\(\{ type: 'start' \}\)/.test(rd('src/three/Scene.jsx'))
+    && !STG.SET_ASIDE_KEYS.includes('viewFrame') && /editZoom: false,/.test(rd('src/lib/walkthroughStage.js')))
+
+  // ---- where the card goes
+  const view = { width: 1500, height: 920 }
+  const card = { width: 320, height: 200 }
+  const mid = WT.placeCard(null, card, view)
+  ok('the card: in the middle with nothing lit', mid.side === 'middle' && mid.x === 590 && mid.y === 360)
+  const side = WT.placeCard({ left: 0, top: 56, right: 320, bottom: 220 }, card, view, 'right')
+  ok('  beside the lit box, on the side asked for, a gap off it, centred on it',
+    side.side === 'right' && side.x === 320 + WT.CARD_GAP && side.y === (56 + 220) / 2 - 100)
+  const nope = WT.placeCard({ left: 1300, top: 300, right: 1490, bottom: 400 }, card, view, 'right')
+  ok('  no room on that side: the next that has it', nope.side === 'bottom' && nope.x + card.width <= view.width - WT.CARD_MARGIN && nope.y === 400 + WT.CARD_GAP)
+  const big = WT.placeCard({ left: 320, top: 56, right: 1500, bottom: 920 }, card, view, 'right')
+  ok('  no room anywhere (the whole 3D view): inside it, low and centred', big.side === 'inside' && big.y === 920 - 24 - 200 && big.x === (320 + 1500) / 2 - 160)
+  const inWin = (c) => c.x >= WT.CARD_MARGIN && c.x + card.width <= view.width - WT.CARD_MARGIN
+    && c.y >= WT.CARD_MARGIN && c.y + card.height <= view.height - WT.CARD_MARGIN
+  const low = WT.placeCard({ left: 0, top: 800, right: 320, bottom: 915 }, card, view, 'right')
+  const high = WT.placeCard({ left: 0, top: 4, right: 320, bottom: 40 }, card, view, 'right')
+  const corner = WT.placeCard({ left: 1440, top: 870, right: 1500, bottom: 920 }, card, view, 'top')
+  ok('  always inside the window — slid along its side rather than off the edge',
+    low.side === 'right' && high.side === 'right' && [low, high, corner].every(inWin), JSON.stringify([low, high, corner]))
+
+  // ---- the state, the button, the drawing
+  const st = WT.useWalkthrough
+  st.setState({ open: false, step: 0, dir: 1 })
+  st.getState().start(); const a = { ...st.getState() }
+  st.getState().goTo(5, -1); const b = { ...st.getState() }
+  st.getState().close()
+  ok('shut to start with; the button opens it at the first step; it moves; it shuts',
+    a.open && a.step === 0 && a.dir === 1 && b.step === 5 && b.dir === -1 && !st.getState().open)
+  const tb = rd('src/ui/TopBar.jsx')
+  // (and by itself only for a new account — see THE DOOR)
+  ok('  a Walkthrough button in the top bar starts it — and nothing else, but a new account\'s first time in',
+    /<WalkthroughButton \/>/.test(tb) && /data-walkthrough\s/.test(tb) && /const start = \(\) => useWalkthrough\.getState\(\)\.start\(\)/.test(tb)
+    && ['src/main.jsx', 'src/ui/LeftPanel.jsx', 'src/ui/ProductLanding.jsx', 'src/lib/store.js'].every((f) => !/useWalkthrough|\.start\(\)/.test(rd(f)))
+    && (rd('src/App.jsx').match(/useWalkthrough\.getState\(\)\.start\(\)/g) ?? []).length === 1
+    && /if \(!tourDueFor\(auth\(\)\.user\?\.id\)\) return undefined/.test(rd('src/App.jsx')))
+  const wv = rd('src/ui/Walkthrough.jsx')
+  ok('the tour, drawn: over everything, mounted once, in a portal; the user\'s work set aside while it is open, put back however it shuts',
+    /<Walkthrough \/>/.test(rd('src/App.jsx')) && /createPortal\(<Tour \/>, document\.body\)/.test(wv) && /className="fixed inset-0 z-\[90\]"/.test(wv)
+    && /useLayoutEffect\(\(\) => \{\s*setAside\(\)\s*return \(\) => putBack\(\)\s*\}, \[\]\)/.test(wv))
+  ok('  each step: its stage, then what only the page can, then its part of the screen found — or passed over, the way the tour was going',
+    /stageTo\(at\.stage\)/.test(wv) && /stageDom\(at\.stage\)/.test(wv) && /const to = step \+ dir/.test(wv)
+    && /els\[0\]\.scrollIntoView\(\{ block: 'nearest', inline: 'nearest' \}\)/.test(wv))
+  ok('  the part lit, the rest dimmed; the box follows it every frame; a bar for how far the tour has gone',
+    /boxShadow: `0 0 0 9999px \$\{scrim\}`/.test(wv) && /raf = requestAnimationFrame\(tick\)/.test(wv) && /data-walkthrough-progress/.test(wv)
+    && /width: `\$\{\(\(step \+ 1\) \/ total\) \* 100\}%`/.test(wv))
+  ok('  keys: Esc ends it (no other listener hears it), → and ← walk it, no key reaches the app',
+    /window\.addEventListener\('keydown', key, true\)/.test(wv)
+    && /if \(e\.key === 'Escape'\) \{ e\.preventDefault\(\); e\.stopImmediatePropagation\(\); close\(\); return \}/.test(wv)
+    && /e\.key === 'ArrowRight'/.test(wv) && /e\.key === 'ArrowLeft'/.test(wv) && /\n\s*e\.stopPropagation\(\)\n\s*\}\n\s*window\.addEventListener/.test(wv))
+  ok('  a press outside the card does nothing behind it, and does not end it',
+    /onPointerDown=\{stop\} onMouseDown=\{stop\} onClick=\{stop\} onWheel=\{stop\}/.test(wv))
+  ok('  Back off on the first step; Next is Finish on the last; the card takes the keyboard once placed',
+    /disabled=\{step === 0\}/.test(wv) && /\{last \? 'Finish' : 'Next'\}/.test(wv) && /const last = step === total - 1/.test(wv)
+    && /useEffect\(\(\) => \{ if \(pos\) card\.current\?\.focus\(\{ preventScroll: true \}\) \}, \[step, !!pos\]\)/.test(wv))
+}
+section('TIPS, NOW AND THEN — GENERAL, AND THE PRODUCT\'S OWN')
+{
+  // Asked for: "when we are using the app, their should also be tips popping
+  // up on random. There will be two types of tips, one will be general tips,
+  // second will be product specific tips which will show according to what
+  // products are they on."
+  const TP = await import('../src/lib/tips.js')
+  const CAT = await import('../src/lib/catalog.js')
+  const CLm = await import('../src/lib/clouds.js')
+  const FLm = await import('../src/lib/fly.js')
+  const WTm = await import('../src/lib/walkthrough.js')
+  const rd = (f) => codeOf(fs.readFileSync(f, 'utf8')).replace(/\r/g, '')
+  const prods = ['baffles', 'tiles', 'clouds', 'fly', 'pebble']
+  const all = [...TP.GENERAL_TIPS, ...prods.flatMap((k) => TP.PRODUCT_TIPS[k])]
+  ok('two kinds: general tips, and every product\'s own, each headed for its product',
+    TP.GENERAL_TIPS.length >= 20 && prods.every((k) => TP.PRODUCT_TIPS[k]?.length >= 4 && TP.PRODUCT_TIP_LABEL[k])
+    && TP.PRODUCT_TIP_LABEL.tiles === 'Ceiling tiles tip' && TP.PRODUCT_TIP_LABEL.baffles === 'Baffles tip')
+  ok('  each named once, each a line or two', new Set(all.map((t) => t.id)).size === all.length && all.every((t) => t.text.length >= 30 && t.text.length <= 140),
+    all.filter((t) => t.text.length > 140).map((t) => t.id).join(', '))
+  // what they say is what the app does — the numbers, from the catalogue
+  const has = (id, re) => re.test(all.find((t) => t.id === id)?.text ?? '')
+  ok('  the facts in them are the app\'s: the Blade\'s colours, a cloud\'s drop, the Fly\'s shades, VMT\'s veneers',
+    has('b-types', new RegExp(`${CAT.baffleSwatches('blade', 'pet-solid').length} solid PET colours`))
+    && has('c-drop', new RegExp(`${Math.round(CLm.CLOUD_DROP.min * 1000)} to ${Math.round(CLm.CLOUD_DROP.max * 1000)} mm`))
+    && has('f-shades', new RegExp(`${['','one','two','three','four','five','six','seven','eight','nine','ten'][FLm.FLY_FABRICS.length]} Designer Textile shades`, 'i'))
+    && has('c-colour', new RegExp(CLm.CLOUD_DEFAULT_COLOUR.replace('_', ' ')))
+    && CAT.baffleSwatches('vmt', 'wood-classic').length === 8,
+    JSON.stringify([CAT.baffleSwatches('blade', 'pet-solid').length, CLm.CLOUD_DROP, FLm.FLY_FABRICS.length]))
+  ok('  and the controls they name are there: Walkthrough, Measure, Preview, Walls, Clean up, Copy link, Save draft, Ortho, Reset settings',
+    ['data-walkthrough', 'data-measure', 'data-cleanup', 'data-copy-link', 'data-save-draft', 'data-walls-toggle', 'data-view-ortho', 'data-reset-settings']
+      .every((a) => new RegExp(`\\b${a}\\b`).test(fs.readFileSync('src/ui/TopBar.jsx', 'utf8') + fs.readFileSync('src/three/Scene.jsx', 'utf8') + fs.readFileSync('src/ui/LeftPanel.jsx', 'utf8'))))
+
+  // ---- which one
+  const seq = (...v) => { let i = 0; return () => v[i++ % v.length] }
+  const p1 = TP.pickTip('baffles', [], seq(0.1, 0))
+  const p2 = TP.pickTip('baffles', [], seq(0.6, 0))
+  const p3 = TP.pickTip('baffles', [], seq(0.59, 0))
+  const p4 = TP.pickTip('statement', [], seq(0.1, 0))
+  ok('which kind: the product\'s own, more often than not (60%); else a general one; a product with none, always general',
+    TP.PRODUCT_SHARE === 0.6 && p1.kind === 'product' && p1.label === 'Baffles tip' && p1.tip.id === TP.PRODUCT_TIPS.baffles[0].id
+    && p2.kind === 'general' && p2.label === 'Tip' && p3.kind === 'product' && p4.kind === 'general')
+  const pb = TP.PRODUCT_TIPS.pebble.map((t) => t.id)
+  // drawn at the start of the list: the one not seen is last in it, so only
+  // 'not seen first' gives it
+  const only = TP.pickTip('pebble', pb.slice(0, -1), seq(0.1, 0))
+  const again = TP.pickTip('pebble', pb, seq(0.1, 0.5))
+  ok('  which tip: one not seen yet; every one of the pool seen, any of it again, saying so',
+    only.tip.id === pb.at(-1) && !only.restarted && again.restarted && pb.includes(again.tip.id) && JSON.stringify(again.pool) === JSON.stringify(pb))
+  // seen, kept in the browser
+  if (!globalThis.localStorage) {
+    const m = new Map()
+    globalThis.localStorage = { getItem: (k) => (m.has(k) ? m.get(k) : null), setItem: (k, v) => m.set(k, String(v)), removeItem: (k) => m.delete(k) }
+  }
+  localStorage.removeItem('univ.tips.seen')
+  TP.markSeen({ tip: { id: 'g-keys' }, pool: TP.GENERAL_TIPS.map((t) => t.id), restarted: false })
+  for (const id of pb) TP.markSeen({ tip: { id }, pool: pb, restarted: false })
+  const before = TP.readSeen()
+  TP.markSeen({ tip: { id: pb[1] }, pool: pb, restarted: true })
+  const after = TP.readSeen()
+  ok('  what has been seen is kept; a pool seen through starts again with the tip just shown, the others\' seen kept',
+    before.length === 1 + pb.length && after.includes('g-keys') && after.filter((x) => pb.includes(x)).join() === pb[1], JSON.stringify(after))
+  localStorage.removeItem('univ.tips.seen')
+
+  // ---- when
+  ok('when: the first 40 to 75 s after arriving, then one every 2½ to 4½ minutes, drawn at random; 15 s up; 10 s more when in the way',
+    JSON.stringify(TP.FIRST_TIP_MS) === '[40000,75000]' && JSON.stringify(TP.TIP_EVERY_MS) === '[150000,270000]'
+    && TP.TIP_SHOWN_MS === 15000 && TP.TIP_RETRY_MS === 10000
+    && TP.nextDelay([100, 200], () => 0) === 100 && TP.nextDelay([100, 200], () => 0.999999) === 200 && TP.nextDelay([100, 200], () => 0.5) === 150)
+  reset()
+  // signed in, for these (nobody signed in is the door: busy too — see THE DOOR)
+  const AU = await import('../src/lib/auth.js')
+  const realFetch = globalThis.fetch
+  globalThis.fetch = async () => ({ ok: true, status: 200, json: async () => ({ user: { id: 'u1', email: 'u@x.test', role: 'user' } }) })
+  await AU.loadSession()
+  globalThis.fetch = realFetch
+  const base = { ...S() }
+  const busyWhen = (patch) => TP.tipsBusy({ ...base, ...patch })
+  WTm.useWalkthrough.setState({ open: false })
+  const free = TP.tipsBusy(base)
+  WTm.useWalkthrough.setState({ open: true })
+  const tour = TP.tipsBusy(base)
+  WTm.useWalkthrough.setState({ open: false })
+  ok('  never in the way: not with the product screen, the sign-in box, an editor, Isolate, Preview, a drag or the walkthrough up',
+    !free && tour && ['landing', 'signIn', 'focusAsk', 'preview', 'dragFrom'].every((k) => busyWhen({ [k]: k === 'landing' ? 'logo' : true }))
+    && busyWhen({ editId: 'x' }) && busyWhen({ focusId: 'x' }))
+  ok('  nor with the tab out of sight or any modal dialog up (a viewer, the table picker)',
+    /if \(document\.hidden\) return true/.test(rd('src/lib/tips.js')) && /document\.querySelector\('\[role="dialog"\]\[aria-modal="true"\]'\)/.test(rd('src/lib/tips.js')))
+
+  // ---- on and off
+  localStorage.removeItem('univ.tips.off')
+  const T = TP.useTips
+  T.setState({ on: true, shown: { tip: { id: 'x' } }, ask: 0 })
+  T.getState().setOn(false)
+  const offState = { ...T.getState() }
+  const kept = localStorage.getItem('univ.tips.off')
+  T.getState().setOn(true)
+  ok('on to start with; Turn tips off hides the one up and is kept; on again asks for one at once',
+    TP.readTipsOn() === true && !offState.on && offState.shown === null && kept === '1' && T.getState().on && T.getState().ask === 1
+    && localStorage.getItem('univ.tips.off') === null)
+
+  // ---- the card and the light bulb
+  const tpu = rd('src/ui/TipPopup.jsx')
+  ok('the card: over the view\'s corner, above the hardware note; a due tip that meets something in the way waits and looks again',
+    /<HardwareNote \/>\s*(\{\}\s*)*<TipPopup \/>/.test(rd('src/App.jsx')) && /style=\{\{ bottom: notePlace\(strip\) \+ 40 \}\}/.test(tpu)
+    && /if \(tipsBusy\(\)\) \{ next\.current = setTimeout\(tick, TIP_RETRY_MS\); return \}/.test(tpu))
+  ok('  the first drawn when tips come on; away by itself after a while, never while held; the next drawn once it is gone',
+    /if \(on\) schedule\(FIRST_TIP_MS\)/.test(tpu) && /if \(held\.current\) \{ away\.current = setTimeout\(go, 2000\); return \}/.test(tpu)
+    && /away\.current = setTimeout\(go, TIP_SHOWN_MS\)/.test(tpu) && /if \(useTips\.getState\(\)\.on\) schedule\(TIP_EVERY_MS\)/.test(tpu))
+  ok('  Next tip, ×, Turn tips off; heard by a screen reader; what was shown marked seen',
+    /data-tip-next onClick=\{present\}/.test(tpu) && /data-tip-close/.test(tpu) && /data-tip-off onClick=\{\(\) => useTips\.getState\(\)\.setOn\(false\)\}/.test(tpu)
+    && /role="status"/.test(tpu) && /aria-live="polite"/.test(tpu) && /markSeen\(picked\)/.test(tpu))
+  ok('  the test hook in development only', /if \(!import\.meta\.env\?\.DEV\) return undefined\s*window\.__tipsTick = tick/.test(tpu))
+  const tb = rd('src/ui/TopBar.jsx')
+  ok('the light bulb in the top bar: lit while on, it turns them off and on',
+    /<TipsButton \/>/.test(tb) && /data-tips-toggle/.test(tb) && /aria-pressed=\{on\}/.test(tb) && /onClick=\{\(\) => useTips\.getState\(\)\.setOn\(!on\)\}/.test(tb))
+  ok('  and the bar\'s message keeps room: Walkthrough an icon below 1600 px, the message whole on hover',
+    /<span className="hidden min-\[1600px\]:inline">Walkthrough<\/span>/.test(tb) && /title=\{msg\} data-bar-msg/.test(tb))
+}
+
+section('THE TILE EDITOR\'S BLOCK PICKER: EACH TILE IN ITS OWN SHAPE')
+{
+  // Shown: "the tile icon is not showing correctly" — a 1 × 1 block's one
+  // tile drawn as a wide strip in the editor, every cell 28 px tall and
+  // sharing the panel's width.
+  const te = codeOf(fs.readFileSync('src/ui/TileEditor.jsx', 'utf8')).replace(/\r/g, '')
+  ok('each cell keeps the tile\'s proportions (from its size), at most TILE_CELL_PX tall; a wide block shrinks them to fit',
+    /export const TILE_CELL_PX = 44/.test(te) && /const \[tw, th\] = String\(p\.size \?\? ''\)\.split\('x'\)\.map\(Number\)/.test(te)
+    && /const aspect = tw > 0 && th > 0 \? tw \/ th : 1/.test(te) && /const cellW = Math\.round\(TILE_CELL_PX \* aspect\)/.test(te)
+    && /gridTemplateColumns: `repeat\(\$\{cols\}, minmax\(0, \$\{cellW\}px\)\)`/.test(te) && /aspectRatio: `\$\{aspect\}`/.test(te))
+  ok('  no fixed height left to stretch it, and the picture centred in its cell',
+    !/relative h-7 rounded/.test(te) && /backgroundSize: 'cover', backgroundPosition: 'center'/.test(te))
+}
+
+section('THE CEILING TILES\' X × Y: NO 1 × N')
+{
+  // Asked for: "remove the 1*X variant from X Y thing in ceiling tiles".
+  const tp = codeOf(fs.readFileSync('src/ui/TablePicker.jsx', 'utf8')).replace(/\r/g, '')
+  const tf = codeOf(fs.readFileSync('src/ui/TileFields.jsx', 'utf8')).replace(/\r/g, '')
+  ok('the tiles\' Presets leave out the single lines, 1 × n and n × 1 — where anything else is left',
+    /export function withoutLines\(blocks\) \{\s*const kept = blocks\.filter\(\(b\) => b\.c > 1 && b\.r > 1\)\s*return kept\.length \? kept : blocks\s*\}/.test(tp)
+    && /const blocks = lines \? every : withoutLines\(every\)/.test(tp) && /lines=\{lines\}/.test(tp)
+    && /lines=\{false\}/.test(tf))
+  // the same rule, run: every tile count the rules allow still has a choice
+  const T = await import('../src/lib/tiles.js')
+  const blocksOf = (n, span) => { const o = []; for (let c = 1; c <= span; c++) if (n % c === 0 && n / c <= span) o.push({ c, r: n / c }); return o }
+  const without = (bl) => { const k = bl.filter((b) => b.c > 1 && b.r > 1); return k.length ? k : bl }
+  const counts = Object.values(T.TILE_COUNT_RULES).flatMap((r) => [1, 2, 3, 4, 5, 6].map((k) => r.min + (k - 1) * r.step))
+  ok('  every count the tile rules allow still has a block to pick, none a single line',
+    counts.every((n) => { const k = without(blocksOf(n, 24)); return k.length > 0 && k.every((b) => b.c > 1 && b.r > 1) }), counts.join(','))
+}
+
+section('THE DOOR: SIGN IN OR SIGN UP TO USE IT; A NEW ACCOUNT SHOWN ROUND')
+{
+  // Asked for: "make it like u HAVE to sign in / sign up to access the
+  // configurator ... and then open walkthrough for new users automatically".
+  const rd = (f) => codeOf(fs.readFileSync(f, 'utf8')).replace(/\r/g, '')
+  const app = rd('src/App.jsx'), box = rd('src/ui/SignIn.jsx')
+  ok('nobody signed in: the door over all of it — a plain page until the server answers, then the sign-in box',
+    /const status = auth\(\)\.status\s*const door = status !== 'in'/.test(app) && /const behind = landing \|\| signingIn \|\| door/.test(app)
+    && /\{door && \(status === 'unknown' \? <DoorWait \/> : <SignIn required \/>\)\}/.test(app)
+    && /useSyncExternalStore\(subscribeAuth, authVersion, authVersion\)/.test(app))
+  ok('  everything behind it inert, the product screen too; no key reaches the ceiling',
+    (app.match(/inert=\{behind \? true : undefined\}/g) ?? []).length === 2 && /inert=\{signingIn \|\| door \? true : undefined\}/.test(app)
+    && (app.match(/auth\(\)\.status !== 'in'\) return/g) ?? []).length === 2)
+  ok('  the box as the door: no \u00d7, and neither Esc nor a click beside it closes it',
+    /export default function SignIn\(\{ required = false \}\)/.test(box) && /const close = required \? \(\) => \{\} : closeBox/.test(box)
+    && /\{!required && <button/.test(box) && /data-signin-door=\{required \? '' : undefined\}/.test(box))
+  ok('  it says what it is for — to use the configurator — and says so when the server cannot be reached',
+    /'Sign in to use the Ceiling Configurator\.'/.test(box) && /Create an account to use the Ceiling Configurator\./.test(box)
+    && /\{required && !error && auth\(\)\.offline && \(/.test(box))
+  ok('signing out brings it back: the door is whoever is not signed in', /const door = status !== 'in'/.test(app))
+  ok('tips wait behind it', /if \(auth\(\)\.status !== 'in'\) return true/.test(rd('src/lib/tips.js')))
+
+  // ---- a new account, shown round
+  if (!globalThis.localStorage) {
+    const m = new Map()
+    globalThis.localStorage = { getItem: (k) => (m.has(k) ? m.get(k) : null), setItem: (k, v) => m.set(k, String(v)), removeItem: (k) => m.delete(k) }
+  }
+  const WT = await import('../src/lib/walkthrough.js')
+  WT.clearTourDue()
+  const none = WT.tourDueFor('u1')
+  WT.markTourDue('u1')
+  const mine = WT.tourDueFor('u1'), theirs = WT.tourDueFor('u2')
+  WT.clearTourDue()
+  ok('an account made here marks the walkthrough due — for that account, in this browser — until it has started',
+    !none && mine && !theirs && !WT.tourDueFor('u1') && /if \(joining\) markTourDue\(auth\(\)\.user\?\.id\)/.test(box))
+  ok('  it starts by itself once the configurator is in front of them — signed in, past the product screen, no box up — and is then no longer due',
+    /if \(door \|\| landing \|\| signingIn\) return undefined\s*if \(!tourDueFor\(auth\(\)\.user\?\.id\)\) return undefined/.test(app)
+    && /if \(useWalkthrough\.getState\(\)\.open\) return\s*clearTourDue\(\)\s*useWalkthrough\.getState\(\)\.start\(\)/.test(app)
+    && /\}, \[door, landing, signingIn\]\)/.test(app))
+}
+
+section('THE TECHNICAL SHEET, BY PRODUCT')
+{
+  // Asked for: "we also have to put techincal sheet in the top right in the
+  // toolbar ... the buttons will be according to the product", with the links.
+  const TS = await import('../src/lib/techSheets.js')
+  const rd = (f) => codeOf(fs.readFileSync(f, 'utf8')).replace(/\r/g, '')
+  const one = (type, params = {}) => TS.techSheetsFor({ type, params }).map((x) => x.url)
+  ok('each product\'s own sheet: the links given, as given',
+    one('pebble')[0] === 'https://www.dropbox.com/scl/fi/cat98akekphcynex7d1af/Pebble-Cloud.pdf?rlkey=1eb9xp4wzgv11xv1ajs5vh9y2&st=vqewap5l&e=1&dl=0'
+    && one('baffles')[0] === 'https://www.dropbox.com/scl/fo/lv3koggg3sa9hx82jl14s/ANfg09tR52G_ITg2cVkvcdQ?rlkey=z733smsmpndripch41akhbm11&st=xlt5uhih&e=1&dl=0'
+    && one('fly')[0] === 'https://www.dropbox.com/scl/fi/8sjdyl14txk4mp36qkrcw/Fly.pdf?rlkey=vm7mjuppijgljlmmqr6ii24my&st=0if6zzit&e=1&dl=0'
+    && one('clouds')[0] === 'https://www.dropbox.com/scl/fi/e9s3tvc2lnmlkislmj104/Geometric-Clouds.pdf?rlkey=60qdcw08vug2j887o1e0v0brt&st=8zop8uj0&e=1&dl=0'
+    && ['pebble', 'baffles', 'fly', 'clouds'].every((t) => one(t).length === 1))
+  ok('  a ceiling tile\'s by its VMT Print Series: Arte, Wood Perforations, Nest',
+    JSON.stringify(one('tiles', { category: 'arte' })) === '["https://catalog.univicoustic.com/arteseries"]'
+    && JSON.stringify(one('tiles', { ttype: 'CT2' })) === '["https://catalog.univicoustic.com/arteseries"]'
+    && JSON.stringify(one('tiles', { category: 'perforated', ttype: 'perforated' })) === '["https://catalog.univicoustic.com/woodperforation"]'
+    && JSON.stringify(one('tiles', { category: 'CT7', ttype: 'CT7' })) === '["https://catalog.univicoustic.com/nestseries"]')
+  ok('  Wood Classics (no sheet given), or no series yet: all three of the tiles\'; nothing for a product without one',
+    one('tiles', { category: 'wood-classic', ttype: 'wood-classic' }).length === 3 && one('tiles', {}).length === 3
+    && one('statement').length === 0 && TS.techSheetsFor(null).length === 0)
+  const tb = rd('src/ui/TopBar.jsx')
+  ok('the button in the top bar, beside Walkthrough: one sheet a link in a new tab; several a short list, hung outside the bar so it is not clipped',
+    /<TechSheetButton \/>\s*<WalkthroughButton \/>/.test(tb) && /const sheets = techSheetsFor\(brush\)/.test(tb)
+    && /<a href=\{s\.url\} target="_blank" rel="noopener noreferrer" data-tech-sheet=\{s\.id\}/.test(tb)
+    && /\{open && at && createPortal\(/.test(tb) && /data-tech-sheet-menu style=\{\{ position: 'fixed', top: at\.top, right: at\.right \}\}/.test(tb)
+    && /target="_blank" rel="noopener noreferrer" data-tech-sheet-item=\{s\.id\}/.test(tb))
+  ok('  its word from 1600 px, as Walkthrough\'s; named for a screen reader below that',
+    /const word = <span className="hidden min-\[1600px\]:inline">Technical sheet<\/span>/.test(tb) && /aria-label=\{`Technical sheet — \$\{s\.label\}`\}/.test(tb))
+}
+
+// ---------------------------------------------------------------------------
+section('CEILING TILES: THE QUANTITY IS HOW MANY TO PLACE NOW — THE TOTAL HELD ELIGIBLE; THE PICTURE IN THE TILE\'S SHAPE')
+{
+  // "some glitch is happenin, suppose some tiles are placed lets say 16, and
+  // then i selected 40 as quantity and then placed it and then i selected 16"
+  // — then, told it was held to what was up: "no the quantity flow wouldnt be
+  // like that, even if there are 40 on ceiling, u can still place lesser
+  // quantities, it should just be that the total should be eligible".
+  const T = await import('../src/lib/tiles.js')
+  const full = { grid: 24, gridColour: 'black', size: '1200x600', thickness: 25, ttype: 'wood-classic', wood: 'WD-NC-05' }
+  ok('a quantity held so the total with it may be: none up, 8, 16 … of 600 × 600; 40 up, 16 stays 16 (56); 7 up, 8 becomes 9 (16) and 1 stays 1 (8); 600 × 1200 with 40 up, 4 stays 4 (44)',
+    T.tileQuantity(16, '600x600', 40) === 16 && T.tileQuantity(10, '600x600', 40) === 16 && T.tileQuantity(8, '600x600', 7) === 9
+    && T.tileQuantity(1, '600x600', 7) === 1 && T.tileQuantity(4, '1200x600', 40) === 4 && T.tileQuantity(2, '1200x600', 40) === 4
+    && T.tileQuantity(4, '600x600', 0) === 8 && T.tileQuantity(9, '600x600', 0) === 16 && T.tileQuantity(4, '1200x600', 0) === 8
+    && (T.tileQuantity(5000, '600x600', 7) + 7) % 8 === 0 && T.tileQuantity(5000, '600x600', 7) <= T.TILE_QUANTITY_MAX)
+  ok('  the batch: counted from where it was set — placed, left, and the total it stops at; a delete below where it started counts from there',
+    JSON.stringify(T.tileBatch({ size: '600x600', quantity: 16, quantityFrom: 40 }, 48)) === '{"quantity":16,"from":40,"placed":8,"left":8,"total":56}'
+    && T.tileBatch({ size: '600x600', quantity: 16, quantityFrom: 40 }, 30).left === 16 && T.tileBatch({ size: '600x600', quantity: null }, 8) === null)
+  reset()
+  S().setProduct('tiles')
+  // room for six 4 × 4s of 600 × 1200 (4.8 × 2.4 m each)
+  S().setCeiling({ w: 20, l: 20 })
+  const spot = (k) => { const g = S().grid(); return [Math.round(g.cols * (0.05 + 0.3 * (k % 3))), Math.round(g.rows * (0.05 + 0.3 * Math.floor(k / 3)))] }
+  S().setBrush({ ...full, quantity: 16, cols: 4, rows: 4 })
+  const a = S().placeAt(...spot(0))
+  S().setBrush({ quantity: 40 })
+  const b40 = T.tileBatch(S().brush.params, T.tilesOnCeiling(S().items, '1200x600'))
+  S().setBrush({ cols: 4, rows: 4 })
+  const p1 = S().placeAt(...spot(1))
+  const p2 = S().placeAt(...spot(2))
+  S().setBrush({ cols: 2, rows: 4 })
+  const p3 = S().placeAt(...spot(3))
+  const up = T.tilesOnCeiling(S().items, '1200x600')
+  const done = T.tileBatch(S().brush.params, up)
+  S().setBrush({ quantity: 16 })
+  const b16 = T.tileBatch(S().brush.params, up)
+  S().setBrush({ cols: 4, rows: 4 })
+  const p4 = S().placeAt(...spot(4))
+  const after = T.tileBatch(S().brush.params, T.tilesOnCeiling(S().items, '1200x600'))
+  ok('as reported: 16 placed; 40 set and placed — 40 more, 56 up; then 16 set: 16 more may go, a 4 × 4 goes up (72), the 16 all placed',
+    !!a && b40.quantity === 40 && b40.from === 16 && !!p1 && !!p2 && !!p3 && up === 56 && done.left === 0
+    && b16.quantity === 16 && b16.from === 56 && b16.left === 16 && !!p4 && T.tilesOnCeiling(S().items, '1200x600') === 72 && after.left === 0,
+    JSON.stringify({ b40, up, done, b16, after }))
+  S().setBrush({ quantity: 16 })
+  ok('  the same number set again starts again from there: 16 more', T.tileBatch(S().brush.params, 72).left === 16 && S().brush.params.quantityFrom === 72)
+  reset()
+  S().setProduct('tiles')
+  S().setBrush({ ...full, size: '600x600', quantity: 8, cols: 2, rows: 4 })
+  S().placeAt(...at(30, 30))
+  S().removeMany([S().items[0].id])
+  S().setBrush({ quantity: 8 })
+  ok('  600 × 600 with 7 up (one deleted): a quantity of 8 is taken to 9, so the total comes to 16',
+    S().brush.params.quantity === 9 && S().brush.params.quantityFrom === 7)
+  reset()
+  const st = codeOf(fs.readFileSync('src/lib/store.js', 'utf8'))
+  const tf = codeOf(fs.readFileSync('src/ui/TileFields.jsx', 'utf8'))
+  const tp = codeOf(fs.readFileSync('src/ui/TablePicker.jsx', 'utf8'))
+  ok('  held in the store as it is set, or the size changes, from the tiles up then; the stepper starts at the least that may go now; all placed, "Place 16 more"',
+    /if \(next\.quantity != null && \('quantity' in patch \|\| 'size' in patch\)\) \{\s*const size = next\.size \?\? DEFAULT_TILE_SIZE\s*const from = tilesOnCeiling\(s\.items, size\)\s*const asked = 'quantity' in patch \? patch\.quantity : base\.quantity\s*next = \{ \.\.\.next, quantityFrom: from, quantity: tileQuantity\(asked, size, from\) \}/.test(st)
+    && /const firstNow = tileFirstBlock\(rule, onCeiling\)/.test(tf)
+    && /startAt=\{firstNow\}\s*min=\{firstNow\} max=\{TILE_QUANTITY_MAX\} step=\{rule\.step\}/.test(tf)
+    && /data-tiles-quantity-again\s*onClick=\{\(\) => onChange\(\{ quantity: again \}\)\}/.test(tf)
+    && /const again = quantity == null \? null : tileQuantity\(quantity, p\.size \?\? DEFAULT_TILE_SIZE, onCeiling\)/.test(tf))
+  ok('nothing to place: said in the room the presets take, not a red line over an empty box',
+    /<div data-picker-no-presets className="flex h-full flex-col items-center justify-center[^"]*">\s*<span[^>]*>\{`No \$\{many\} to place now`\}<\/span>/.test(tp))
+  ok('the picture in the tile\'s own shape: 600 × 1200 twice as wide as deep, 600 × 600 square, square until the size is chosen',
+    T.tileAspect({ size: '1200x600' }) === 2 && T.tileAspect({ size: '600x600' }) === 1 && T.tileAspect({}) === 1
+    && T.tileAspect({ size: '1200x600' }, { x: 1200, z: 600 }) === 2
+    && /aspect=\{tileAspect\(p, mod\)\}/.test(tf)
+    && /\{tab !== 'custom' && <BlockPreview block=\{shown \?\? sel\} good=\{good\} uid=\{uid\} measure=\{measure\} aspect=\{aspect\} \/>\}/.test(tp)
+    && /const py = previewPitch\(c \* aspect, r, w, h\)\s*const px = py \* aspect/.test(tp)
+    && /<pattern id=\{`\$\{uid\}-pv`\} width=\{px\} height=\{py\}/.test(tp))
+  // and a long-tile block still fits its picture whole
+  const num = (k) => Number(tp.match(new RegExp(`const ${k} = (\\d+)`))?.[1])
+  const [CONTENT, PREVIEW_H, PREVIEW_PAD, CAPTION_H, CAPTION_GAP] = ['CONTENT', 'PREVIEW_H', 'PREVIEW_PAD', 'CAPTION_H', 'CAPTION_GAP'].map(num)
+  const previewPitch = new Function(`return ${tp.match(/export function previewPitch\(c, r, w, h\) \{[\s\S]*?\n\}/)[0].replace('export ', '')}`)()
+  const w = CONTENT - 2 * PREVIEW_PAD
+  const h = PREVIEW_H - 2 * PREVIEW_PAD - CAPTION_H - CAPTION_GAP
+  const over = []
+  for (const [cc, rr] of [[4, 1], [1, 4], [4, 4], [2, 4], [12, 10], [1, 120], [120, 1], [40, 50], [1, 1]]) {
+    const py = previewPitch(cc * 2, rr, w, h)
+    const px = py * 2
+    const p = Math.min(px, py)
+    const gap = p >= 14 ? 3 : p >= 7 ? 2 : p >= 4 ? 1 : 0
+    if (cc * px - gap > w + 0.01 || rr * py - gap > h + 0.01) over.push(`${cc}x${rr}`)
+  }
+  ok('  every 600 × 1200 block fits its picture whole, two units across a tile', over.length === 0, over.join(', '))
+}
+
+// ---------------------------------------------------------------------------
+section('CLOUDS PRESETS: REPLACE THE CEILING, OR ADD TO IT; DESIGNER TEXTILE FABRICS ZOOM')
+{
+  // "in clouds presets, when they are clicking a preset, it should ask if you
+  // want to replace the enitre ceiling with it or u just want to add it as
+  // another set with the existing ceiling"; "the fabric in designer textile
+  // also needs to have the zoomed popup".
+  reset()
+  S().setProduct('clouds')
+  const first = S().applyPreset('cloud-green-hive')
+  const before = S().items.map((i) => i.id)
+  const added = S().applyPreset('cloud-green-trio', { add: true })
+  const kept = before.every((id) => S().items.some((i) => i.id === id))
+  const g = S().grid()
+  const clear = S().items.every((x, i) => S().items.every((y, j) => i >= j || !(x.groupId !== y.groupId) || !overlaps(footprint(x, g), footprint(y, g))))
+  ok('added: the sets up are kept, the preset whole beside them — moved to where it fits, clear of them — as a group of its own',
+    first.placed > 0 && added.placed === 3 && added.skipped === 0 && kept && S().items.length === before.length + 3
+    && S().groups.length === 2 && clear, JSON.stringify({ first, added, groups: S().groups.length, n: S().items.length, kept, clear }))
+  const St2 = await import('../src/lib/store.js')
+  ok('  the nearest place it fits, whole; none on a ceiling with no room',
+    (() => {
+      const one = [{ id: 'a', type: 'clouds', cell: [0, 0], ci: 100, cj: 100, rot: 0, params: {} }]
+      const mini = { ...g, cols: 300, rows: 100 }
+      const moved = St2.presetBeside(one, [{ id: 'b', type: 'clouds', cell: [0, 0], ci: 100, cj: 100, rot: 0, params: {} }], mini)
+      const none = St2.presetBeside(one, [{ id: 'b', type: 'clouds', cell: [0, 0], ci: 300, cj: 100, rot: 0, params: {} }], mini)
+      return moved && moved[0].cell[0] >= 100 && moved[0].cell[1] === 0 && none === null
+    })())
+  S().applyPreset('cloud-green-trio')
+  ok('  replaced: only the preset\'s own', !before.some((id) => S().items.some((i) => i.id === id)) && S().groups.length === 1)
+  reset()
+  const car = codeOf(fs.readFileSync('src/ui/PresetCarousel.jsx', 'utf8'))
+  ok('  the clouds\' bar asks, with something up — Replace, Add or Cancel; on an empty ceiling it just places',
+    /if \(product === 'clouds' && items\.length\) \{ setAsking\(k\); return \}/.test(car)
+    && /data-preset-replace[^>]*onClick=\{\(\) => runPreset\(asked\.key\)\}/.test(car)
+    && /data-preset-add[^>]*onClick=\{\(\) => runPreset\(asked\.key, true\)\}/.test(car)
+    && /const \{ placed, skipped \} = applyPreset\(k, \{ add \}\)/.test(car))
+  const tcp = codeOf(fs.readFileSync('src/ui/TextileColourPicker.jsx', 'utf8'))
+  ok('the Designer Textile fabrics zoom on hover, as the colours do, named',
+    /data-zoom-label=\{`\$\{f\} · \$\{shadeId\}`\}[\s\S]{0,200}className=\{`swatch-zoom block aspect-square w-full rounded/.test(tcp)
+    && /className=\{`\$\{SWATCH\} \$\{/.test(tcp))
 }
 
 // ---------------------------------------------------------------------------

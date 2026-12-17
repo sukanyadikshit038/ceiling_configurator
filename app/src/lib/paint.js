@@ -29,8 +29,8 @@
 // survives it. The only rules here are the user's: which product a paint may go
 // on, and that a picked tile keeps its size.
 
-import { COLOUR_FAMILIES, BAFFLE_TYPES, MODEL_FIN_FAMILIES, borrowsModel, finFinish, blendLabel } from './catalog.js'
-import { tileTypeOf, tileFinishOf, tileRangeMisfit, tileTypesOffered, TILE_SIZES } from './tiles.js'
+import { COLOUR_FAMILIES, BAFFLE_TYPES, modelFinFamilies, borrowsModel, finFinish, blendLabel, baffleSwatches } from './catalog.js'
+import { tileTypeOf, tileFinishOf, tileRangeMisfit, tileTypesOffered, TILE_SIZES, tileCountOk, tileCountWhy, reconcileTile } from './tiles.js'
 import { CLOUD_FAMILIES } from './clouds.js'
 import { FLY_OWN_FAMILIES, FLY_FABRICS, flyColourAt } from './fly.js'
 import { PEBBLE_OWN_FAMILIES, PEBBLE_FABRICS, pebbleColourAt } from './pebble.js'
@@ -52,9 +52,9 @@ const TILE_FACE = ['wood', 'perforation', 'textile', 'pattern']
 const PLURAL = { tiles: 'ceiling tiles', baffles: 'baffles', clouds: 'clouds', fly: 'Flys', pebble: 'Pebbles' }
 const ONE = { tiles: 'a tile block', baffles: 'a baffle', clouds: 'a cloud', fly: 'a Fly', pebble: 'a Pebble' }
 
-/** The colour families a baffle set can wear: a type's, or an imported model's. */
+/** The colour families a baffle set can wear: its type's — a model on its type's own file too (modelFinFamilies). */
 export const baffleFamiliesOf = (p) => (p?.model && !borrowsModel(p)
-  ? MODEL_FIN_FAMILIES
+  ? modelFinFamilies(p)
   : BAFFLE_TYPES[p?.btype]?.families ?? [])
 
 /** Which colour families a product offers, for a given set of it. */
@@ -186,15 +186,6 @@ function withoutFinFinishes(finOverrides) {
   return kept
 }
 
-/** Is a colour a real one of its family, as reconcile has it? */
-function swatchReal(family, colour) {
-  if (typeof colour === 'string' && colour.startsWith('fabric:')) return true
-  const fam = COLOUR_FAMILIES[family]
-  // Swatches not loaded yet: kept as written, as reconcile keeps them.
-  if (!fam?.swatches?.length) return true
-  return fam.swatches.some((s) => s.code === colour)
-}
-
 /**
  * Can this paint go on this set (or one of its fins or tiles), and what does it
  * change? `reconcileOf(type)` is the product's own reconcile, passed in by the
@@ -235,6 +226,12 @@ export function paintFor(paint, item, reconcileOf, part = null) {
   if (item.type !== 'tiles' && !familiesOn(item).includes(f.family)) {
     return { ok: false, why: `${familyName(f.family)} isn't offered on ${targetName(item)}.` }
   }
+  // ...nor a colour outside the part of a family a baffle type offers: VMT's
+  // Wood Classic is the collection sheet's eight codes (baffleSwatches)
+  if (item.type === 'baffles' && !(p.model && !borrowsModel(p)) && BAFFLE_TYPES[p.btype]?.swatchCodes?.[f.family]
+    && !baffleSwatches(p.btype, f.family).some((s) => s.code === f.colour)) {
+    return { ok: false, why: `${f.colour} isn't offered in ${familyName(f.family)} on ${BAFFLE_TYPES[p.btype].label}.` }
+  }
 
   // --- tiles: the size, then the range ------------------------------------------
   if (item.type === 'tiles') {
@@ -248,6 +245,12 @@ export function paintFor(paint, item, reconcileOf, part = null) {
         ok: false,
         why: `One tile can't change range — this block is ${tileTypeOf(p.ttype).label}. Paint the whole block on the ceiling instead.`,
       }
+    }
+    // A range whose blocks are not this block's count: a 1 x 1 printed block
+    // painted Wood Classic would be one tile of a range sold 8 at least.
+    if (part == null && f.ttype && f.ttype !== p.ttype && tileCountOk(p, Infinity)) {
+      const why = tileCountWhy(reconcileTile({ ...p, ttype: f.ttype }), Infinity)
+      if (why) return { ok: false, why: `${tileTypeOf(f.ttype).label}: this block is ${why}.` }
     }
   }
   if (item.type === 'fly' && f.family === 'designer-textiles' && !FLY_FABRICS.includes(f.colour)) {
@@ -264,10 +267,10 @@ export function paintFor(paint, item, reconcileOf, part = null) {
     return { ok: false, why: 'A Pebble\'s Designer Textiles are the ten FB3 shades the Fly comes in, and this is not one of them.' }
   }
   // One pebble keeps its Pebble's series, as one tile keeps its block's range.
-  if (item.type === 'pebble' && part != null && f.family !== (p.family ?? 'pet-solid')) {
+  if (item.type === 'pebble' && part != null && f.family !== (p.family ?? 'designer-textiles')) {
     return {
       ok: false,
-      why: `One pebble can't change series — this Pebble is ${familyName(p.family ?? 'pet-solid')}. Paint the whole Pebble (right click) instead.`,
+      why: `One pebble can't change series — this Pebble is ${familyName(p.family ?? 'designer-textiles')}. Paint the whole Pebble (right click) instead.`,
     }
   }
 
@@ -285,10 +288,11 @@ export function paintFor(paint, item, reconcileOf, part = null) {
       patch = { ...f, tileOverrides: {} }
     }
   } else if (item.type === 'baffles') {
+    // ONE FIN TAKES NO PAINT. Its only setting of its own is its suspension
+    // height — "we shouldn't be allowed to change anything other than the
+    // suspension of a single fin" — so a set is painted whole, or not at all.
     if (part != null) {
-      if (!swatchReal(f.family, f.colour)) return { ok: false, why: `${f.colour} isn't a ${familyName(f.family)} colour.` }
-      const ov = p.finOverrides?.[part] ?? {}
-      patch = { finOverrides: { ...(p.finOverrides ?? {}), [part]: { ...ov, family: f.family, colour: f.colour } } }
+      return { ok: false, why: 'One fin can\'t be painted on its own — only its suspension height is its own. Paint the whole set instead.' }
     } else {
       patch = {
         family: f.family,
@@ -398,7 +402,8 @@ export function customFinishes() {
   const out = []
   const takers = new Map()
   const add = (fam, who) => { if (!takers.has(fam)) takers.set(fam, []); if (!takers.get(fam).includes(who)) takers.get(fam).push(who) }
-  for (const bt of Object.values(BAFFLE_TYPES)) for (const fam of bt.families ?? []) add(fam, `${bt.label} baffles`)
+  // the types offered only: not Box and Embossed (`withdrawn`)
+  for (const bt of Object.values(BAFFLE_TYPES).filter((t) => !t.withdrawn)) for (const fam of bt.families ?? []) add(fam, `${bt.label} baffles`)
   for (const fam of CLOUD_FAMILIES) add(fam, 'clouds')
   for (const fam of FLY_OWN_FAMILIES) add(fam, fam === 'designer-textiles' ? 'Fly (its ten FB3 shades)' : 'Fly')
   for (const fam of PEBBLE_OWN_FAMILIES) add(fam, fam === 'designer-textiles' ? 'Pebble (the Fly\'s ten FB3 shades)' : 'Pebble')

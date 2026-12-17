@@ -14,9 +14,14 @@
 // something is finally put behind `admin`, the check that matters will be the
 // one on the server — this copy only decides what is worth drawing.
 //
-// Nothing is gated yet, by the way: signing in is required to reach the app,
-// and the role is carried and shown. The gates come when there is something
-// behind them.
+// SIGNING IN IS FOR SAVING. The configurator opens for anybody — designing,
+// downloading and Copy link need no account — and an account is asked for
+// only to keep a draft (lib/drafts.js), when Save draft or Sign in is pressed
+// (ui/SignIn.jsx). It was a door in front of the whole app; asked for as "lets
+// go with no password login for now", decided with the user as "open, sign in
+// to save".
+
+import { API } from './api.js'
 
 const listeners = new Set()
 
@@ -56,12 +61,12 @@ function set(next) {
  *
  * `credentials: 'same-origin'` is the default for same-origin requests, but it
  * is written out because the API is only same-origin by arrangement — Vite
- * proxies /api in development and CloudFront does it in production. The day
- * somebody points this at another host, this line is where the failure is
- * explained rather than where it hides.
+ * proxies /ceiling/api in development and CloudFront does it in production.
+ * The day somebody points this at another host, this line is where the
+ * failure is explained rather than where it hides.
  */
 async function call(path, { method = 'GET', body } = {}) {
-  const res = await fetch(`/api/auth/${path}`, {
+  const res = await fetch(`${API}/auth/${path}`, {
     method,
     credentials: 'same-origin',
     headers: body ? { 'content-type': 'application/json' } : undefined,

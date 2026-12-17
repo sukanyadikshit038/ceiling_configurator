@@ -40,6 +40,8 @@
 
 import { useLayoutEffect, useRef, useState } from 'react'
 import { useStore } from '../lib/store.js'
+import { isSingleFly, singleFlyHalf, singleFlyCount, singleFlyBatchMin, singleFliesOn } from '../lib/fly.js'
+import { tileBatch, tilesOnCeiling, DEFAULT_TILE_SIZE } from '../lib/tiles.js'
 
 const GAP = 8
 
@@ -49,17 +51,52 @@ export default function PickNotice() {
   const spacePan = useStore((s) => s.spacePan)
   const setSpacePan = useStore((s) => s.setSpacePan)
   const placing = useStore((s) => s.tool === 'place')
+  // placing a copy taken with Ctrl/Cmd+C, and how many sets it is
+  const pasting = useStore((s) => (s.tool === 'paste' && s.clipboard ? s.clipboard.items.length : 0))
   const setTool = useStore((s) => s.setTool)
+  // SINGLE FLIES: how many of the batch are down — see flyBatch in the store.
+  const single = useStore((s) => s.brush.type === 'fly' && isSingleFly(s.brush.params))
+  // the batch being placed, or the one a click would start — as the store
+  // will size it, from what is on the ceiling already (lib/fly.js)
+  const batchTotal = useStore((s) => s.flyBatch?.total
+    ?? singleFlyCount(s.brush.params?.batch, singleFlyBatchMin(singleFliesOn(s.items))))
+  const batchPlaced = useStore((s) => (s.flyBatch ? s.items.filter((it) => it.batchId === s.flyBatch.id).length : 0))
+  const mirroredPlaced = useStore((s) => (s.flyBatch ? s.items.filter((it) => it.batchId === s.flyBatch.id && it.params.mirrored).length : 0))
+  // CEILING TILES: how many of the quantity are up — the order's total of the
+  // brush's size, laid in X x Y blocks (lib/tiles tileQuantity). Numbers, so
+  // the selectors settle.
+  // (a batch now: how many of the Quantity have gone up since it was set —
+  // tileBatch — as "a/b", a string, so the selector settles)
+  const tilesSize = useStore((s) => (s.brush.type === 'tiles' && s.brush.params?.size ? s.brush.params.size : null))
+  const tileCount = useStore((s) => {
+    if (s.brush.type !== 'tiles' || !s.brush.params?.size) return null
+    const b = tileBatch(s.brush.params, tilesOnCeiling(s.items, s.brush.params.size ?? DEFAULT_TILE_SIZE))
+    return b ? `${b.placed}/${b.quantity}` : null
+  })
+  const [tilesPlaced, tileQty] = tileCount ? tileCount.split('/').map(Number) : [0, null]
+  const flyNext = useStore((s) => s.flyNext)
+  const setFlyNext = useStore((s) => s.setFlyNext)
   const box = useRef(null)
   const [drop, setDrop] = useState(null)
+  // HALF AND HALF — which the next click places, and how many of each are down.
+  const half = singleFlyHalf(batchTotal)
+  const down = { normal: batchPlaced - mirroredPlaced, mirrored: mirroredPlaced }
+  // What the next click really places: the kind asked for, or the other once its half is down.
+  const nextKind = down[flyNext] >= half ? (flyNext === 'normal' ? 'mirrored' : 'normal') : flyNext
 
   const [kind, text, action, act] = preview
     ? ['preview', 'Preview is on — sets can\'t be hovered, selected or moved.', 'Turn off Preview', () => setPreview(false)]
     : spacePan
       ? ['space', 'Space is held — dragging pans the view, and sets can\'t be selected.', 'Release', () => setSpacePan(false)]
-      : placing
-        ? ['place', 'You\'re in Place mode — press Esc or', 'Exit Place', () => setTool('select')]
-        : [null]
+      : placing && single
+        ? ['place', `Single flies: ${batchPlaced} of ${batchTotal} placed, half of them mirrored — next:`, 'Stop', () => setTool('select')]
+        : placing && tilesSize && tileQty
+          ? ['place', `Ceiling tiles: ${tilesPlaced} of ${tileQty} placed — ${tileQty - tilesPlaced ? `${tileQty - tilesPlaced} more` : 'all placed'}. Esc or`, 'Exit Place', () => setTool('select')]
+        : placing
+          ? ['place', 'You\'re in Place mode — press Esc or', 'Exit Place', () => setTool('select')]
+          : pasting
+            ? ['paste', `Placing a copy${pasting > 1 ? ` of ${pasting} sets` : ''} — click the ceiling to put it down. Esc or`, 'Stop', () => setTool('select')]
+            : [null]
 
   // Measured, not guessed: the totals are as wide as their numbers, they come
   // and go with the sets (and with their own hide button), and the notice is
@@ -108,11 +145,36 @@ export default function PickNotice() {
       className="absolute left-1/2 top-3 z-[15] flex -translate-x-1/2 items-center gap-2 whitespace-nowrap rounded-full border border-line bg-surface/95 py-1 pl-3 pr-1 text-[11px] text-txt-2 shadow-md"
     >
       <span>{text}</span>
+      {kind === 'place' && single && (
+        // The next single fly: plain or mirrored, each with how many of its
+        // half are down. A kind whose half is placed is not offered.
+        <span className="flex overflow-hidden rounded-full border border-line" data-fly-next>
+          {['normal', 'mirrored'].map((k) => {
+            const full = down[k] >= half
+            const on = nextKind === k
+            return (
+              <button
+                key={k}
+                type="button"
+                data-fly-next-kind={k}
+                aria-pressed={on}
+                disabled={full}
+                onClick={() => setFlyNext(k)}
+                className={`px-2 py-0.5 text-[11px] font-medium tabular-nums transition-colors ${
+                  on ? 'bg-accent text-on-accent' : full ? 'text-txt-3' : 'text-txt-2 hover:bg-fill'}`}
+              >
+                {k === 'normal' ? 'Normal' : 'Mirrored'} {down[k]}/{half}
+              </button>
+            )
+          })}
+        </span>
+      )}
+      {kind === 'place' && single && <span>· Esc or</span>}
       <button
         type="button"
         data-pick-notice-action
         onClick={act}
-        title={kind === 'place' ? 'Leave Place (Esc)' : undefined}
+        title={kind === 'place' ? 'Leave Place (Esc)' : kind === 'paste' ? 'Stop placing copies (Esc)' : undefined}
         className="rounded-full bg-accent px-2.5 py-0.5 text-[11px] font-semibold text-on-accent hover:bg-accent-600"
       >
         {action}

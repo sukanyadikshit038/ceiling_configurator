@@ -29,8 +29,8 @@
 // prints").
 
 import * as THREE from 'three'
-import { cleanPieceTurns } from './pieceTurns.js'
-import { COLOUR_FAMILIES, CLOUD_HARDWARE_FINISH } from './catalog.js'
+import { cleanPieceTurns, planeNormal } from './pieceTurns.js'
+import { COLOUR_FAMILIES, CLOUD_HARDWARE_FINISH, EDGE_FINISH } from './catalog.js'
 import { catalogUrl, modelUrl } from './assets.js'
 import { hangersOf, FLY_FABRICS } from './fly.js'
 import { TEXTILE_SHEET, loadTextileSheet, panelFor } from './textiles.js'
@@ -240,8 +240,12 @@ export function pebbleYawOf(root) {
 // curve never comes close (their steepest slope is far from vertical), so a
 // shell keeps its colour right down to the band.
 
-/** The colour the edge band is painted. */
-export const PEBBLE_EDGE_COLOUR = '#ffffff'
+/**
+ * The colour the edge band is painted: soft white, as every cloud's edges are
+ * (EDGE_FINISH). It was pure white until "the edge lining and edges of all
+ * the clouds and pebble are to be soft white".
+ */
+export const PEBBLE_EDGE_COLOUR = EDGE_FINISH.hex
 
 /**
  * A triangle is EDGE when its normal is within this of horizontal: |n.y| below
@@ -360,13 +364,17 @@ export function pebbleOutlines(meshes, count) {
   const out = []
   for (let i = 0; i < count; i++) {
     const pts = []
+    const pts3 = []
     let lo = Infinity
     let hi = -Infinity
     for (const m of meshes) {
       if (m.userData.pebbleIndex !== i) continue
       const pos = m.geometry.attributes.position
       const step = Math.max(1, Math.ceil(pos.count / 4000))
-      for (let k = 0; k < pos.count; k += step) pts.push([pos.getX(k), pos.getZ(k)])
+      for (let k = 0; k < pos.count; k += step) {
+        pts.push([pos.getX(k), pos.getZ(k)])
+        pts3.push([pos.getX(k), pos.getY(k), pos.getZ(k)])
+      }
       lo = Math.min(lo, m.geometry.boundingBox.min.y)
       hi = Math.max(hi, m.geometry.boundingBox.max.y)
     }
@@ -381,6 +389,9 @@ export function pebbleOutlines(meshes, count) {
       index: i,
       ring,
       y: (lo + hi) / 2,
+      // its face as it hangs in the model — a Fly's wing leans 6.4° — so a
+      // turn's slope from the ceiling counts it (lib/pieceTurns slopeOf)
+      normal: planeNormal(pts3),
       centre: [(Math.min(...xs) + Math.max(...xs)) / 2, (Math.min(...zs) + Math.max(...zs)) / 2],
     })
   }
@@ -573,11 +584,12 @@ export function loadPebbleModel(id) {
 // ---------------------------------------------------------------------------
 
 /**
- * The series a Pebble is finished in: Solid Coloured PET, the range the PET
- * baffles come in; Designer Textiles, the Fly's cloth; and Statement Solution,
- * the collections supplied for it.
+ * The series a Pebble is finished in: Designer Textiles, the Fly's cloth; and
+ * Statement Solution, the collections supplied for it. NO SOLID PET: "in
+ * pebble, no solid pet". It was first, the range the PET baffles come in; a
+ * Pebble saved in it opens in Designer Textiles (PEBBLE_RESET_FINISH).
  */
-export const PEBBLE_FAMILIES = ['pet-solid', 'designer-textiles', 'statement-solution']
+export const PEBBLE_FAMILIES = ['designer-textiles', 'statement-solution']
 
 /**
  * The series an ORDINARY Pebble can wear — chosen in the panel, painted on,
@@ -587,15 +599,16 @@ export const PEBBLE_FAMILIES = ['pet-solid', 'designer-textiles', 'statement-sol
  * for now". A Pebble wears a Statement Solution texture only as a preset
  * (lib/pebblePresets.js); one mixed by hand is reset (reconcilePebble).
  */
-export const PEBBLE_OWN_FAMILIES = ['pet-solid', 'designer-textiles']
+export const PEBBLE_OWN_FAMILIES = ['designer-textiles']
 
 /**
  * What a Pebble mixed by hand in Statement Solution — saved before the
  * hand-picked textures were withdrawn — is given instead, as the user chose:
- * "reset them to default fabric". Solid PET Dune, as the Pebble field layout
- * is placed in.
+ * "reset them to default fabric". It was Solid PET Dune; with no PET on a
+ * Pebble now, the first of the Fly's ten Designer Textile shades — and a
+ * Pebble saved in PET is given it too.
  */
-export const PEBBLE_RESET_FINISH = Object.freeze({ family: 'pet-solid', colour: 'Dune' })
+export const PEBBLE_RESET_FINISH = Object.freeze({ family: 'designer-textiles', colour: FLY_FABRICS[0] })
 
 /**
  * Its Designer Textiles are the FLY'S — the ten FB3 shades, not all 275: asked
@@ -610,7 +623,7 @@ export const PEBBLE_FABRICS = FLY_FABRICS
  * fabric map has loaded and it is known; or Statement Solution's textures,
  * once its manifest has.
  */
-export const pebbleColours = (family = 'pet-solid') => (family === 'designer-textiles'
+export const pebbleColours = (family = 'designer-textiles') => (family === 'designer-textiles'
   ? PEBBLE_FABRICS.map((code) => ({ code, label: code, hex: panelFor(code)?.hex ?? '#8a8a8a' }))
   : family === 'statement-solution'
     ? COLOUR_FAMILIES['statement-solution']?.swatches ?? []
@@ -913,7 +926,8 @@ export async function pebbleStatementTexture(key, fit = PEBBLE_CLOTH) {
 export function defaultPebbleParams() {
   return {
     model: defaultPebbleModel(),
-    family: 'pet-solid',
+    // Designer Textiles, the one series of colours a Pebble has now
+    family: 'designer-textiles',
     colour: null,
     drop: PEBBLE_DROP.default,
     rot: 0,
@@ -1052,6 +1066,10 @@ export function reconcilePebble(p = {}) {
   if (own.family === 'statement-solution') {
     return reconcileOwn({ ...own, ...PEBBLE_RESET_FINISH, pebbleOverrides: {} })
   }
+  // and one saved in Solid PET, which a Pebble no longer comes in, the same
+  if (own.family === 'pet-solid') {
+    return reconcileOwn({ ...own, ...PEBBLE_RESET_FINISH, pebbleOverrides: {} })
+  }
   return reconcileOwn(own)
 }
 
@@ -1063,7 +1081,7 @@ function reconcileOwn(p = {}) {
     : pebbleFor(p.model) ? p.model : defaultPebbleModel()
   // The series asked for, or PET, which every Pebble was before there was a
   // choice; and a colour only of that series.
-  const family = PEBBLE_FAMILIES.includes(p.family) ? p.family : 'pet-solid'
+  const family = PEBBLE_FAMILIES.includes(p.family) ? p.family : 'designer-textiles'
   // A series whose list has not loaded keeps its colour as written — a
   // Statement Solution Pebble read before the manifest lands is not wiped.
   const known = pebbleColours(family).length > 0

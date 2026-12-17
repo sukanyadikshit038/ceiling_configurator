@@ -78,7 +78,9 @@ export default defineConfig({
     // it here; CloudFront does it in production.
     // Both go to the API: /api for accounts and the catalogue, /assets for the
     // model and texture files themselves until they move to their own bucket.
-    proxy: { '/api': toApi(), '/assets': toApi() },
+    // /ceiling/api is where the app calls the API (src/lib/api.js), here as in
+    // production. /api is the same endpoint, kept for anything still calling it.
+    proxy: { '/ceiling/api': toApi(), '/api': toApi(), '/assets': toApi() },
   },
   // A built bundle can be looked at without stopping the dev server, which is
   // the only way to check a change against production output while someone is

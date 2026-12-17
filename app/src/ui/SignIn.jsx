@@ -1,30 +1,49 @@
-// The door.
+// Signing in — THE DOOR to the configurator, and a box over it for saving.
+//
+// THE DOOR AGAIN: "make it like u HAVE to sign in / sign up to access the
+// configurator". Signed out, this is in front of everything (App, `required`):
+// no ×, no Escape, no click beside it — the configurator opens once there is
+// an account. An account made here marks the walkthrough due, so a new user
+// is shown round (lib/walkthrough, markTourDue). What follows is how it was
+// before, and is still how it behaves when asked for by Save draft:
+//
+// It was the door: a page in front of the whole app, which nobody got past
+// without an account. Asked for as "lets go with no password login for now"
+// and decided with the user as OPEN, SIGN IN TO SAVE: the configurator opens
+// for anybody, and this comes up only when an account is needed — Save draft
+// pressed while signed out, or Sign in in the bar (store.askSignIn). Signed
+// in, it goes away and what asked for it carries on: Save draft opens its
+// form as if pressed again.
 //
 // One form that does both jobs, because sign up and log in ask for exactly the
 // same two things and a person arriving does not yet know which one they are.
 // A link swaps the verb; nothing else about the form changes.
 //
-// It is deliberately plain. This is not a landing page — it is what stands
-// between somebody and the work, so the useful properties are that it says
-// what went wrong, does not lose what was typed, and cannot be submitted twice
-// by an impatient second click.
+// It is deliberately plain. The useful properties are that it says what went
+// wrong, does not lose what was typed, and cannot be submitted twice by an
+// impatient second click. Escape, the ×, or a click beside it closes it, and
+// the ceiling behind is exactly as it was.
 
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { useStore } from '../lib/store.js'
-import { logIn, signUp } from '../lib/auth.js'
+import { logIn, signUp, auth } from '../lib/auth.js'
+import { markTourDue } from '../lib/walkthrough.js'
 import { Button, Note } from './bits.jsx'
 
 const MIN_PASSWORD = 8
 
-export default function SignIn() {
+/** `required`: the door — nothing closes it but signing in. */
+export default function SignIn({ required = false }) {
   // THE SAME TWO ASSETS THE BAR PICKS BETWEEN. The logo is two colours, one of
   // them a near black that vanishes on the dark theme, so public/brand/ carries
   // a reversed variant with only the dark ink lifted and the brand orange left
-  // bit-for-bit. Read from the store rather than assumed light: the theme is
-  // not persisted, so a reload does arrive here on the house theme — but
-  // signing out without reloading does not, and that door would have had an
-  // invisible logo on it.
+  // bit-for-bit. Read from the store rather than assumed light: the theme can
+  // be switched before this is opened.
   const theme = useStore((s) => s.theme)
+  const ask = useStore((s) => s.signIn)
+  const closeBox = useStore((s) => s.closeSignIn)
+  // the door does not close: signing in is the only way past it
+  const close = required ? () => {} : closeBox
   const [mode, setMode] = useState('in')      // 'in' | 'up'
   const [email, setEmail] = useState('')
   const [password, setPassword] = useState('')
@@ -32,6 +51,18 @@ export default function SignIn() {
   const [error, setError] = useState(null)
 
   const joining = mode === 'up'
+
+  // Escape closes — spent here, so nothing behind hears it as well. Not while
+  // a request is out: its answer would land in a box that is gone.
+  useEffect(() => {
+    const key = (e) => {
+      if (e.key !== 'Escape') return
+      e.preventDefault()
+      if (!busy) close()
+    }
+    document.addEventListener('keydown', key)
+    return () => document.removeEventListener('keydown', key)
+  }, [busy, close])
 
   const submit = async (e) => {
     e.preventDefault()
@@ -47,46 +78,73 @@ export default function SignIn() {
     setBusy(true)
     const out = joining ? await signUp(email, password) : await logIn(email, password)
     setBusy(false)
-    // On success App re-renders on the session change and this component goes
-    // away — and the product screen comes up over the configurator. Here, and
-    // only here: a reload while signed in restores the session through /me and
-    // never passes this door, so it goes straight to the configurator, as the
-    // user decided ("right after signing in").
-    if (!out.ok) setError(out.error)
-    else useStore.getState().openLanding('signin')
+    if (!out.ok) { setError(out.error); return }
+    // A new account: the walkthrough is due, and starts by itself once the
+    // configurator is in front of them (App).
+    if (joining) markTourDue(auth().user?.id)
+    // Signed in: the box goes (the door with it, signed in), and what asked
+    // for it carries on.
+    const then = ask?.then
+    if (ask) closeBox()
+    then?.()
   }
 
   const field = 'h-9 w-full rounded-md border border-line bg-surface-2 px-2.5 text-[13px] '
     + 'text-txt outline-none focus:border-accent/60'
 
-  return (
-    <div className="flex min-h-screen items-center justify-center bg-surface px-4">
-      <form onSubmit={submit} className="w-full max-w-[320px] space-y-3.5">
-        {/* THE REAL WORDMARK, the one in the top left, rather than the name
-            typeset in the app's own font — this is the first thing anybody
-            sees of the product and it should be the brand, not an
-            approximation of it.
+  const why = required
+    ? (joining
+      ? 'Create an account to use the Ceiling Configurator. Your ceilings are kept in it, to open again later.'
+      : 'Sign in to use the Ceiling Configurator.')
+    : joining
+    ? 'Create an account to save your ceilings and open them again later.'
+    : ask?.why === 'save'
+      ? 'Sign in to save this ceiling to your drafts.'
+      : 'Sign in to save your ceilings and open them again later.'
 
-            Bigger than the bar's 16px because there is room and nothing to
-            compete with, and stacked over the product name the same way, so
-            the door and the bar behind it are recognisably one lockup. Left
-            aligned with the fields under it: a centred logo over a
-            left-aligned form is two decisions where one will do. */}
+  return (
+    <div
+      data-signin-backdrop
+      data-signin-door={required ? '' : undefined}
+      className={`fixed inset-0 z-[80] flex items-center justify-center px-4 ${required ? 'bg-scrim/60 backdrop-blur-sm' : 'bg-scrim/40'}`}
+      onMouseDown={(e) => { if (e.target === e.currentTarget && !busy) close() }}
+    >
+      <form
+        onSubmit={submit}
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="signin-title"
+        data-signin
+        className="relative w-full max-w-[340px] space-y-3.5 rounded-xl border border-line bg-surface p-5 shadow-2xl"
+      >
+        {!required && <button
+          type="button"
+          onClick={close}
+          disabled={busy}
+          aria-label="Close"
+          title="Close (Esc)"
+          className="absolute right-2.5 top-2.5 flex h-7 w-7 items-center justify-center rounded-md text-[16px]
+                     text-txt-3 transition-colors hover:bg-fill hover:text-txt disabled:opacity-40"
+        >
+          &times;
+        </button>}
+
+        {/* THE REAL WORDMARK, the one in the top left, stacked over the product
+            name the same way, so the box and the bar behind it are
+            recognisably one lockup. */}
         <div className="space-y-2">
           <div className="flex flex-col justify-center gap-[4px]">
             <img
               src={`${import.meta.env.BASE_URL}brand/wordmark${theme === 'dark' ? '-reversed' : ''}.png`}
               alt="UniVicoustic"
-              className="h-[22px] w-auto shrink-0 select-none self-start"
+              className="h-[20px] w-auto shrink-0 select-none self-start"
               draggable={false}
             />
             <span className="whitespace-nowrap text-[11px] font-medium uppercase tracking-[0.15em] text-txt-3">
               Ceiling Configurator
             </span>
           </div>
-          <div className="text-[11px] text-txt-3">
-            {joining ? 'Create an account to start laying out ceilings.' : 'Sign in to continue.'}
-          </div>
+          <div id="signin-title" data-signin-why className="text-[12px] text-txt-2">{why}</div>
         </div>
 
         <label className="block">
@@ -117,6 +175,9 @@ export default function SignIn() {
         </label>
 
         {error && <Note tone="warn">{error}</Note>}
+        {required && !error && auth().offline && (
+          <Note tone="warn">The configurator&apos;s server can&apos;t be reached just now. Try again in a moment.</Note>
+        )}
 
         <Button type="submit" variant="solid" className="h-9 w-full" disabled={busy}>
           {busy ? 'Just a moment…' : joining ? 'Create account' : 'Sign in'}

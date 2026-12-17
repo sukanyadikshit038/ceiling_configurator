@@ -21,19 +21,25 @@
 // Each handle holds ONE of the piece's angles — Tilt X, Tilt Z, Spin — and
 // turns about that angle's true axis (pieceAxes in lib/pieceTurns), so the
 // boxes under the selection bar and the handles never disagree. Whole
-// degrees; Shift snaps to 15°. Tilts stop at ±45°, as the boxes do. One drag
+// degrees; Shift snaps to 15°. Tilts stop at ±30°, as the boxes do — and
+// sooner where the face would slope more than 30° from the ceiling, the
+// piece's own lean and the other tilt counted (lib/pieceTurns heldAngle,
+// lib/pieceBase); the angle box says how far it slopes. One drag
 // is one undo step (lib/gesture).
 //
 // IT MAY NOT END UP IN ANYTHING. "When it hits a position where its touching
 // another model or hardware, it shows red but the user can still rotate it,
 // only if he drops it in a red state, it goes back to the state from where
-// user picked it up." While a handle is dragged, every degree it passes
-// through is tested (lib/turnClash, gathered by three/turnClash) — swept, so
-// a piece taken right through a rail is still red on the far side of it.
-// Touching, the piece glows red
+// user picked it up." While a handle is dragged, where the piece is now is
+// tested at every move (lib/turnClash, gathered by three/turnClash). Only
+// where it is now: it was swept — a piece taken through a rail stayed red on
+// the far side of it, and went back when let go there — until "while holding
+// it, i turn it more and now its not hitting, but when i leave it, it will
+// still return ... we dont want that". Touching, the piece glows red
 // (turnClash in the store) and the angle box says so; let go red, and the
 // piece goes back to where the drag began — and the drag leaves no undo step.
-// A typed angle is not tested.
+// Let go clear, it stays, wherever the drag went on the way. A typed angle is
+// not tested.
 //
 // Mounted INTO the set's own model (a portal into parts.object), at the
 // piece's pivot, so it is in the frame the turn is in and follows the set
@@ -46,9 +52,10 @@ import { Html } from '@react-three/drei'
 import { useStore } from '../lib/store.js'
 import { beginGesture, endGesture } from '../lib/gesture.js'
 import { isLeft } from './pointer.js'
-import { TURN_KEYS, PIECE_SNAP, pieceTurnAt, withPieceTurn, ringBasis, turnBy } from '../lib/pieceTurns.js'
+import { TURN_KEYS, PIECE_SNAP, pieceTurnAt, withPieceTurn, ringBasis, turnBy, slopeOf, UP } from '../lib/pieceTurns.js'
+import { pieceBase } from '../lib/pieceBase.js'
 import { clashTest } from './turnClash.js'
-import { makeSweep } from '../lib/turnClash.js'
+import { makeClashAt } from '../lib/turnClash.js'
 
 /** The arcs' radius on screen, in CSS pixels — Fusion's manipulator is about this. */
 export const HANDLE_RING_PX = 84
@@ -214,7 +221,7 @@ export default function TurnHandles({ item, index, pivot, host, noun = 'Pebble' 
     d.sum += step
     d.last = a
     const snap = !!ev.shiftKey
-    const next = turnBy(d.start, d.key, d.sum * DEG, { snap })
+    const next = turnBy(d.start, d.key, d.sum * DEG, { snap, base: d.base })
     const it = current()
     if (!it) return
     if (next[d.key] !== pieceTurnAt(it.params, index)[d.key]) {
@@ -225,9 +232,9 @@ export default function TurnHandles({ item, index, pivot, host, noun = 'Pebble' 
     const turned = d.key === 'spin'
       ? (snap ? Math.round(raw / PIECE_SNAP) * PIECE_SNAP : Math.round(raw)) - d.start.spin
       : next[d.key] - d.start[d.key]
-    // Has it touched anything on the way here — every degree from where the
-    // drag began? Red while it has, and remembered for the drop.
-    const red = !!d.sweep?.(d.start[d.key] + turned)
+    // Does it touch anything WHERE IT IS NOW? Red while it does, and the
+    // drop judged by that alone — not by what it passed through on the way.
+    const red = !!d.clashAt?.(d.start[d.key] + turned)
     if (red !== d.red) {
       d.red = red
       useStore.setState({ turnClash: red ? { id: item.id, index } : null })
@@ -302,9 +309,11 @@ export default function TurnHandles({ item, index, pivot, host, noun = 'Pebble' 
     // What it could touch, gathered once for the drag; and how deep the undo
     // history was, so a drop in red can leave it as it found it.
     const clash = clashTest({ scene, host, pivot, item, start: d.start })
-    d.sweep = clash && makeSweep(clash, d.start, d.key)
+    d.clashAt = clash && makeClashAt(clash, d.start, d.key)
     d.red = false
     d.depth = useStore.getState().undoStack.length
+    // the piece's face as it hangs, for holding its slope from the ceiling
+    d.base = pieceBase(item, index) ?? UP
     drag.current = d
     beginGesture()
     if (controls) controls.enabled = false
@@ -346,6 +355,11 @@ export default function TurnHandles({ item, index, pivot, host, noun = 'Pebble' 
                     >
                       <span style={{ color: dragging.red ? undefined : k.colour }}>{k.label}</span>{' '}
                       {turn[k.key]}°
+                      {k.key !== 'spin' && (
+                        <span data-turn-slope className="ml-1.5 font-medium opacity-75">
+                          · {Math.round(slopeOf(turn, pieceBase(item, index) ?? UP))}° from the ceiling
+                        </span>
+                      )}
                       {dragging.red && <span className="ml-1.5 font-medium">· touching — let go and it goes back</span>}
                     </div>
                   </Html>

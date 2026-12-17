@@ -39,17 +39,23 @@
 
 import * as THREE from 'three'
 import { flipWinding } from './models.js'
-import { CLOUD_HARDWARE_FINISH, rotStepFor, COLOUR_FAMILIES } from './catalog.js'
-import { TEXTILE_SHEET, loadTextileSheet, panelFor, textileReady } from './textiles.js'
+import { CLOUD_HARDWARE_FINISH, EDGE_FINISH, rotStepFor, COLOUR_FAMILIES } from './catalog.js'
+import { TEXTILE_SHEET, loadTextileSheet, panelFor, textileReady, TEXTILE_PANELS } from './textiles.js'
 import {
   cloudSeriesReady, splitSeriesSwatch, seriesPanel, SERIES_PANELS,
 } from './cloudSeries.js'
 import { catalogUrl, modelUrl } from './assets.js'
 import { XY_FIELD, xyCount } from './xy.js'
+import { COLOUR_CORE, getEntry as colourCoreEntry } from './colourCore.js'
 
 
-/** How far a cloud hangs below the slab, in metres — to the top of the panel. */
-export const CLOUD_DROP = { min: 0.05, max: 2, default: 0.48 }
+/**
+ * How far a cloud hangs below the slab, in metres — to the top of the panel.
+ * 1500 mm at the most: "1500 is the maximum suspension height for clouds" (it
+ * was 2000). A cloud saved hanging lower comes back at 1500 (reconcileCloud
+ * clamps it).
+ */
+export const CLOUD_DROP = { min: 0.05, max: 1.5, default: 0.48 }
 
 /** Filled by loadCloudManifest(). A live array, like MODELS and ROOMS. */
 export const CLOUD_MODELS = []
@@ -212,35 +218,82 @@ export function normaliseCloudUV(geometry) {
  *   1200 right and stood every 900 on its head — which is what "the triangle
  *   texture is on the wrong way" turned out to be.
  *
- *   the rim is projected too, not masked off. A cloud panel's edge is 12-40 mm
- *   seen almost edge-on, and projecting it carries the face colour over the
- *   edge — which is what a printed panel looks like. Masking it would need a
- *   second material for a band nobody can see.
+ *   the rim is projected too, then split off. The whole panel is mapped, so a
+ *   picture keeps its true scale and runs on over the rim and the lip to the
+ *   panel's outline. Only the sides are the soft white edge (splitCloudEdge):
+ *   "the clouds product (all of them) won't have a white border, only white
+ *   edge". The rim was all soft white for a while ("edges ... soft white"),
+ *   then printed with the lip white ("a should be filled with pattern, c
+ *   should be white"), which from below was a white border.
  *
  * Applied to the panel AND its cap. The cap is the panel's back face, and a
  * back face that kept the file's own mapping would wear the design at whatever
  * scale the exporter left behind.
+ *
+ * `frame` maps a geometry by ANOTHER's plan: the backing disc's underside is
+ * mapped by the panel's (cloudUVFrame), so a print runs on to it unbroken.
+ * Past the panel's outline it reads past 0..1, where a print takes its edge
+ * pixel (clamped) and a cloth carries on (repeated).
  */
-export function projectCloudUV(geometry) {
+export function projectCloudUV(geometry, frame = null) {
   const pos = geometry?.attributes?.position
   if (!pos) return false
-  geometry.computeBoundingBox()
-  const bb = geometry.boundingBox
-  const w = bb.max.x - bb.min.x
-  const d = bb.max.z - bb.min.z
-  // A panel with no extent in plan is not a panel. Refused rather than divided
-  // by, which would fill the buffer with NaN and render nothing at all.
-  if (!(w > 1e-9) || !(d > 1e-9)) return false
-  const flip = pointsAtMinZ(geometry, bb, d)
+  const f = frame ?? cloudUVFrame(geometry)
+  if (!f) return false
   const uv = new Float32Array(pos.count * 2)
   for (let i = 0; i < pos.count; i++) {
-    const t = (pos.getZ(i) - bb.min.z) / d
-    uv[i * 2] = (pos.getX(i) - bb.min.x) / w
-    uv[i * 2 + 1] = flip ? 1 - t : t
+    const t = (pos.getZ(i) - f.z0) / f.d
+    uv[i * 2] = (pos.getX(i) - f.x0) / f.w
+    uv[i * 2 + 1] = f.flip ? 1 - t : t
   }
   geometry.setAttribute('uv', new THREE.BufferAttribute(uv, 2))
   geometry.attributes.uv.needsUpdate = true
   return true
+}
+
+/**
+ * How far out from the middle a circle's backing-disc underside may read its
+ * picture, in UV: 0.5, the panel's own outline. The disc overhangs the panel,
+ * so mapped straight on its ring reads past the outline, out to 0.516 — and a
+ * Cloud Series circle is a disc of artwork on a paler square, with a light
+ * ring at its edge: the ring round the panel came out pale, with a dotted
+ * white line beside the print. Pulled in to the outline it carries the
+ * artwork's own edge out to the disc's rim (and the print's crop,
+ * SERIES_EDGE_CROP, keeps the outline itself clear of the light ring). The
+ * square's pictures are full bleed, so their edge pixel, clamped, is already
+ * the artwork, and they are left alone: a cloth on a square carries on past
+ * the outline, and on a circle is drawn out from it.
+ */
+export const CIRCLE_UV_REACH = 0.5
+
+/** Pull a geometry's UVs in, toward the middle, to CIRCLE_UV_REACH at most. */
+export function pullUVIntoCircle(geometry, reach = CIRCLE_UV_REACH) {
+  const uv = geometry?.attributes?.uv
+  if (!uv) return false
+  for (let i = 0; i < uv.count; i++) {
+    const u = uv.getX(i) - 0.5
+    const v = uv.getY(i) - 0.5
+    const r = Math.hypot(u, v)
+    if (r > reach) uv.setXY(i, 0.5 + (u * reach) / r, 0.5 + (v * reach) / r)
+  }
+  uv.needsUpdate = true
+  return true
+}
+
+/**
+ * The plan a geometry is mapped by: its box in plan, and whether its point is
+ * at min z (see pointsAtMinZ). Null for a geometry with no extent in plan —
+ * not a panel, and refused rather than divided by, which would fill the
+ * buffer with NaN and render nothing at all.
+ */
+export function cloudUVFrame(geometry) {
+  if (!geometry?.attributes?.position) return null
+  geometry.computeBoundingBox()
+  const bb = geometry.boundingBox
+  const w = bb.max.x - bb.min.x
+  const d = bb.max.z - bb.min.z
+  if (!(w > 1e-9) || !(d > 1e-9)) return null
+  return { x0: bb.min.x, z0: bb.min.z, w, d, flip: pointsAtMinZ(geometry, bb, d) }
 }
 
 /**
@@ -313,6 +366,231 @@ const HARDWARE_MAT = new THREE.MeshStandardMaterial({
   metalness: CLOUD_HARDWARE_FINISH.metalness,
 })
 
+/**
+ * THE EDGES — one material for every cloud's, in soft white (EDGE_FINISH).
+ * Shared, like the hardware: no finish ever paints an edge.
+ */
+const EDGE_MAT = new THREE.MeshStandardMaterial({
+  name: 'CloudEdge',
+  color: new THREE.Color(EDGE_FINISH.hex),
+  roughness: EDGE_FINISH.roughness,
+  metalness: EDGE_FINISH.metalness,
+})
+
+/**
+ * Where a cloud's FACE stops and its EDGE starts: a triangle turned more than
+ * this from the face is edge.
+ *
+ * Measured off the eleven files, there is no crisp corner to find, as there is
+ * on a Pebble. Every panel is a CUSHION: a flat face, a rim that rolls up from
+ * it to the board behind, and on the hexagon and triangle a flat lip at the
+ * top. The roll is gradual — the circle's turns 5-10 degrees 25-90 mm in from
+ * its outline, 10-20 degrees 11-41 mm in, and over 20 in the last 5-17 mm —
+ * so the cut is a choice, and 20 degrees is where the roll stops reading as
+ * face: it gives the circles and squares a rim of about 10-25 mm and the
+ * hexagon its bevel from the 25 degree facet out, and leaves every face's own
+ * gentle crown (under 10 degrees) its finish.
+ */
+export const CLOUD_EDGE_TILT_DEG = 20
+
+/**
+ * The lip: flat, but at the TOP of the panel, in the last tenth of its depth.
+ * The face is at the bottom; nothing of it reaches up here — the triangle's
+ * pointed face, the one that is not level, stops below half way.
+ */
+export const CLOUD_LIP_HEIGHT = 0.9
+
+/**
+ * How wide a flat band at the top of a panel has to be — its area in plan, as a
+ * share of the face's — to count as a LIP, and stop the rim's print. The
+ * hexagons' and triangles' lips are 8 to 25% of their face; what is flat at the
+ * top of a circle's or square's roll, where it meets the board, is a sliver
+ * well under 1%, and is part of the roll.
+ */
+export const CLOUD_LIP_MIN_SHARE = 0.02
+
+/**
+ * A cloud panel's (or cap's) geometry split into its FACE and its EDGE, by
+ * which way each triangle faces and, for the panel, how high it is. In the
+ * loader's frame, y up. Every triangle goes to exactly one of the two; `edge`
+ * is null when there is none. `lip` is the panel's own [bottom, depth] — null
+ * for a cap, whose flat top is the panel's back and not an edge.
+ *
+ * The edge is itself three things, given apart too:
+ *   - `rim`: the slope next to the face — every edge triangle reached from the
+ *     face across the edge without crossing a LIP: the cushion's roll on a
+ *     circle or square, the bevel on a hexagon or triangle, all the way up to
+ *     the lip's crease;
+ *   - `lip`: the flat lip at the top (a band of flat triangles in the last
+ *     tenth of the depth, CLOUD_LIP_MIN_SHARE of the face or more), facing
+ *     down: the hexagon's and triangle's ledge, seen past the bevel;
+ *   - `past`: whatever is past the lip, the triangle's roll down over the
+ *     lip's outer edge.
+ * On a panel the rim and the lip wear the panel's finish and only what is past
+ * the lip stays soft white: "the clouds product (all of them) won't have a
+ * white border, only white edge" (see the loader). The lip was white before
+ * ("a should be filled with pattern, c should be white"), and from below it
+ * was a white border round the hexagons and triangles.
+ *
+ * Found by reach rather than by height or facing alone, because each of those
+ * was tried and showed. The top tenth of the depth caught the bevel's upper
+ * slice, a white strip stepped at each corner — "its looking weird now".
+ * Facing alone printed the triangle's outer roll, a red line round the outside
+ * of its white lip. Reach keeps the print to the one slope that runs up from
+ * the face. Triangles are joined where they share a corner (by position, to a
+ * thousandth of a unit, as the files repeat vertices).
+ */
+export function splitCloudEdge(geometry, lip = null) {
+  const pos = geometry.attributes.position
+  const index = geometry.index ? geometry.index.array : Array.from({ length: pos.count }, (_, i) => i)
+  const cos = Math.cos((CLOUD_EDGE_TILT_DEG * Math.PI) / 180)
+  const face = []
+  const edge = []
+  const nT = index.length / 3
+  // per triangle: 0 face, 1 turned, 2 flat and high, 3 degenerate (face)
+  const kind = new Uint8Array(nT)
+  const planArea = new Float64Array(nT)
+  const a = new THREE.Vector3(); const b = new THREE.Vector3(); const c = new THREE.Vector3()
+  for (let t = 0; t < nT; t++) {
+    a.fromBufferAttribute(pos, index[t * 3]); b.fromBufferAttribute(pos, index[t * 3 + 1]); c.fromBufferAttribute(pos, index[t * 3 + 2])
+    const y = (a.y + b.y + c.y) / 3
+    const n = b.sub(a).cross(c.sub(a))
+    const len = n.length()
+    // A degenerate triangle has no facing; it stays with the face, where it was.
+    const turned = len > 0 && Math.abs(n.y / len) < cos
+    const high = !!lip && y >= lip[0] + lip[1] * CLOUD_LIP_HEIGHT
+    kind[t] = len > 0 && turned ? 1 : len > 0 && high ? 2 : 0
+    planArea[t] = Math.abs(n.y) / 2
+    const to = kind[t] ? edge : face
+    to.push(index[t * 3], index[t * 3 + 1], index[t * 3 + 2])
+  }
+  const part = (list) => (list.length ? subsetOf(geometry, list) : null)
+  if (!edge.length) return { face: geometry, edge: null, rim: null, lip: null, past: null }
+
+  // Triangles joined at a shared corner, the corner known by its position.
+  const keyOf = (v) => `${Math.round(pos.getX(v) * 1000)},${Math.round(pos.getY(v) * 1000)},${Math.round(pos.getZ(v) * 1000)}`
+  const at = new Map()
+  const corners = new Array(nT)
+  for (let t = 0; t < nT; t++) {
+    corners[t] = [0, 1, 2].map((k) => keyOf(index[t * 3 + k]))
+    for (const k of corners[t]) { let l = at.get(k); if (!l) at.set(k, (l = [])); l.push(t) }
+  }
+  const near = (t) => corners[t].flatMap((k) => at.get(k))
+  // The flat bands at the top, each measured: a wide one is a LIP, a sliver is
+  // part of the roll.
+  let faceArea = 0
+  for (let t = 0; t < nT; t++) if (!kind[t]) faceArea += planArea[t]
+  const lipOf = new Uint8Array(nT)
+  const seenFlat = new Uint8Array(nT)
+  for (let t = 0; t < nT; t++) {
+    if (kind[t] !== 2 || seenFlat[t]) continue
+    const group = [t]; seenFlat[t] = 1
+    for (let i = 0; i < group.length; i++) {
+      for (const u of near(group[i])) if (kind[u] === 2 && !seenFlat[u]) { seenFlat[u] = 1; group.push(u) }
+    }
+    const area = group.reduce((sum, u) => sum + planArea[u], 0)
+    if (area >= CLOUD_LIP_MIN_SHARE * faceArea) for (const u of group) lipOf[u] = 1
+  }
+  // The rim: from the face, across the edge, up to a lip.
+  const isRim = new Uint8Array(nT)
+  const queue = []
+  for (let t = 0; t < nT; t++) {
+    if (kind[t] && !lipOf[t] && near(t).some((u) => !kind[u])) { isRim[t] = 1; queue.push(t) }
+  }
+  for (let i = 0; i < queue.length; i++) {
+    for (const u of near(queue[i])) if (kind[u] && !lipOf[u] && !isRim[u]) { isRim[u] = 1; queue.push(u) }
+  }
+  const rim = []
+  const lipT = []
+  const past = []
+  for (let t = 0; t < nT; t++) {
+    if (!kind[t]) continue
+    ;(isRim[t] ? rim : lipOf[t] ? lipT : past).push(index[t * 3], index[t * 3 + 1], index[t * 3 + 2])
+  }
+  const parts = { rim: part(rim), lip: part(lipT), past: part(past) }
+  if (!face.length) return { face: null, edge: geometry, ...parts }
+  return { face: subsetOf(geometry, face), edge: subsetOf(geometry, edge), ...parts }
+}
+
+/**
+ * The backing disc split into its UNDERSIDE and the rest. Where the disc
+ * overhangs the panel its underside is seen from below as a ring round the
+ * panel, and wears the panel's finish; its side, the edge, and its top stay
+ * soft white. Either part is null when there is none.
+ *
+ * The underside is the disc's TOP — the triangles facing up, within
+ * CLOUD_EDGE_TILT_DEG — turned over and laid at the disc's bottom, and the
+ * file's own downward faces are dropped. The square's files model the
+ * underside as a frame round the panel with square inner corners, while the
+ * panel's corners are rounded: at each corner the ceiling showed through, a
+ * white notch beside the print. The top is the whole board. A disc with no
+ * top keeps its own downward faces.
+ */
+export function splitUnderside(geometry) {
+  const pos = geometry.attributes.position
+  const index = geometry.index ? geometry.index.array : Array.from({ length: pos.count }, (_, i) => i)
+  const cos = Math.cos((CLOUD_EDGE_TILT_DEG * Math.PI) / 180)
+  const down = []
+  const up = []
+  const side = []
+  const a = new THREE.Vector3(); const b = new THREE.Vector3(); const c = new THREE.Vector3()
+  for (let t = 0; t < index.length / 3; t++) {
+    const tri = [index[t * 3], index[t * 3 + 1], index[t * 3 + 2]]
+    a.fromBufferAttribute(pos, tri[0]); b.fromBufferAttribute(pos, tri[1]); c.fromBufferAttribute(pos, tri[2])
+    const n = b.sub(a).cross(c.sub(a))
+    const len = n.length()
+    const y = len > 0 ? n.y / len : 0
+    ;(y <= -cos ? down : y >= cos ? up : side).push(...tri)
+  }
+  const part = (list) => (list.length ? subsetOf(geometry, list) : null)
+  if (!up.length) return { under: part(down), rest: part(side) }
+  // The top, turned over: each triangle wound the other way, its normals
+  // reversed, and laid flat at the disc's lowest point.
+  const turned = []
+  for (let i = 0; i < up.length; i += 3) turned.push(up[i], up[i + 2], up[i + 1])
+  const under = subsetOf(geometry, turned)
+  let bottom = Infinity
+  for (let i = 0; i < pos.count; i++) bottom = Math.min(bottom, pos.getY(i))
+  const at = under.attributes.position
+  for (let i = 0; i < at.count; i++) at.setY(i, bottom)
+  const normal = under.attributes.normal
+  if (normal) for (let i = 0; i < normal.count; i++) normal.setXYZ(i, -normal.getX(i), -normal.getY(i), -normal.getZ(i))
+  return { under, rest: part([...up, ...side]) }
+}
+
+/** A geometry holding only what `index` names, with every attribute. */
+function subsetOf(g, index) {
+  const remap = new Map()
+  const idx = new Uint32Array(index.length)
+  for (let i = 0; i < index.length; i++) {
+    let to = remap.get(index[i])
+    if (to === undefined) { to = remap.size; remap.set(index[i], to) }
+    idx[i] = to
+  }
+  const out = new THREE.BufferGeometry()
+  for (const k of Object.keys(g.attributes)) {
+    const src = g.attributes[k]
+    const dst = new Float32Array(remap.size * src.itemSize)
+    for (const [from, to] of remap) for (let c = 0; c < src.itemSize; c++) dst[to * src.itemSize + c] = src.getComponent(from, c)
+    out.setAttribute(k, new THREE.BufferAttribute(dst, src.itemSize))
+  }
+  out.setIndex(new THREE.BufferAttribute(idx, 1))
+  return out
+}
+
+/**
+ * Is this piece of hardware the BACKING DISC — the board the circle and square
+ * panels are mounted on, which overhangs them and so is their outline from
+ * below? It sits right on the panel's top and is at least as wide; the only
+ * other hardware, the triangle's ceiling fixture, is 100 mm across and far up
+ * the cable.
+ */
+export function isBackingDisc(plateBox, panelBox) {
+  const ps = panelBox.getSize(new THREE.Vector3())
+  const s = plateBox.getSize(new THREE.Vector3())
+  return plateBox.min.y <= panelBox.max.y + ps.y * 0.5 && s.x >= ps.x * 0.9 && s.z >= ps.z * 0.9
+}
+
 const loaded = new Map()   // model id -> built cloud
 const coming = new Map()   // model id -> promise
 const listeners = new Set()
@@ -359,6 +637,14 @@ export function loadCloudModel(id) {
     // a fresh one so the colour picker can drive them; everything else is given
     // the declared steel. The hexagon is why: one green material for the whole
     // file, so anything left on it came out green whatever colour was chosen.
+    // The panel's box, WHOLE, before it is split into face and edge: the lip is
+    // measured against it, the backing disc found by it, and the cloud centred
+    // on and hung from it. The face alone would hang the rim above the ceiling.
+    const panelBox = new THREE.Box3().setFromObject(panel)
+    const lip = [panelBox.min.y, panelBox.max.y - panelBox.min.y]
+    // The plan the panel is mapped by, kept for the backing disc's underside.
+    let panelFrame = null
+
     const take = (o, into, role) => {
       const isPanel = role === 'panel' || role === 'cap'
       const g = o.geometry.clone()
@@ -369,13 +655,55 @@ export function loadCloudModel(id) {
       // real mapping — not the file's rescaled, which is a scrambled layout at
       // the right range. Free for a flat colour, which has no map to place.
       if (isPanel && projectCloudUV(g)) uvFixed = true
-      const mesh = new THREE.Mesh(g, isPanel ? o.material : HARDWARE_MAT)
-      mesh.name = o.name
-      mesh.raycast = () => {}
-      mesh.userData.cloudPanel = isPanel
-      mesh.userData.cloudRole = role
-      into.add(mesh)
-      return mesh
+      if (role === 'panel') panelFrame = cloudUVFrame(g)
+      const add = (geo, mat, tags) => {
+        const mesh = new THREE.Mesh(geo, mat)
+        mesh.name = o.name
+        mesh.raycast = () => {}
+        Object.assign(mesh.userData, tags)
+        into.add(mesh)
+        return mesh
+      }
+      if (isPanel) {
+        // Mapped WHOLE, then split, so a picture keeps its true scale. All of it
+        // stays tagged as panel — it IS the panel, and the DXF outline and the
+        // parts list read the whole of it.
+        //
+        // WHAT IS SEEN FROM BELOW WEARS THE FINISH; ONLY THE SIDES ARE WHITE.
+        // First "the edge lining and edges of all the clouds and pebble are to
+        // be soft white", the whole edge; then "a should be filled with
+        // pattern, c should be white", the rim printed and the lip white; then
+        // "the clouds product (all of them) won't have a white border, only
+        // white edge" — the lip, facing down, was that border. So the rim (the
+        // hexagon's and triangle's bevel, the circle's and square's roll) and
+        // the lip at its top are mapped with the face, and the picture runs on
+        // over them to the panel's outline. What is past the lip (the
+        // triangle's roll down over its outer edge) and the cap's sides are
+        // the edge, soft white (`cloudEdge`, no finish).
+        const { face, edge, rim, lip: ledge, past } = splitCloudEdge(g, role === 'panel' ? lip : null)
+        if (role === 'panel') {
+          if (rim) add(rim, o.material, { cloudPanel: true, cloudRole: 'rim' })
+          if (ledge) add(ledge, o.material, { cloudPanel: true, cloudRole: 'lip' })
+          if (past) add(past, EDGE_MAT, { cloudPanel: true, cloudEdge: true, cloudRole: 'edge' })
+        } else if (edge) add(edge, EDGE_MAT, { cloudPanel: true, cloudEdge: true, cloudRole: 'edge' })
+        return face ? add(face, o.material, { cloudPanel: true, cloudRole: role }) : null
+      }
+      // The backing disc on the circle and square overhangs the panel by 9-19
+      // mm. Its UNDERSIDE is the ring seen round the panel from below, so it
+      // wears the panel's finish, mapped by the panel's own plan so a print
+      // runs on to it unbroken. `cloudFinish`, not `cloudPanel`: the DXF
+      // outline and the parts list read the panel, not its backing. Its side
+      // (the edge) and its top stay soft white, not the wire's steel.
+      if (role === 'hardware' && isBackingDisc(new THREE.Box3().setFromObject(o), panelBox)) {
+        const { under, rest } = splitUnderside(g)
+        if (under) {
+          projectCloudUV(under, panelFrame)
+          if (entry.shape === 'circle') pullUVIntoCircle(under)
+          add(under, EDGE_MAT, { cloudPanel: false, cloudFinish: true, cloudRole: 'underside' })
+        }
+        return rest ? add(rest, EDGE_MAT, { cloudPanel: false, cloudEdge: true, cloudRole: 'lining' }) : null
+      }
+      return add(g, HARDWARE_MAT, { cloudPanel: false, cloudRole: role })
     }
 
     const panelMesh = take(panel, body, 'panel')
@@ -386,7 +714,7 @@ export function loadCloudModel(id) {
     // Centre on the panel and put ITS top at y = 0 — the cloud hangs from there,
     // and measuring the box around the suspension instead would put the panel
     // half a metre below wherever it was asked to go.
-    const pb = new THREE.Box3().setFromObject(panelMesh)
+    const pb = panelBox
     const c = pb.getCenter(new THREE.Vector3())
     const place = (m) => {
       m.geometry.translate(-c.x, -pb.max.y, -c.z)
@@ -442,7 +770,8 @@ export function defaultCloudParams() {
     // making somebody click it to agree with it is a click for nothing.
     thickness: CLOUD_THICKNESSES[0],
     family: CLOUD_FAMILIES[0],
-    colour: null,
+    // pre-chosen — see CLOUD_DEFAULT_COLOUR
+    colour: CLOUD_DEFAULT_COLOUR,
     drop: CLOUD_DROP.default,
     rot: 0,
     // One cloud a click, until asked for more.
@@ -475,6 +804,7 @@ export function cloudRequired(p) {
   // not a colour and calling it one in the "still to choose" line is how a
   // list stops being readable. A Cloud Series one is asked for a Design,
   // because that is the half of CL-01_Blue somebody has to decide first.
+  // A Colour Core cloud is asked for a Colour: it is picked colour first.
   return CLOUD_REQUIRED.map(([k, label]) => {
     if (k !== 'colour') return [k, label]
     return [k, fabric ? 'Fabric' : series ? 'Design' : label]
@@ -490,6 +820,9 @@ export const cloudIsFabric = (p) => COLOUR_FAMILIES[p?.family]?.sheet === true
 
 /** Is this cloud faced in printed Cloud Series artwork? */
 export const cloudIsSeries = (p) => COLOUR_FAMILIES[p?.family]?.series === true
+
+/** Is this cloud faced in Colour Core Fabric — a photographed panel, cropped true to size? */
+export const cloudIsColourCore = (p) => COLOUR_FAMILIES[p?.family]?.kind === 'colour-core'
 
 /**
  * The thicknesses a cloud is made in.
@@ -527,12 +860,48 @@ export const CLOUD_THICKNESSES = [40]
  * reconcileCloud, which is said plainly at LEGACY_CLOUD_COLOURS below and in
  * the solid branch of reconcileCloud, both of which are currently unreachable.
  *
- * Colour Core Fabric and Ombre are NOT here. They are 163 photographed finishes
- * offered on baffles, and putting them on a cloud is not a list change — each
- * would need the same per-panel true-scale crop the fabric already gets, or it
- * would land at whatever scale the exporter left behind.
+ * COLOUR CORE FABRIC IS, since a picture of five clouds asked for it: Arabian
+ * Spice and Coral Haze, FB-CC-01, on two of them. It was left off because a
+ * photographed panel on a cloud needs the true-scale crop the fabric gets, or
+ * it lands at whatever scale the photograph happens to be — so it has that crop
+ * now (colourCore.js cloudCoreTexture): a 1200 mm cloud shows 1200 mm of the
+ * 1200 x 2800 mm panel, the weave at life size, as a baffle in it does.
+ *
+ * Colour Core OMBRE is still not here: a gradient across a 2.8 m panel cropped
+ * to a cloud is a patch of one colour, and nobody has asked for it.
+ *
+ * AND THEN COLOUR CORE FABRIC WENT: "colour core fabric is not in clouds" —
+ * asked where it was missing, "we have to remove it". The crop and the picker
+ * stay (cloudCoreTexture, the Colour branch of CloudFields) for a range that
+ * may come back; nothing offers it. A cloud saved in it opens in the Cloud
+ * Series, in the default colour (reconcileCloud), and the presets from
+ * pictures that wore it wear the nearest Designer Textile instead
+ * (lib/presets.js).
  */
 export const CLOUD_FAMILIES = ['cloud-series', 'designer-textiles']
+
+/**
+ * A COLOUR ALREADY CHOSEN: "add a default colour for clouds when none is
+ * selected" — decided with the user, pre-chosen, so a cloud can go up as soon
+ * as its shape and size are; the Colour field can change it. Cloud Series
+ * CL-01 in Blue, its first design and colourway, made in all four shapes; in
+ * Designer Textiles, the first of its panels. In whichever series a cloud is,
+ * none chosen is the series' default (reconcileCloud), so a change of series —
+ * which clears the colour — lands on that series' default too.
+ */
+export const CLOUD_DEFAULT_COLOUR = 'CL-01_Blue'
+export function defaultCloudColour(family = CLOUD_FAMILIES[0], shape = null) {
+  if (COLOUR_FAMILIES[family]?.series === true) {
+    if (!cloudSeriesReady()) return CLOUD_DEFAULT_COLOUR
+    const bits = splitSeriesSwatch(CLOUD_DEFAULT_COLOUR)
+    if (!shape || seriesPanel(bits.design, shape, bits.colour)) return CLOUD_DEFAULT_COLOUR
+    // a shape the default is not drawn in: the first that is
+    const first = SERIES_PANELS.find((q) => q.shape === shape)
+    return first ? `${first.design}_${first.colour}` : null
+  }
+  if (COLOUR_FAMILIES[family]?.sheet === true) return TEXTILE_PANELS[0]?.key ?? null
+  return COLOUR_FAMILIES[family]?.swatches?.[0]?.code ?? null
+}
 
 /**
  * Where the four placeholder cloud colours went when PET replaced them.
@@ -573,8 +942,13 @@ export function reconcileCloud(p = {}) {
   const family = CLOUD_FAMILIES.includes(p.family) ? p.family : CLOUD_FAMILIES[0]
   const fabric = COLOUR_FAMILIES[family]?.sheet === true
   const series = COLOUR_FAMILIES[family]?.series === true
+  const core = COLOUR_FAMILIES[family]?.kind === 'colour-core'
   let colour
-  if (fabric) {
+  if (core) {
+    // The panel map comes off the CDN like the fabric's, so the same rule:
+    // only a key the loaded map does not know is dropped.
+    colour = COLOUR_CORE.ready ? (colourCoreEntry(p.colour) ? p.colour : null) : p.colour ?? null
+  } else if (fabric) {
     // Not ready and not a real key are different states, and only the second is
     // a reason to drop one — the map comes off a CDN.
     colour = textileReady() ? (panelFor(p.colour) ? p.colour : null) : p.colour ?? null
@@ -615,6 +989,9 @@ export function reconcileCloud(p = {}) {
       ? (swatches.some((s) => s.code === carried) ? carried : null)
       : carried ?? null
   }
+  // NONE CHOSEN IS THE SERIES' DEFAULT — see CLOUD_DEFAULT_COLOUR. Never left
+  // empty: a cloud with no colour is the one thing this was asked to end.
+  if (colour == null) colour = defaultCloudColour(family, shape)
   return {
     ...p,
     shape,

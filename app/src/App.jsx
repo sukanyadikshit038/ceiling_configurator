@@ -7,33 +7,71 @@ import FocusModal from './ui/FocusModal.jsx'
 import FocusChooser from './ui/FocusChooser.jsx'
 import EditModal from './ui/EditModal.jsx'
 import BomTiles from './ui/BomTiles.jsx'
+import HardwareNote from './ui/HardwareNote.jsx'
 import PickNotice from './ui/PickNotice.jsx'
+import SingleFlyBatch from './ui/SingleFlyBatch.jsx'
+import TileMinimum from './ui/TileMinimum.jsx'
 import SelectionBar from './ui/SelectionBar.jsx'
 import PaintBar from './ui/PaintBar.jsx'
 import ProductLanding from './ui/ProductLanding.jsx'
 import { useStore } from './lib/store.js'
 import { beginGesture, endGesture } from './lib/gesture.js'
 import SignIn from './ui/SignIn.jsx'
+import SwatchZoom from './ui/SwatchZoom.jsx'
+import Walkthrough from './ui/Walkthrough.jsx'
+import TipPopup from './ui/TipPopup.jsx'
 import { auth, subscribe as subscribeAuth, authVersion } from './lib/auth.js'
+import { useWalkthrough, tourDueFor, clearTourDue } from './lib/walkthrough.js'
+
+/**
+ * Before the server has said who this is: the page, plain, and nothing of the
+ * configurator — so it is never seen, or used, by somebody about to be shown
+ * the door.
+ */
+function DoorWait() {
+  return (
+    <div data-door-wait className="fixed inset-0 z-[80] flex items-center justify-center bg-bg">
+      <span className="h-5 w-5 animate-spin rounded-full border-2 border-line border-t-accent" aria-label="Loading" />
+    </div>
+  )
+}
 
 export default function App({ startup = null }) {
-  // WHO IS SIGNED IN, above everything else this component does.
+  // THE DOOR: "make it like u HAVE to sign in / sign up to access the
+  // configurator". Until the server says somebody is signed in, all of it is
+  // behind the sign-in box (ui/SignIn, `required`) — or, before it has
+  // answered, a plain page (DoorWait). Signing out brings the door back. (It
+  // had been open, an account asked for only to save a draft — the box
+  // store.askSignIn still opens over it, signed in.)
   //
-  // Subscribed to the VERSION and then read, for the reason lib/auth explains:
-  // the snapshot has to change when the session does, and the object is
-  // replaced in place.
-  useSyncExternalStore(subscribeAuth, authVersion, authVersion)
-  const session = auth()
   // While the product screen is up, everything behind it is INERT: no Tab
   // stop, no click, nothing for a screen reader — the screen is a dialog, and
   // Tab from the top has to land on its cards, not on a bar nobody can see.
   const landing = useStore((s) => s.landing)
+  // The same for the sign-in box, over everything — the product screen too.
+  const signingIn = useStore((s) => s.signIn != null)
+  useSyncExternalStore(subscribeAuth, authVersion, authVersion)
+  const status = auth().status
+  const door = status !== 'in'
+  const behind = landing || signingIn || door
 
-  // Turntable: orbits horizontally around the current target, keeping the
-  // camera's height and distance. Camera state, so it lives here rather than
-  // in the store, which holds the document and panel state. Where the camera
-  // looks FROM is the view cube's, in the Scene.
-  const [spin, setSpin] = useState(false)
+  // A NEW ACCOUNT IS SHOWN ROUND: "open walkthrough for new users
+  // automatically". Once the configurator is in front of them — signed in,
+  // past the product screen, no box up — the walkthrough starts by itself,
+  // once (markTourDue, in SignIn).
+  useEffect(() => {
+    if (door || landing || signingIn) return undefined
+    if (!tourDueFor(auth().user?.id)) return undefined
+    const t = setTimeout(() => {
+      if (useWalkthrough.getState().open) return
+      clearTourDue()
+      useWalkthrough.getState().start()
+    }, 600)
+    return () => clearTimeout(t)
+  }, [door, landing, signingIn])
+
+  // No turntable any more: "remove spin button". It orbited the camera round
+  // the room on its own; the view cube and a drag still turn it.
   const [fabricsOpen, setFabricsOpen] = useState(false)
 
   // Hold Space to pan. Kept apart from the shortcut handler below because it
@@ -46,8 +84,9 @@ export default function App({ startup = null }) {
     const down = (e) => {
       if (e.code !== 'Space' || typing(e.target)) return
       // The product screen is up: Space presses the focused card, as on any
-      // button, rather than arming a pan on the ceiling behind it.
-      if (useStore.getState().landing) return
+      // button, rather than arming a pan on the ceiling behind it. The sign-in
+      // box likewise.
+      if (useStore.getState().landing || useStore.getState().signIn || auth().status !== 'in') return
       e.preventDefault() // Space would otherwise scroll the page
       useStore.getState().setSpacePan(true)
     }
@@ -92,8 +131,9 @@ export default function App({ startup = null }) {
 
       const s = useStore.getState()
       // Nothing reaches the ceiling while the product screen is over it — not
-      // an undo, not a Delete on a set nobody can see.
-      if (s.landing) return
+      // an undo, not a Delete on a set nobody can see. Nor while the sign-in
+      // box is: Backspace on its focused link would delete the selection.
+      if (s.landing || s.signIn || auth().status !== 'in') return
 
       // REDO on Ctrl+R and Ctrl+Shift+Z, as asked. Before undo, which would
       // otherwise take Ctrl+Shift+Z for itself.
@@ -123,6 +163,25 @@ export default function App({ startup = null }) {
         return s.selectFin(null) ?? s.select(null)
       }
 
+      // CTRL/CMD+C copies what is selected and starts placing the copy —
+      // "so they don't have to ctrl/command V" (store.copySelected). Text
+      // chosen on the page is copied as text, as anywhere. Ctrl/Cmd+V starts
+      // placing the same copy again. Not behind Isolate.
+      const mod = (e.ctrlKey || e.metaKey) && !e.altKey && !e.shiftKey
+      if (mod && e.key.toLowerCase() === 'c') {
+        if (window.getSelection?.()?.toString()) return
+        if (s.focusId || !(s.selectedIds.length || s.selectedId)) return
+        e.preventDefault()
+        if (s.editId) s.closeEditor()
+        return s.copySelected()
+      }
+      if (mod && e.key.toLowerCase() === 'v') {
+        if (!s.clipboard || s.focusId) return
+        e.preventDefault()
+        if (s.editId) s.closeEditor()
+        return s.setTool('paste')
+      }
+
       const id = s.selectedId
       if (!id || e.ctrlKey || e.metaKey) return
       // The item shortcuts all act on the ceiling behind the focus editor —
@@ -142,7 +201,13 @@ export default function App({ startup = null }) {
       // nobody is hovering. With the right panel gone this is the other way in.
       if (k === 'e') { e.preventDefault(); return s.openEditor(id) }
       // Everything selected, each on its own centre, as the bar's Rotate does.
-      if (k === 'r') { e.preventDefault(); return s.rotateSelected() }
+      // Refused, it says why in the bar, as the selection bar's Rotate does.
+      if (k === 'r') {
+        e.preventDefault()
+        const n = s.selectedIds.length || 1
+        if (!s.rotateSelected()) s.sayInBar(s.turnRefusedText(n))
+        return true
+      }
       // Everything selected, as the selection bar's Duplicate does — not just
       // the last one picked.
       if (k === 'd') { e.preventDefault(); return s.duplicateSelected() }
@@ -160,19 +225,10 @@ export default function App({ startup = null }) {
     }
   }, [fabricsOpen])
 
-  // 'unknown' is not 'signed out'. /me has not answered yet, and showing the
-  // door for the half second that takes would flash a login form at somebody
-  // who is already signed in — and, worse, look like being logged out.
-  if (session.status === 'unknown') {
-    return <div className="flex h-full items-center justify-center bg-bg text-[12px] text-txt-3">…</div>
-  }
-  if (session.status !== 'in') return <SignIn />
-
   return (
     <div className="flex h-full flex-col bg-bg">
-      <div className="contents" inert={landing ? true : undefined}>
+      <div className="contents" inert={behind ? true : undefined}>
       <TopBar
-        spin={spin} setSpin={setSpin}
         onOpenFabrics={() => setFabricsOpen(true)}
         /* What happened to a configuration in the address bar, if there was
            one. A prop rather than a field on the store: it is a fact about how
@@ -181,12 +237,22 @@ export default function App({ startup = null }) {
         startup={startup}
       />
       </div>
-      <div className="relative flex min-h-0 flex-1" inert={landing ? true : undefined}>
+      {/* CLIPPED: what slides out of view stays out of the page. In Preview
+          the layout presets slide down below the canvas and the sidebar off
+          to the left; unclipped, the presets made the page itself taller —
+          "see this, overflowing" — and it scrolled, white under the view. */}
+      <div className="relative flex min-h-0 flex-1 overflow-hidden" inert={behind ? true : undefined}>
         <LeftPanel />
-        <main className="relative min-w-0 flex-1">
-          <Scene spin={spin} />
+        <main className="relative min-w-0 flex-1" data-tour="view">
+          <Scene />
           {/* The bill of materials, over the bottom-left of the canvas. */}
           <BomTiles />
+          {/* The hardware drawn is a guide, not what is supplied — over the
+              bottom-right of the canvas. */}
+          <HardwareNote />
+          {/* A tip now and then, above that note — general, or the product's
+              own. See lib/tips. */}
+          <TipPopup />
           {/* Says so when the sets can't be picked — Preview, or Space held. */}
           <PickNotice />
           {/* Duplicate, Rotate or Group, Delete — top right, whenever anything
@@ -194,7 +260,14 @@ export default function App({ startup = null }) {
           <SelectionBar />
           {/* The paint in hand and what the last click did, top centre. */}
           <PaintBar />
+          {/* Single flies: the question when leaving part-placed, and a word
+              when a batch is done, deleted whole or refused a copy. */}
+          <SingleFlyBatch />
+          {/* Ceiling tiles short of their minimum (after a delete): how many more. */}
+          <TileMinimum />
         </main>
+        {/* A swatch, zoomed in, while it is hovered — every picker's (SwatchZoom). */}
+        <SwatchZoom />
         {/* No right panel: what it held — the set's editor, the group tools and
             the schedule — is in the editor modal, opened from the pencil on a
             set. Before the fabric manager, which shares its z-20 and so has
@@ -204,9 +277,19 @@ export default function App({ startup = null }) {
         <FocusChooser />
         <FocusModal />
       </div>
-      {/* The product screen — after signing in, or from the logo — over all
-          of it, with the configurator loading behind. */}
-      <ProductLanding />
+      {/* The product screen — on arriving, or from the logo — over all of it,
+          with the configurator loading behind. Inert under the sign-in box. */}
+      <div className="contents" inert={signingIn || door ? true : undefined}>
+        <ProductLanding />
+      </div>
+      {/* Mounted only while asked for, so each time starts with an empty
+          password and no old error. */}
+      {signingIn && !door && <SignIn />}
+      {/* The door, over all of it — see `door` above. */}
+      {door && (status === 'unknown' ? <DoorWait /> : <SignIn required />)}
+      {/* The walkthrough, over everything, while it is being walked — started
+          from its button in the top bar. */}
+      <Walkthrough />
     </div>
   )
 }

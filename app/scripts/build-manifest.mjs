@@ -870,9 +870,12 @@ async function flyEntry(dir, file) {
   }
   root.updateMatrixWorld(true)
 
-  const m = file.match(/Fly-(\d+)/i)
+  const m = file.match(/Fly-(\d+)(-mirrored)?/i)
   if (!m) throw new Error(`no wing count in the name "${file}"`)
   const size = Number(m[1])
+  // Fly-1-mirrored: the single fly's mirror image, half of every batch of
+  // single flies — a variant of the size, not a size of its own.
+  const mirrored = !!m[2]
 
   let meshes = 0
   let tris = 0
@@ -894,9 +897,10 @@ async function flyEntry(dir, file) {
   const sz = bb.getSize(new THREE.Vector3()).multiplyScalar(0.001)
 
   return {
-    id: `fly-${size}`,
+    id: `fly-${size}${mirrored ? '-mirrored' : ''}`,
     size,
-    name: `Fly ${size}`,
+    ...(mirrored ? { mirrored: true } : {}),
+    name: `Fly ${size}${mirrored ? ' (mirrored)' : ''}`,
     file: `Fly/${path.relative(FLY_MODELS_DIR, dir) ? 'simplified/' : ''}${file}`,
     simplified: dir === FLY_SIMPLIFIED_DIR,
     feltMeshes,
@@ -1110,7 +1114,7 @@ export default async function build() {
       try { manifest.fly.push(await flyEntry(flyDir, f)) }
       catch (e) { console.error(`    fly    ${f}: ${e.message}`) }
     }
-    manifest.fly.sort((a, b) => a.size - b.size)
+    manifest.fly.sort((a, b) => a.size - b.size || (a.mirrored ? 1 : 0) - (b.mirrored ? 1 : 0))
   }
 
   // The SUPPLIED files decide which Pebble there is — the newer of two that

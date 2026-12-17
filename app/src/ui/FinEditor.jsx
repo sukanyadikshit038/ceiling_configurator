@@ -1,3 +1,8 @@
+// NOT USED. "remove single fin edit functionality altogether in baffles":
+// nothing imports this any more (see SetEditor). Kept, unimported, so the
+// fin picker and a fin's own suspension height can come back without
+// rewriting them; delete it once that is settled.
+//
 // Per-fin editing, shared by the right panel and the focus editor.
 //
 // Both name the set explicitly rather than relying on the selection, so the
@@ -5,17 +10,22 @@
 // an undo, say — has cleared the selection.
 
 import { useStore } from '../lib/store.js'
-import { BAFFLE_TYPES, baffleWidths, MODEL_FIN_FAMILIES, finFinish } from '../lib/catalog.js'
-import { FinishPicker, dropRangeMm, DropNote } from './BaffleFields.jsx'
-import { Panel, Button, Field, Choice, Stepper, Note } from './bits.jsx'
+import { dropRangeMm, DropNote } from './BaffleFields.jsx'
+import { Panel, Button, Field, SliderStepper, Note } from './bits.jsx'
 
 /**
- * Editor for one fin inside a set.
+ * Editor for one fin inside a set: its SUSPENSION HEIGHT, and nothing else.
  *
- * The workbook allows a run to vary fin by fin, so a fin carries its own
- * optional family/colour/depth/drop. Anything left unset inherits the set —
- * which is why "Reset to set" deletes the override rather than writing the
- * set's current value into it.
+ * Asked for: "when editing baffles, we shouldn't be allowed to change anything
+ * other than the suspension of a single fin". A fin used to take its own
+ * finish, thickness, length, height and facing, and could be hidden; a set is
+ * made and finished as one run, so all of that is the set's now, changed with
+ * All picked. A fin may still hang at its own height — that is how a run
+ * steps or waves — so that one field stays.
+ *
+ * "Reset to set" deletes the fin's override rather than writing the set's
+ * current value into it, so the fin follows the set again. It also clears
+ * anything a fin was given before this change (a colour, a size, hidden).
  */
 export function FinEditor({ item, index }) {
   const updateFinOf = useStore((s) => s.updateFinOf)
@@ -24,22 +34,9 @@ export function FinEditor({ item, index }) {
 
   const p = item.params
   const ov = p.finOverrides?.[index] ?? {}
-  const bt = BAFFLE_TYPES[p.btype] ?? BAFFLE_TYPES.vmt
-  const isModel = !!p.model
-  // What this fin is actually rendering in — its own finish, or the set's, or
-  // (a model only) the file's own materials. Reading the family from here and
-  // the colour from somewhere else is precisely the mix finFinish exists to
-  // stop: the picker would show a family that does not publish the colour
-  // beside it, and clicking any swatch would paint the same thing.
-  const effective = finFinish(p, index)
-  const family = effective?.family ?? MODEL_FIN_FAMILIES[0]
-  const colour = effective?.colour ?? null
   const overridden = Object.keys(ov).length > 0
   // A fin hangs from the set's model, so the range is the set's.
   const drop = dropRangeMm(p)
-  const finishSet = isModel ? !!effective : true
-
-  const set = (patch) => updateFinOf(item.id, index, patch)
 
   return (
     <Panel
@@ -56,130 +53,43 @@ export function FinEditor({ item, index }) {
     >
       <div className="space-y-3.5">
         <Note tone={overridden ? 'warn' : 'dim'}>
-          {overridden ? 'This fin overrides the set.' : 'This fin follows the set.'}
+          {overridden ? 'This fin differs from the set.' : 'This fin follows the set.'}
         </Note>
 
-        <Field label="Show this fin">
-          <Choice
-            cols={2}
-            value={!ov.hidden}
-            options={[{ value: true, label: 'Shown' }, { value: false, label: 'Hidden' }]}
-            onChange={(v) => set({ hidden: !v })}
-          />
-        </Field>
-
-        {!ov.hidden && (
+        {ov.hidden ? (
+          <Note>This fin was hidden before fins lost their own settings. Reset to set shows it again.</Note>
+        ) : (
           <>
-            <FinishPicker
-              families={isModel ? MODEL_FIN_FAMILIES : bt.families}
-              family={family}
-              colour={colour}
-              onChange={(patch) => set(patch)}
-            />
-            {isModel && (
-              <Note>
-                {finishSet
-                  ? 'This fin is finished from the catalogue.'
-                  : "Pick a colour to override the model's own material."}
-              </Note>
-            )}
-
-            {/* THE FIN'S OWN DIMENSIONS.
-                These used to live in the set panel below, where they edited the
-                whole run: changing the thickness of the fin you were looking at
-                changed all eight of them. A fin may now be thicker, longer or
-                deeper than its set, and the set's reserved footprint grows to
-                cover the biggest one — see baffleExtent.
-                Whose number is showing is spelled out, because a control
-                displaying the set's value gives no clue that it is the set's.
-                Face depth was called that here and Baffle height in the set
-                panel; one thing, one name. */}
-            <Field label="Thickness" hint={ov.thickness == null ? "the set's" : 'this fin'}>
-              <Choice
-                cols={Math.min(4, bt.thicknesses.length)}
-                value={ov.thickness ?? p.thickness}
-                options={bt.thicknesses.map((v) => ({ value: v, label: String(v) }))}
-                onChange={(thickness) => set({ thickness })}
-              />
-            </Field>
-
-            <Field
-              label="Baffle length"
-              hint={ov.length == null ? "the set's" : 'this fin'}
-              help="The horizontal run of this fin."
-            >
-              <Choice
-                cols={4}
-                value={ov.length ?? p.length}
-                options={bt.lengths.map((v) => ({ value: v, label: String(v) }))}
-                onChange={(length) => set({ length })}
-              />
-            </Field>
-
-            {/* Offered for a model too now. A model fin is scaled from its own
-                size, so the depth is as adjustable as the other two — it was
-                hidden here only because the scale used to be the set's. */}
-            {baffleWidths(p).length > 1 && (
-              <Field label="Baffle height" hint={ov.width == null ? "the set's" : 'this fin'}>
-                <Choice
-                  cols={3}
-                  value={ov.width ?? p.width}
-                  options={baffleWidths(p).map((v) => ({ value: v, label: String(v) }))}
-                  onChange={(width) => set({ width })}
-                />
-              </Field>
-            )}
-
             {/* THE SAME FIELD THE SET HAS, under the same name and with the
-                same limits — see dropRangeMm.
-
-                It used to be called "Drop below slab" and ran 50–1200 with no
-                hardware floor: a different name for the thing the rest of the
-                app calls Suspension height, so somebody looking for it in this
-                panel did not find it, and a range that let the control read
-                50 mm while modelFins hung the fin at the clamp height.
-
-                The hint says whose number it is. A fin with no drop of its own
-                follows the set, and changing the set moves it — which is not
-                obvious from a stepper showing the set's value. */}
-            {/* NOT called Direction: at set level that is which way the RUN
-                lies, and two things under one name in one panel is the fault
-                that had Baffle height calling itself Face depth here.
-
-                A half turn is the whole offer. The field carries a rotation in
-                degrees because the model builder already reads one, and an
-                angle nobody can type is an angle nobody can get wrong. */}
-            <Field
-              label="Facing"
-              hint={ov.rotDeg ? 'this fin' : "the run's"}
-              help="Turns this fin round, so a tapered profile or a finish that runs one way goes the other."
-            >
-              <Choice
-                cols={2}
-                value={Math.abs((ov.rotDeg ?? 0) % 360) === 180}
-                options={[
-                  { value: false, label: 'Straight' },
-                  { value: true, label: 'Reversed' },
-                ]}
-                onChange={(v) => set({ rotDeg: v ? 180 : 0 })}
-              />
-            </Field>
-
+                same limits — see dropRangeMm. The hint says whose number it
+                is: a fin with no drop of its own follows the set, and changing
+                the set moves it — not obvious from a stepper showing the set's
+                value.
+                A SLIDER over the box — "make the suspension height in the
+                modal a slider". This panel is only ever in a modal (the editor
+                or Isolate), with the fin in front of you: sweep it and watch it
+                rise and fall, or type the number. */}
+            {/* Folded in the editor (Folds), its closed header says the
+                height itself, and whose it is. */}
             <Field
               label="Suspension height"
               hint={ov.drop == null ? "the set's" : 'this fin'}
+              summary={`${Math.max(Math.round((ov.drop ?? p.drop) * 1000), drop.min)} mm · ${ov.drop == null ? "the set's" : 'this fin'}`}
               help="Slab to the top of this fin."
             >
-              <Stepper
+              <SliderStepper
                 value={Math.max(Math.round((ov.drop ?? p.drop) * 1000), drop.min)}
                 min={drop.min} max={drop.max} step={10} unit="mm"
-                onChange={(v) => set({ drop: v / 1000 })}
+                onChange={(v) => updateFinOf(item.id, index, { drop: v / 1000 })}
               />
             </Field>
             <DropNote params={p} />
-
           </>
         )}
+
+        <Note>
+          A single fin only hangs at its own height. Its finish, size and facing are the set's — pick All to change them.
+        </Note>
 
         <Button
           variant="outline"

@@ -23,7 +23,8 @@
 // authored at.
 
 import * as THREE from 'three'
-import { finFinish, finSizeMm, CLAMP_FINISH } from './catalog.js'
+import { addHairline, UNIT_AXIS } from './hairline.js'
+import { finFinish, finSizeMm, CLAMP_FINISH, shapeMirrors } from './catalog.js'
 
 export const FIN_ASPECT = 10
 
@@ -1097,7 +1098,15 @@ export function buildModelRun(finset, params, materialFor, { topEdge = null } = 
     // the unit carries its index, so hiding one hides its clamps and rods too
     fin.userData.finIndex = i
     fin.position.set(0, -drop, z + (ov.offsetMm ?? 0) / 1000)
-    if (ov.rotDeg) fin.rotation.y = (ov.rotDeg * Math.PI) / 180
+    // ALTERNATE MIRRORED, ON THE SHAPE: a Flow (wave) or Tapered run turns every
+    // other fin half round, so its wave or taper runs the other way — see
+    // shapeMirrors. The unit is centred on its own fin, so the half turn is
+    // about the fin's middle and the fin stays where it is. Added to a fin's
+    // own turn rather than replacing it, so a turned fin among alternated ones
+    // is reversed from where it was. Anything else mirrors its finish only
+    // (useBaffleGroup's `flip`).
+    const yaw = (ov.rotDeg ?? 0) + (params.mirror === 'alternate' && i % 2 === 1 && shapeMirrors(params) ? 180 : 0)
+    if (yaw % 360) fin.rotation.y = (yaw * Math.PI) / 180
 
     const scaled = new THREE.Group()
     scaled.scale.set(...fscale)
@@ -1136,6 +1145,8 @@ export function buildModelRun(finset, params, materialFor, { topEdge = null } = 
           h?.d ? (h.d / 2) * fscale[2] : anyZ,
         )
         rod.raycast = () => {}
+        // its hairline: never in pieces when thinner than a pixel (lib/hairline)
+        addHairline(rod, { axis: UNIT_AXIS })
         fin.add(rod)
       }
     }
@@ -1212,6 +1223,7 @@ export function buildModelRun(finset, params, materialFor, { topEdge = null } = 
           const rod = new THREE.Mesh(ROD_GEO, ROD_MAT)
           rod.position.set(x, -drop + railTop + rise / 2, z)
           rod.scale.set(ROD_RADIUS, rise, ROD_RADIUS)
+          addHairline(rod, { axis: UNIT_AXIS })
           tag(rod)
           continue
         }
@@ -1234,6 +1246,7 @@ export function buildModelRun(finset, params, materialFor, { topEdge = null } = 
           const rod = new THREE.Mesh(ROD_GEO, CLAMP_MAT)
           rod.position.set(x, (bottom + top) / 2, z)
           rod.scale.set(hanger.radius, top - bottom, hanger.radius)
+          addHairline(rod, { axis: UNIT_AXIS })
           tag(rod)
         }
       }

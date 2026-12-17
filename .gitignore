@@ -1,6 +1,7 @@
 # dependencies & build output
 node_modules/
 app/dist/
+app/dist-release/
 
 # extracted 3ds Max source archive (750+ MB, not loadable by the app)
 scenes/office-setup/

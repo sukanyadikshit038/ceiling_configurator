@@ -29,7 +29,7 @@
 import { useEffect, useState, useSyncExternalStore } from 'react'
 import { useStore } from '../lib/store.js'
 import { auth, subscribe as subscribeAuth, authVersion } from '../lib/auth.js'
-import { Account } from './TopBar.jsx'
+import { Who } from './TopBar.jsx'
 import { PRODUCT_TYPES } from '../lib/catalog.js'
 import { assetUrl } from '../lib/assets.js'
 import { greetingFor } from '../lib/greeting.js'
@@ -116,7 +116,7 @@ export default function ProductLanding() {
   const chooseProduct = useStore((s) => s.chooseProduct)
   const theme = useStore((s) => s.theme)
   useSyncExternalStore(subscribeAuth, authVersion, authVersion)
-  const me = auth().user
+  const session = auth()
   // The time the greeting is for — read again every minute while the screen is
   // up, so one left open across noon does not go on saying good morning.
   const [now, setNow] = useState(() => new Date())
@@ -152,7 +152,8 @@ export default function ProductLanding() {
           </span>
         </div>
         {/* Who you are, and your drafts — the bar's own button. */}
-        {me && <div data-landing-account className="ml-auto"><Account me={me} /></div>}
+        {/* Signed out: Sign in, for saving — the configurator needs no account. */}
+        <div data-landing-account className="ml-auto"><Who session={session} /></div>
       </header>
 
       <main className="flex flex-1 flex-col items-center justify-center px-6 py-10">

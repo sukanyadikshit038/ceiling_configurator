@@ -95,7 +95,8 @@ export function cloudSeriesSwatches() {
   const out = []
   for (const design of SERIES_DESIGNS) {
     for (const colour of SERIES_COLOURS) {
-      const hex = seriesHex(design, null, colour)
+      // The chip's colour: the print's ink, not its pale average — see seriesInk.
+      const hex = seriesInk(design, null, colour)
       if (!hex) continue
       out.push({
         code: seriesSwatchCode(design, colour),
@@ -245,6 +246,24 @@ export function seriesPreviewUrl(design, shape, colour) {
 }
 
 /**
+ * The panel's FULL-SIZE image, as a file to download — what the 3D panel
+ * wears, not the viewer's preview — with the name it is saved under. The
+ * files are called by colour inside a design's and a shape's folders
+ * ("CL-01/hexagon/Blue.jpg"), so the saved name carries all three, or four
+ * blues from four designs would land as one "Blue.jpg". Null when that exact
+ * panel is not in the set.
+ */
+export function seriesDownload(design, shape, colour) {
+  const p = seriesPanel(design, shape, colour)
+  if (!p?.file) return null
+  return {
+    url: `${ROOT}/${p.file.split('/').map(encodeURIComponent).join('/')}`,
+    name: `${design}_${shape}_${colour}${p.file.match(/\.[^./]+$/)?.[0] ?? '.jpg'}`,
+    bytes: p.bytes,
+  }
+}
+
+/**
  * The colour a panel averages to.
  *
  * Two jobs: the chip in the picker, and what the panel wears between being
@@ -258,6 +277,48 @@ export function seriesHex(design, shape, colour) {
   // the four are the same artwork cut to different outlines.
   const any = SERIES_PANELS.find((p) => p.design === design && p.colour === colour)
   return any?.hex ?? null
+}
+
+/**
+ * THE COLOUR A PANEL IS PRINTED IN — for chips, not for the panel itself.
+ *
+ * The average (seriesHex) of a print that is mostly white cloth is a pastel:
+ * the Red chip read pink and every chip "very faded" — "this needs to be made
+ * vibrant … if it's a red, what is the shade of red we have? That needs to
+ * reflect." `ink` is the most coloured quarter of the print's pixels,
+ * measured off the built image (build-cloud-series.py, ink_hex). The average
+ * stays what a placed panel wears while its image loads, and what the plan
+ * pictures are drawn in. Falls back to the average for a manifest built
+ * before the ink was measured.
+ */
+export function seriesInk(design, shape, colour) {
+  const exact = seriesPanel(design, shape, colour)
+  if (exact) return exact.ink ?? exact.hex
+  const any = SERIES_PANELS.find((p) => p.design === design && p.colour === colour)
+  return any ? any.ink ?? any.hex : null
+}
+
+const saturation = (hex) => {
+  const n = parseInt(String(hex ?? '').replace('#', ''), 16)
+  if (!Number.isFinite(n)) return 0
+  const r = (n >> 16) & 255; const g = (n >> 8) & 255; const b = n & 255
+  const mx = Math.max(r, g, b); const mn = Math.min(r, g, b)
+  return mx ? (mx - mn) / mx : 0
+}
+
+/**
+ * A colour chip in the picker: the ink of the design in hand, or — before a
+ * design is chosen — the strongest ink that colour is printed in across the
+ * designs, so the row reads as the colours the range really comes in.
+ */
+export function seriesChip(colour, design, shape) {
+  if (design) return seriesInk(design, shape, colour)
+  let best = null
+  for (const d of SERIES_DESIGNS) {
+    const ink = seriesInk(d, shape, colour)
+    if (ink && (!best || saturation(ink) > saturation(best))) best = ink
+  }
+  return best
 }
 
 // ---------------------------------------------------------------------------
@@ -281,12 +342,28 @@ export const cloudSeriesTexture = (design, shape, colour) =>
   textures.get(seriesKey(design, shape, colour)) ?? null
 
 /**
+ * How much of a Cloud Series picture is cropped off each edge, as a share of
+ * its width and height: 1.5%, the picture scaled up 3% about its middle.
+ *
+ * Each picture carries its artboard's outline at the shape's edge: a light
+ * one-pixel line round every hexagon and triangle, and a light ring round every
+ * circle with a paler square outside it. While the lip at the top of the
+ * panel's rim was soft white it covered that; printed ("the clouds product
+ * (all of them) won't have a white border, only white edge"), the lip runs to
+ * the panel's outline and the line showed as a thin light border. Cropped
+ * 1.5%, the outline stays at least about 8 px off the panel (on a triangle's
+ * slanted side; 18-21 px elsewhere), clear of the line and of the mipmaps'
+ * blur. The squares are full bleed and lose about 18 mm of a 1200's edge.
+ */
+export const SERIES_EDGE_CROP = 0.015
+
+/**
  * Fetch one design and turn it into a face texture.
  *
- * Clamped, not repeating, and with no repeat or offset set: the projection maps
- * the panel's plan box onto 0..1, and the image IS the panel's face, so it goes
- * on whole and exactly once. Repeating it would tile a picture; cropping it
- * would cut the shape off its own outline.
+ * Clamped, not repeating: the projection maps the panel's plan box onto 0..1,
+ * and the image IS the panel's face, so it goes on once. Repeating it would
+ * tile a picture. It is cropped a little at every edge (SERIES_EDGE_CROP), so
+ * its artboard's outline never reaches the panel.
  *
  * One texture per design/shape/colour, shared by every cloud wearing it — a
  * whole ceiling of one design is a single upload.
@@ -328,6 +405,11 @@ export function loadCloudSeriesTexture(design, shape, colour) {
     // the edge. Repeating would wrap the far side of the design onto it.
     tex.wrapS = THREE.ClampToEdgeWrapping
     tex.wrapT = THREE.ClampToEdgeWrapping
+    // Cropped a little at every edge (SERIES_EDGE_CROP), so the artboard's
+    // outline never reaches the panel.
+    const keep = 1 - 2 * SERIES_EDGE_CROP
+    tex.repeat.set(keep, keep)
+    tex.offset.set(SERIES_EDGE_CROP, SERIES_EDGE_CROP)
     tex.generateMipmaps = true
     tex.minFilter = THREE.LinearMipmapLinearFilter
     tex.needsUpdate = true

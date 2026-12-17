@@ -18,8 +18,8 @@
 import {
   MM, BAFFLE_TYPES, defaultBaffleParams, baffleCells, finPitch, borrowsModel,
 } from './catalog.js'
-import { defaultCloudParams, cloudCells } from './clouds.js'
-import { TILE_SIZES, TILE_FIELD, emptyTileParams, reconcileTile, tileCells } from './tiles.js'
+import { defaultCloudParams, cloudCells, CLOUD_ROTATIONS } from './clouds.js'
+import { TILE_SIZES, TILE_FILL_MAX, emptyTileParams, reconcileTile, tileCells } from './tiles.js'
 import { defaultFlyParams, flyCells } from './fly.js'
 import { defaultPebbleParams, defaultPebbleModel, pebbleCells } from './pebble.js'
 import { PEBBLE_PRESETS, pebblePresetFor, presetLabel, designProductOf } from './pebblePresets.js'
@@ -234,14 +234,14 @@ function cluster(params, g, { gapMm = 300, cells = baffleCells } = {}) {
 /**
  * How big a tile block to lay so that blocks of it cover the ceiling: as many
  * whole modules as fit each way, inside `marginMm`, in blocks of at most
- * TILE_FIELD.max a side and all the same size, so a field of them with no gap
+ * TILE_FILL_MAX a side and all the same size, so a field of them with no gap
  * is one unbroken tiled ceiling. The default room's 7.5 x 7 m takes one block
  * of 12 x 11.
  */
 function tileFill(size, g, marginMm = 0) {
   const mod = TILE_SIZES[size].module
   const fit = (cells, modMm) => Math.max(1, Math.floor(((cells - 2 * cellsOfMm(marginMm, g)) * g.pitch * 1000) / modMm))
-  const split = (n) => Math.floor(n / Math.ceil(n / TILE_FIELD.max))
+  const split = (n) => Math.floor(n / Math.ceil(n / TILE_FILL_MAX))
   return { cols: split(fit(g.cols, mod.x)), rows: split(fit(g.rows, mod.z)) }
 }
 
@@ -295,12 +295,553 @@ function tileEdits(params, cell, g, pick) {
 const CLOUD_GAP_MM = 350
 
 /**
+ * THE SUNBURST CLUSTER, from a picture of five round clouds, asked for as "we
+ * want it to go in the presets for the cloud ... make it similar to in the
+ * picture and then use the given textures on it":
+ *
+ *     1200  Red-CL-R-05 (Cloud Series CL-05, Red, round)
+ *      900  Designer Textile Yellow 5, FB4
+ *     1200  Colour Core Arabian Spice, FB-CC-01
+ *      600  Colour Core Coral Haze, FB-CC-01
+ *      900  Yellow-CL-R-05 (Cloud Series CL-05, Yellow, round)
+ *
+ * Laid out as drawn: the picture's 1200 mm circles are 235 px across, so a
+ * pixel is 5.1 mm, and each centre is measured from the middle of the group.
+ * Two pairs OVERLAP in plan, and are hung apart in height so they may — see
+ * layers.js. The one drawn on top hangs lower, reading the picture from below,
+ * as the presets are shot: the yellow fabric under the red print, the yellow
+ * print under Arabian Spice.
+ *
+ * The heights are not taste alone. A cloud's wire legs fan from over its centre
+ * out to near its rim, and pass up through whatever hangs above; the yellow
+ * print overlaps Arabian Spice by about 200 mm, which only clears its legs with
+ * Arabian Spice high and the print low. The suite checks every pair.
+ *
+ * `at` is the centre in millimetres from the group's, on the PLAN: x is the
+ * picture's across, NEGATED, and z its down. Negated because the picture is
+ * read from below, and a plan seen from below is mirrored — so it is mirrored
+ * back here, and the cluster looks like the picture from the room and on its
+ * card (shot from below, as every preset is). `drop` is in metres, to the top
+ * of the panel.
+ */
+// COLOUR CORE FABRIC IS OFF CLOUDS — "we have to remove it" (lib/clouds.js,
+// CLOUD_FAMILIES). The pieces below that wore it, as the pictures they were
+// drawn from said, wear the nearest Designer Textile (FB1) by colour instead:
+// Oat → FB1 Neutral 11, Straw → FB1 Neutral 10, Arabian Spice → FB1 Rust 5,
+// Coral Haze → FB1 Rust 3, Smoke Blue → FB1 Blue 3, Mushroom → FB1 Grey 7.
+// The notes over each picture still say what it showed.
+export const SUNBURST = [
+  { at: [644, -286], size: 1200, family: 'cloud-series', colour: 'CL-05_Red', drop: 0.30 },
+  { at: [-40, -985], size: 900, family: 'designer-textiles', colour: 'FB4_Yellow_5', drop: 0.65 },
+  { at: [-643, 189], size: 1200, family: 'designer-textiles', colour: 'FB1_Rust_5', drop: 0.30 },
+  { at: [404, 786], size: 600, family: 'designer-textiles', colour: 'FB1_Rust_3', drop: 0.50 },
+  { at: [-347, 985], size: 900, family: 'cloud-series', colour: 'CL-05_Yellow', drop: 0.85 },
+]
+
+/**
+ * THE GREEN TRIO, from a second picture, asked for as "now make this preset":
+ *
+ *      600  Designer Textile Green 5, FB3
+ *      900  Green-CL-R-05 (Cloud Series CL-05, Green, round)
+ *     1200  Designer Textile Green 6, FB1
+ *
+ * Measured as the Sunburst was: circles fitted to the picture's edges, 131.8,
+ * 197.8 and 263.4 px across, so a pixel is 4.56 mm; each centre is from the
+ * middle of the three's outline, x negated. The 600 is drawn UNDER both others
+ * (the print and the 1200's fabric cover it where they meet), so seen from
+ * below it is the top layer, highest, and the two hang under it. They do not
+ * touch each other, so their heights are free: stepped, the biggest lowest.
+ *
+ * The 1200 overlaps the 600 by about 180 mm, inside the reach of its legs at
+ * the panel; it clears them because the 600 hangs well above, where the legs
+ * have not yet fanned out that far. The 900 overlaps by about 45 mm, outside
+ * its legs at any height.
+ */
+export const GREEN_TRIO = [
+  { at: [256, -339], size: 600, family: 'designer-textiles', colour: 'FB3_Green_5', drop: 0.30 },
+  { at: [-405, -518], size: 900, family: 'cloud-series', colour: 'CL-05_Green', drop: 0.50 },
+  { at: [256, 369], size: 1200, family: 'designer-textiles', colour: 'FB1_Green_6', drop: 0.65 },
+]
+
+/**
+ * THE RUST STEPS, from a third picture, asked for as "this now?" — SQUARES
+ * this time:
+ *
+ *      600  Red-CL-S-05 (Cloud Series CL-05, Red, square)
+ *      900  Designer Textile Rust 4, FB2
+ *      600  Colour Core Oat, FB-CC-01
+ *
+ * Measured off the picture's edges: the 900 is 198 px and the Oat 132, so a
+ * pixel is 4.55 mm. The print is drawn smaller (123 px) though labelled 600;
+ * it is placed at 600 by its drawn centre. Centres from the middle of the
+ * three's outline, x negated, as the others.
+ *
+ * The picture STACKS them: the Oat covers the print's lower corner and the
+ * 900 covers the Oat's upper one, so from below the print is the top layer,
+ * the Oat the middle and the 900 the lowest. The print and the 900 do not
+ * touch. Square clouds are measured as their boxes (layers.js). The print
+ * overlaps the Oat well inside the Oat's wire legs at its panel, and clears
+ * them only by hanging high, where they are still close together; the Oat
+ * overlaps the 900 only just inside its legs, and the 100 mm of air the rule
+ * asks for is enough to clear them.
+ */
+export const RUST_STEPS = [
+  { at: [499, -110], shape: 'square', size: 600, family: 'cloud-series', colour: 'CL-05_Red', drop: 0.25 },
+  { at: [-349, -237], shape: 'square', size: 900, family: 'designer-textiles', colour: 'FB2_Rust_4', drop: 0.75 },
+  { at: [151, 387], shape: 'square', size: 600, family: 'designer-textiles', colour: 'FB1_Neutral_11', drop: 0.55 },
+]
+
+/**
+ * THE GREEN HIVE, from a fourth picture, asked for as "make this preset in
+ * clouds" — five HEXAGONS this time:
+ *
+ *      600  Green-CL-H-04 (Cloud Series CL-04, Green, hexagon)
+ *      900  Designer Textile Green 5, FB5
+ *     1200  Green-CL-H-04
+ *      600  Designer Textile Green 5, FB5
+ *     1200  Designer Textile Green 5, FB5
+ *
+ * Drawn corners up and down, which is how the hexagon files lie on the plan
+ * (corners along z), so none is turned. Measured off the picture's edges: the
+ * two 1200s are 178 and 176 px corner to corner, so a pixel is 6.8 mm — the
+ * file's "1200" measures 1208 across the corners. The 600 print's lower corner
+ * is hidden, so its centre is its top corner plus half the other 600's height.
+ * Centres from the middle of the five's outline, x negated, as the others.
+ *
+ * Only ONE pair overlaps: the 900 is drawn over the 600 print's lower corner,
+ * so seen from below the print is on top, highest, and the 900 hangs under it
+ * — low enough, at 650 mm, that its wire legs have closed in past the print
+ * (at 500 mm they would cut it). Hexagons are measured as hexagons for this
+ * (layers.js): as boxes, the 900 and the 1200 fabric below it, and the 1200
+ * print and the 600 fabric, would have overlapped too, and the 900 would have
+ * had to hang 1.85 m down. The other heights are free: the 600s high, the
+ * 1200s lower.
+ */
+export const GREEN_HIVE = [
+  { at: [823, -925], shape: 'hexagon', size: 600, family: 'cloud-series', colour: 'CL-04_Green', drop: 0.25 },
+  { at: [517, -445], shape: 'hexagon', size: 900, family: 'designer-textiles', colour: 'FB5_Green_5', drop: 0.65 },
+  { at: [-704, -309], shape: 'hexagon', size: 1200, family: 'cloud-series', colour: 'CL-04_Green', drop: 0.45 },
+  { at: [-1183, 459], shape: 'hexagon', size: 600, family: 'designer-textiles', colour: 'FB5_Green_5', drop: 0.30 },
+  { at: [915, 622], shape: 'hexagon', size: 1200, family: 'designer-textiles', colour: 'FB5_Green_5', drop: 0.55 },
+]
+
+/**
+ * THE BLUE TRIANGLES, from a fifth picture, asked for as "now this" — four
+ * TRIANGLES, one of them pointing down:
+ *
+ *     1200  Blue-CL-T-05 (Cloud Series CL-05, Blue, triangle), top right
+ *      900  Designer Textile Blue 6, FB5, pointing down, left
+ *     1200  Blue-CL-T-05, bottom left
+ *      900  Designer Textile Blue 6, FB5, bottom right
+ *
+ * TURNED. The two triangle files point opposite ways — the 1200's point at +z,
+ * the 900's at -z (TRIANGLE_BRIDLE in layers.js) — and the picture's up is -z
+ * seen from below. So both 1200s and the 900 that points down are turned half
+ * round (`rot: 180`); the other 900 is as its file is. A composition centres
+ * a turned cloud by its turned footprint (composition()).
+ *
+ * Measured off the picture's edges at 6.7 mm a pixel (the 1200s are 174 px
+ * across and 159 high, the files 1166 x 1040 mm; the 900s 133 x 117, the
+ * files 901 x 804). Hidden corners are taken from the straight edges that
+ * show. Centres from the middle of the four's outline, x negated.
+ *
+ * NOT EXACTLY AS DRAWN, because it cannot be hung as drawn. A triangle hangs
+ * from four legs meeting over a point 45 mm (900) to 189 mm (1200) off its
+ * centre toward its flat side, and those legs pass up through whatever hangs
+ * above it:
+ *   - The bottom print hangs LOWEST, at 850 mm, though the picture draws the
+ *     down-pointing 900's tip and the other 900's edge over it. Where the
+ *     900s hang lower, their legs start right over the print's point (11 mm
+ *     off) and inside its outline; hung under them, the print's legs meet
+ *     273 and 304 mm clear of them.
+ *   - The top print and the down-pointing 900 are each 110 mm further apart
+ *     than drawn, the print to the picture's right and the 900 to its left.
+ *     As drawn, the print's legs meet 2 mm from the 900's corner and the
+ *     900's inside the print, so neither could hang under the other. The
+ *     print hangs under the 900 (at 800 mm, the 900 at 250), as drawn.
+ */
+export const BLUE_TRIANGLES = [
+  { at: [-341, -626], shape: 'triangle', size: 1200, rot: 180, family: 'cloud-series', colour: 'CL-05_Blue', drop: 0.80 },
+  { at: [331, -64], shape: 'triangle', size: 900, rot: 180, family: 'designer-textiles', colour: 'FB5_Blue_6', drop: 0.25 },
+  { at: [224, 422], shape: 'triangle', size: 1200, rot: 180, family: 'cloud-series', colour: 'CL-05_Blue', drop: 0.85 },
+  { at: [-318, 770], shape: 'triangle', size: 900, family: 'designer-textiles', colour: 'FB5_Blue_6', drop: 0.35 },
+]
+
+/**
+ * THE NEXT THREE PICTURES, asked for as "the previous one and these two".
+ * Measured as the others (centres from the middle of each picture's outline,
+ * x negated), the heights found by trying every combination against the
+ * wire rule and keeping the drawn front-to-back order wherever it can be.
+ *
+ * THE RUST PINWHEEL — five triangles turned about a centre, none touching:
+ *
+ *     1200  Red-CL-T-04 (Cloud Series CL-04, Red, triangle), top, pointing right
+ *      900  Designer Textile Rust 4, FB2, top left, pointing left
+ *      900  Colour Core Coral Haze, FB-CC-01, right, pointing left
+ *     1200  Red-CL-T-04, bottom left, pointing down
+ *      900  Designer Textile Rust 4, FB2, bottom right, pointing down-left
+ *
+ * 5.75 mm a pixel (the 1200s 204 x 180 px, the 900s 156 x 139). The last is
+ * drawn TURNED 45 degrees — its corners sit at 105, 225 and 345 degrees, one
+ * of the eight turns a cloud has — so its box centre is found from its area's
+ * centroid, 20 px toward its point, as the straight 900s measure. Turns: a
+ * 1200 file points to +z, a 900 to -z, the picture's right is -x on the plan
+ * and its down +z (from below). Nothing overlaps, so the heights are free.
+ */
+export const RUST_PINWHEEL = [
+  { at: [-403, -584], shape: 'triangle', size: 1200, rot: 270, family: 'cloud-series', colour: 'CL-04_Red', drop: 0.45 },
+  { at: [658, -607], shape: 'triangle', size: 900, rot: 270, family: 'designer-textiles', colour: 'FB2_Rust_4', drop: 0.30 },
+  { at: [-736, -12], shape: 'triangle', size: 900, rot: 270, family: 'designer-textiles', colour: 'FB1_Rust_3', drop: 0.35 },
+  { at: [543, 650], shape: 'triangle', size: 1200, family: 'cloud-series', colour: 'CL-04_Red', drop: 0.50 },
+  { at: [-303, 706], shape: 'triangle', size: 900, rot: 225, family: 'designer-textiles', colour: 'FB2_Rust_4', drop: 0.40 },
+]
+
+/**
+ * THE AMBER TRIO — three hexagons:
+ *
+ *      600  Colour Core Straw, FB-CC-02 (FB-GY-28_CC-04), top right
+ *      900  Yellow-CL-H-05 (Cloud Series CL-05, Yellow, hexagon), left
+ *      900  Colour Core Coral Haze, FB-CC-01, bottom right
+ *
+ * 6.3 mm a pixel (the 900s 140 px across the flats, the files 884 mm). The
+ * print is drawn over Coral Haze's upper corner, so it hangs under it, at
+ * 700 mm to Coral Haze's 300 (at 550 its wire would cut Coral Haze). Straw is
+ * about 100 mm clear of the print.
+ */
+export const AMBER_TRIO = [
+  { at: [-221, -671], shape: 'hexagon', size: 600, family: 'designer-textiles', colour: 'FB1_Neutral_10', drop: 0.35 },
+  { at: [284, 0], shape: 'hexagon', size: 900, family: 'cloud-series', colour: 'CL-05_Yellow', drop: 0.70 },
+  { at: [-284, 504], shape: 'hexagon', size: 900, family: 'designer-textiles', colour: 'FB1_Rust_3', drop: 0.30 },
+]
+
+/**
+ * THE BLUE CASCADE — seven squares down the picture:
+ *
+ *      600  Colour Core Mushroom, FB-CC-01, top
+ *     1200  Blue-CL-S-04 (Cloud Series CL-04, Blue, square)
+ *      900  Colour Core Smoke Blue, FB-CC-01 — LABELLED 600, DRAWN 900 (115
+ *           px, where the 600s are 76 and the 900 print 117): built as drawn
+ *      600  Colour Core Mushroom, right of middle
+ *      600  Colour Core Mushroom, far left
+ *      900  Blue-CL-S-04 — LABELLED "Color Core - Mushroom", DRAWN as the
+ *           blue nested-frames print: built as drawn
+ *      600  Colour Core Smoke Blue, bottom
+ *
+ * Where a label and the drawing disagree, the drawing wins — the user's call,
+ * "go with the drawing".
+ *
+ * 7.5 mm a pixel. Drawn stacked: the 1200 print over the top Mushroom, the
+ * Smoke Blue 900 over the print and over the middle Mushroom, the 900 print
+ * over that Mushroom, the bottom Smoke Blue over the 900 print. As drawn, two
+ * of those could not hang:
+ *   - The Smoke Blue 900's centre is 75 mm from the 1200 print's edge, so
+ *     its legs would rise through the print from any height. The print hangs
+ *     under it instead, at 800 mm to its 350 — the one pair the other way
+ *     round from the picture — and the Smoke Blue is 100 mm further left
+ *     than drawn, or the print would have to hang about 900 mm down.
+ *   - The bottom Smoke Blue's centre is 86 mm from the 900 print's edge. It
+ *     is 100 mm lower than drawn, and hangs under the print as drawn, at
+ *     850 mm to its 400.
+ * The rest hang as drawn: the Mushrooms high (200-300 mm), the 900 print
+ * under the middle Mushroom. Everything is 50 mm up from where measured, so
+ * the moved square leaves the group centred.
+ */
+export const BLUE_CASCADE = [
+  { at: [101, -1411], shape: 'square', size: 600, family: 'designer-textiles', colour: 'FB1_Grey_7', drop: 0.25 },
+  { at: [-473, -838], shape: 'square', size: 1200, family: 'cloud-series', colour: 'CL-04_Blue', drop: 0.80 },
+  { at: [280, -316], shape: 'square', size: 900, family: 'designer-textiles', colour: 'FB1_Blue_3', drop: 0.35 },
+  { at: [-379, 209], shape: 'square', size: 600, family: 'designer-textiles', colour: 'FB1_Grey_7', drop: 0.20 },
+  { at: [765, 501], shape: 'square', size: 600, family: 'designer-textiles', colour: 'FB1_Grey_7', drop: 0.30 },
+  { at: [-45, 790], shape: 'square', size: 900, family: 'cloud-series', colour: 'CL-04_Blue', drop: 0.40 },
+  { at: [-38, 1411], shape: 'square', size: 600, family: 'designer-textiles', colour: 'FB1_Blue_3', drop: 0.85 },
+]
+
+/**
+ * TWO MORE PICTURES, asked for as "now these" with a third that was the
+ * Sunburst cluster's own picture again (re-measured, every centre within
+ * 11 mm of SUNBURST's — so not added twice).
+ *
+ * THE BLUE RINGS — three circles:
+ *
+ *     1200  Blue-CL-R-04 (Cloud Series CL-04, Blue, round), top right
+ *      900  Designer Textile Blue 6, FB2, left
+ *      900  Blue-CL-R-04, bottom right
+ *
+ * 6.1 mm a pixel (the 1200 196 px across, the 900s 147-149). The fabric is
+ * drawn over the 1200 print, so it hangs under it, at 650 mm to the print's
+ * 300 (from about 500 mm it clears the print's wire; at 450 it would not). The 900 print touches
+ * neither.
+ */
+export const BLUE_RINGS = [
+  { at: [-107, -592], size: 1200, family: 'cloud-series', colour: 'CL-04_Blue', drop: 0.30 },
+  { at: [439, 113], size: 900, family: 'designer-textiles', colour: 'FB2_Blue_6', drop: 0.65 },
+  { at: [-436, 729], size: 900, family: 'cloud-series', colour: 'CL-04_Blue', drop: 0.45 },
+]
+
+/**
+ * THE ROSE HEXAGONS — four hexagons, corners up and down as the files lie:
+ *
+ *      600  Designer Textile Brown 4, FB4, top
+ *     1200  Red-CL-01 (Cloud Series CL-01, Red, hexagon), upper right
+ *      600  Designer Textile Brown 4, FB4, middle
+ *     1200  Red-CL-01, lower left
+ *
+ * 6.25 mm a pixel, off the 1200s (169 px across the flats, 191 corner to
+ * corner; the files 1046 x 1208). The 600s are drawn at half the 1200s, where
+ * the files' 600 is 56% of their 1200, so they come out a little bigger than
+ * drawn. The lower print is drawn over the middle Brown, so it hangs under
+ * it, at 800 mm to the Brown's 250 (from about 720 mm it clears the Brown's
+ * wire; at 600 it would not). The top Brown and the upper print nest about 50 mm apart, and the
+ * middle Brown sits about 80 mm under the upper print's corner: neither
+ * pair touches.
+ */
+export const ROSE_HEXAGONS = [
+  { at: [50, -1022], shape: 'hexagon', size: 600, family: 'designer-textiles', colour: 'FB4_Brown_4', drop: 0.30 },
+  { at: [-500, -347], shape: 'hexagon', size: 1200, family: 'cloud-series', colour: 'CL-01_Red', drop: 0.45 },
+  { at: [-9, 400], shape: 'hexagon', size: 600, family: 'designer-textiles', colour: 'FB4_Brown_4', drop: 0.25 },
+  { at: [497, 725], shape: 'hexagon', size: 1200, family: 'cloud-series', colour: 'CL-01_Red', drop: 0.80 },
+]
+
+/**
+ * THREE MORE PICTURES, sent with no words. Measured and hung as the others;
+ * where a label and the drawing disagree, the drawing (the user's rule).
+ *
+ * THE BLUE ARROWS — four triangles:
+ *
+ *      900  Colour Core Smoke Blue, FB-CC-01, top, pointing down
+ *     1200  Blue-CL-01 (Cloud Series CL-01, Blue, triangle), pointing right
+ *      900  Colour Core Smoke Blue, middle, pointing left
+ *     1200  Blue-CL-01, bottom, pointing right
+ *
+ * 6.4 mm a pixel (the 900s 141 x 125 px, the files 901 x 804). Each Smoke
+ * Blue is drawn over a print, so hangs under it. The top one clears its
+ * print's wire hung low (650 mm to the print's 200). The middle one and the
+ * bottom print could not stack at all where drawn — each one's legs meet
+ * within about 60 mm of the other's edge — so they are 75 mm further apart
+ * each, the Smoke Blue to the picture's left and the print to its right,
+ * and the Smoke Blue hangs at 800 mm to the print's 200.
+ */
+export const BLUE_ARROWS = [
+  { at: [83, -931], shape: 'triangle', size: 900, rot: 180, family: 'designer-textiles', colour: 'FB1_Blue_3', drop: 0.65 },
+  { at: [282, -435], shape: 'triangle', size: 1200, rot: 270, family: 'cloud-series', colour: 'CL-01_Blue', drop: 0.20 },
+  { at: [427, 349], shape: 'triangle', size: 900, rot: 270, family: 'designer-textiles', colour: 'FB1_Blue_3', drop: 0.80 },
+  { at: [-353, 755], shape: 'triangle', size: 1200, rot: 270, family: 'cloud-series', colour: 'CL-01_Blue', drop: 0.20 },
+]
+
+/**
+ * THE TEAL SUNBURST — a 1200 Blue-CL-S-05 (Cloud Series CL-05, Blue, square)
+ * with three Designer Textile Blue 6, FB2: a 600 left, a 900 right, a 600
+ * below. 7.1 mm a pixel (the print 164 px, the files 1166 mm). The print is
+ * drawn over the left 600 and the right 900, so hangs under them (400 mm to
+ * their 200 and 250); the bottom 600 is drawn over the print, so hangs under
+ * it, at 800 mm. Where drawn its centre is 129 mm from the print's edge, and
+ * it would have to hang about a metre down to clear the print's wire: it is
+ * 75 mm lower than drawn instead. Everything is 39 mm up from where measured,
+ * so the group stays centred.
+ */
+export const TEAL_SUNBURST = [
+  { at: [121, -217], shape: 'square', size: 1200, family: 'cloud-series', colour: 'CL-05_Blue', drop: 0.40 },
+  { at: [898, -284], shape: 'square', size: 600, family: 'designer-textiles', colour: 'FB2_Blue_6', drop: 0.20 },
+  { at: [-760, -430], shape: 'square', size: 900, family: 'designer-textiles', colour: 'FB2_Blue_6', drop: 0.25 },
+  { at: [-263, 572], shape: 'square', size: 600, family: 'designer-textiles', colour: 'FB2_Blue_6', drop: 0.80 },
+]
+
+/**
+ * THE MOSS CIRCLES — four circles:
+ *
+ *      600  Designer Textile Green 5, FB2, top right
+ *      900  Green-CL-01 (Cloud Series CL-01, Green, round), middle
+ *      600  Designer Textile Green 5, FB1, left
+ *      900  Designer Textile Green 5, FB2, bottom right — LABELLED 600,
+ *           DRAWN 900 (123 px, as the print's 124; the 600s are 81)
+ *
+ * 7.3 mm a pixel. The left 600 is drawn over the print, so hangs under it,
+ * at 500 mm to the print's 250. Nothing else touches.
+ */
+export const MOSS_CIRCLES = [
+  { at: [-347, -1073], size: 600, family: 'designer-textiles', colour: 'FB2_Green_5', drop: 0.35 },
+  { at: [194, -321], size: 900, family: 'cloud-series', colour: 'CL-01_Green', drop: 0.25 },
+  { at: [489, 266], size: 600, family: 'designer-textiles', colour: 'FB1_Green_5', drop: 0.50 },
+  { at: [-347, 923], size: 900, family: 'designer-textiles', colour: 'FB2_Green_5', drop: 0.40 },
+]
+
+/** One cloud of a composition (SUNBURST … MOSS_CIRCLES) as a cloud spec; round unless it says. */
+const pieceParams = (c) => ({
+  shape: c.shape ?? 'circle', size: c.size, family: c.family, colour: c.colour, drop: c.drop,
+})
+
+/**
+ * A composition from a picture, as a preset's own fields: the first cloud as
+ * the product, each one at its place around the middle of the ceiling, and
+ * placed as ONE group — it moves, turns and deletes together, being one piece
+ * of design.
+ */
+const composition = (clouds) => ({
+  type: 'clouds',
+  product: () => ({ ...defaultCloudParams(), ...pieceParams(clouds[0]) }),
+  arrange: (params, g) => clouds.map((c) => {
+    const { ci, cj } = cloudCells({ ...params, ...pieceParams(c) }, g.pitch)
+    // Centred by its footprint AS TURNED — the box round its turned box, the
+    // arithmetic of grid.js footprint — since that is what a cloud is drawn
+    // in the middle of. Unturned, or turned half round, it is its own box.
+    const t = (cloudTurn(c) * Math.PI) / 180
+    const span = (v) => Math.max(1, Math.ceil(v - 1e-6))
+    const ti = span(ci * Math.abs(Math.cos(t)) + cj * Math.abs(Math.sin(t)))
+    const tj = span(ci * Math.abs(Math.sin(t)) + cj * Math.abs(Math.cos(t)))
+    const cells = (mm) => Math.round(mm / 1000 / g.pitch)
+    return [
+      Math.round(g.cols / 2 + cells(c.at[0]) - ti / 2),
+      Math.round(g.rows / 2 + cells(c.at[1]) - tj / 2),
+    ]
+  }),
+  vary: (params, cell, i) => ({ ...params, ...pieceParams(clouds[i] ?? clouds[0]) }),
+  turn: (i) => cloudTurn(clouds[i]),
+})
+
+/** A composition cloud's turn: one a cloud can be saved at (45 degree steps), or none. */
+const cloudTurn = (c) => (CLOUD_ROTATIONS.includes(c?.rot) ? c.rot : 0)
+
+/**
  * Every preset names the PRODUCT it places.
  *
  * It used to be baffles or nothing — applyPreset built defaultBaffleParams()
  * and stamped `type: 'baffles'` on the result whatever was asked for, which is
  * why clouds could not have presets at all rather than merely not having any.
  */
+// ---------------------------------------------------------------------------
+// THE CUSTOM SINGLE-FLY DESIGNS
+// ---------------------------------------------------------------------------
+//
+// Asked for, with three pictures: "make 2 custom preset for now in fly, u can
+// refer to these images. Keep in mind, half of them would be mirrored and half
+// non mirrored, minimum number would be 6 fly models and they will be even
+// models." Of the three, the user chose the zigzag and the two flowers; then
+// "make one more", the third picture's ring.
+//
+// Each wing is a SINGLE FLY of its own (Fly-1, or Fly-1-mirrored), in the
+// Statement Solution texture its picture names, turned in plan by its piece
+// spin (lib/pieceTurns) — the angles the pictures have, which a Fly's quarter
+// turns do not. Half of every design mirrored, an even count, six or more: as
+// a batch of single flies placed by hand is (lib/fly.js).
+//
+// `x`/`z`: the wing's middle from the ceiling's middle, in mm. The pictures
+// are read from BELOW, as the ceiling is seen, so x is the picture's, negated.
+//
+// NOT AS TIGHT AS THE PICTURES. Every set on the ceiling keeps to its own
+// rectangle (633 x 505 mm for a single fly), and no two may overlap; the
+// pictures' wings sit closer than that. So the zigzag's wings are 790 mm apart
+// along it and each flower's petals 700 mm out from its middle, the least that
+// keeps the rectangles apart. Said so to the user.
+//
+// Placed as ONE GROUP and ONE BATCH (applyPreset): they move and turn
+// together, and deleting one takes the design, as one of a hand-placed batch
+// takes its batch. Whole or not at all — a design with a wing missing is not
+// half and half any more. A click leaves the brush as it was (`adopts:
+// false`): a design is not a brush to carry on placing with.
+const SINGLE_FLY_DESIGNS = [
+  {
+    key: 'fly-zigzag',
+    label: 'Zigzag · Blue',
+    hint: 'Six single flies on a diagonal, flipped by turns — navy, streaks, grey-blue and back; three plain, three mirrored',
+    // The first picture: FB5 Blue 2 ("Designer Textile Blue FB5-2") at the
+    // ends, SR-NC-04 (its streaked cut, B) next in, FB-BL-17 in the middle.
+    // Each wing along the line and flipped from its neighbour, so the points
+    // run up and down it — a sawtooth, the picture's zigzag. The lower three
+    // plain, the upper three the mirrored fly.
+    wings: [
+      { x: 1512, z: 1270, spin: 320, mirrored: false, colour: 'FB5_Blue_2' },
+      { x: 908, z: 762, spin: 140, mirrored: false, colour: 'SR-NC-04_B' },
+      { x: 302, z: 254, spin: 320, mirrored: false, colour: 'FB-BL-17' },
+      { x: -302, z: -254, spin: 140, mirrored: true, colour: 'FB-BL-17' },
+      { x: -908, z: -762, spin: 320, mirrored: true, colour: 'SR-NC-04_B' },
+      { x: -1512, z: -1270, spin: 140, mirrored: true, colour: 'FB5_Blue_2' },
+    ],
+  },
+  {
+    key: 'fly-two-flowers',
+    label: 'Two flowers · Blue',
+    hint: 'Two flowers of five single flies — pale TP-BL-03 plain, deeper TP-BL-01 mirrored',
+    // The third picture: two five-petal flowers, the pale one (TP-BL-03) up
+    // and to the left, the deeper one (TP-BL-01) down and to the right.
+    // Petals point in to the flower's middle, turned a fifth of a turn each.
+    // The pale flower is the plain fly, the deeper one the mirrored.
+    wings: [
+      { x: 1000, z: -1500, spin: 0, mirrored: false, colour: 'TP-BL-03' },
+      { x: 1666, z: -1016, spin: 288, mirrored: false, colour: 'TP-BL-03' },
+      { x: 1411, z: -234, spin: 216, mirrored: false, colour: 'TP-BL-03' },
+      { x: 589, z: -234, spin: 144, mirrored: false, colour: 'TP-BL-03' },
+      { x: 334, z: -1016, spin: 72, mirrored: false, colour: 'TP-BL-03' },
+      { x: -1000, z: 100, spin: 0, mirrored: true, colour: 'TP-BL-01' },
+      { x: -334, z: 584, spin: 288, mirrored: true, colour: 'TP-BL-01' },
+      { x: -589, z: 1366, spin: 216, mirrored: true, colour: 'TP-BL-01' },
+      { x: -1411, z: 1366, spin: 144, mirrored: true, colour: 'TP-BL-01' },
+      { x: -1666, z: 584, spin: 72, mirrored: true, colour: 'TP-BL-01' },
+    ],
+  },
+  {
+    key: 'fly-green-ring',
+    label: 'Ring · Green',
+    hint: 'Eighteen single flies round a ring, dark FB3 Green 4 and pale TP-GR-03 by turns; nine plain, nine mirrored',
+    // The second picture, then "make one more": eighteen wings round a ring,
+    // FB3_Green_4 and TP-GR-03 by turns, each laid along the ring. The dark
+    // ones are the plain fly, the pale ones the mirrored. 2,110 mm out from
+    // the middle, a twentieth of a turn off square — the least at which no two
+    // of the eighteen rectangles overlap — so about 4.9 m across.
+    wings: [
+      { x: -2078, z: -366, spin: 80, mirrored: false, colour: 'FB3_Green_4' },
+      { x: -1827, z: -1055, spin: 60, mirrored: true, colour: 'TP-GR-03' },
+      { x: -1356, z: -1616, spin: 40, mirrored: false, colour: 'FB3_Green_4' },
+      { x: -722, z: -1983, spin: 20, mirrored: true, colour: 'TP-GR-03' },
+      { x: 0, z: -2110, spin: 0, mirrored: false, colour: 'FB3_Green_4' },
+      { x: 722, z: -1983, spin: 340, mirrored: true, colour: 'TP-GR-03' },
+      { x: 1356, z: -1616, spin: 320, mirrored: false, colour: 'FB3_Green_4' },
+      { x: 1827, z: -1055, spin: 300, mirrored: true, colour: 'TP-GR-03' },
+      { x: 2078, z: -366, spin: 280, mirrored: false, colour: 'FB3_Green_4' },
+      { x: 2078, z: 366, spin: 260, mirrored: true, colour: 'TP-GR-03' },
+      { x: 1827, z: 1055, spin: 240, mirrored: false, colour: 'FB3_Green_4' },
+      { x: 1356, z: 1616, spin: 220, mirrored: true, colour: 'TP-GR-03' },
+      { x: 722, z: 1983, spin: 200, mirrored: false, colour: 'FB3_Green_4' },
+      { x: 0, z: 2110, spin: 180, mirrored: true, colour: 'TP-GR-03' },
+      { x: -722, z: 1983, spin: 160, mirrored: false, colour: 'FB3_Green_4' },
+      { x: -1356, z: 1616, spin: 140, mirrored: true, colour: 'TP-GR-03' },
+      { x: -1827, z: 1055, spin: 120, mirrored: false, colour: 'FB3_Green_4' },
+      { x: -2078, z: 366, spin: 100, mirrored: true, colour: 'TP-GR-03' },
+    ],
+  },
+]
+
+/** The designs' data, for the checks. */
+export const singleFlyDesigns = () => SINGLE_FLY_DESIGNS
+
+/** A design of single flies as a preset: each wing a single fly where the design puts it. */
+function singleFlyDesign(d) {
+  return {
+    key: d.key,
+    type: 'fly',
+    label: d.label,
+    hint: d.hint,
+    batch: true,
+    adopts: false,
+    // shown in the Fly's bar while its other presets are hidden (presetsShownFor)
+    custom: true,
+    product: () => ({ ...defaultFlyParams(), size: 1, family: 'statement-solution', colour: d.wings[0].colour, drop: 0.4, wingOverrides: {} }),
+    arrange: (params, g) => {
+      const { ci, cj } = flyCells(params, g.pitch)
+      const cells = (mm) => mm / 1000 / g.pitch
+      return d.wings.map((w) => [Math.round(g.cols / 2 + cells(w.x) - ci / 2), Math.round(g.rows / 2 + cells(w.z) - cj / 2)])
+    },
+    vary: (params, cell, i) => {
+      const w = d.wings[i]
+      return {
+        ...params,
+        colour: w.colour,
+        ...(w.mirrored ? { mirrored: true } : {}),
+        pieceTurns: w.spin ? { 0: { spin: w.spin, tilt: 0 } } : {},
+      }
+    },
+  }
+}
+
 export const PRESETS = [
   {
     key: 'vmt-field',
@@ -367,16 +908,22 @@ export const PRESETS = [
       (isModel ? row(params, g, { gapMm: 300, marginMm: 300 }) : centred(params, g)),
   },
   {
+    // The key is the one it has always had, so a ceiling saved with it still
+    // finds it. It was an ombré run — Signature Ombré on a VMT, then Colour
+    // Core Ombre on a Blade — until the Blade became Coloured PET alone ("the
+    // colored blade will have only colored pet panels"): a Coloured PET Flow
+    // run now, mirrored by turns so its wave reverses, as the fade did.
     key: 'ombre-run',
     type: 'baffles',
-    label: 'Ombre run',
-    hint: 'Signature Ombre VMT, alternate mirrored so the gradient reverses',
+    label: 'Flow run',
+    hint: 'Coloured PET Flow blades, alternate mirrored so the wave reverses',
     product(g) {
       const base = {
         ...defaultBaffleParams(),
-        btype: 'vmt', thickness: 50, width: 200,
-        length: longestLength('vmt', g, 300),
-        family: 'signature-ombre', colour: 'BL-02',
+        // Flow's one profile, 75 mm at the shorter end and 300 at the longer
+        btype: 'blade', shape: 'flow', thickness: 25, width: '75-300',
+        length: longestLength('blade', g, 300),
+        family: 'pet-solid', colour: 'Blue Fog',
         spacing: 150, mirror: 'alternate', drop: 0.45,
       }
       return { ...base, count: fitCount(base, g, 600) }
@@ -394,7 +941,9 @@ export const PRESETS = [
         ...defaultBaffleParams(),
         btype: 'vmt', thickness: 25, width: 150,
         length: longestLength('vmt', g, 300),
-        family: 'wood-classic', colour: 'WD-NC-15',
+        // one of VMT's eight Wood Classic codes (the collection sheet's):
+        // WD-NC-15, which it wore, isn't one
+        family: 'wood-classic', colour: 'WD-NC-21',
         spacing: 100, drop: 0.35, count: 6,
       }
     },
@@ -405,111 +954,126 @@ export const PRESETS = [
   // clouds
   //
   // Each one wears a DIFFERENT Cloud Series design, so the five buttons show
-  // the range as well as the arrangement. All five use printed artwork rather
-  // than Designer Textiles: a series code like CL-01_Blue is one of sixteen
+  // the range as well as the arrangement. These five use printed artwork rather
+  // than Designer Textiles (the thirteen from pictures, last, mix in the fabrics,
+  // because their pictures do): a series code like CL-01_Blue is one of sixteen
   // that this repo builds and can be written down with confidence, where a
   // fabric key comes off a CDN manifest and a stale one would reconcile to null
   // and quietly refuse to place.
   //
-  // No preset sets `rot`. A cloud turns in 45 degree steps and a turned panel's
+  // No layout sets `rot`. A cloud turns in 45 degree steps and a turned panel's
   // plan footprint is not the one cloudCells reports, so a rotated layout would
   // be checked for overlaps against the wrong boxes. Turning is a per-panel
-  // decision, made after placing, where the result can be seen.
+  // decision, made after placing, where the result can be seen. The one
+  // exception is a composition from a picture, whose clouds turn as drawn
+  // (the Blue triangles' downward point): it centres each by its footprint
+  // as turned, the box round its turned box (composition()).
   // -------------------------------------------------------------------------
+  // THE FIRST FIVE — Hexagon field, Circle drift, Chequer, Centre cluster and
+  // Perimeter ring, plain grids and rings of one printed design — are gone:
+  // "remove cloud presets until perimeter ring". The clouds' bar opens on the
+  // compositions from pictures, below.
+  // THE SUNBURST CLUSTER — from a picture of five round clouds (see SUNBURST).
+  // One composition in the middle of the ceiling, as one group, LAYERED: two
+  // pairs overlap in plan, hung apart in height (layers.js).
   {
-    key: 'cloud-hex-field',
-    type: 'clouds',
-    label: 'Hexagon field',
-    hint: 'Hexagon 1200s on a regular grid, one printed design',
-    product: () => ({
-      ...defaultCloudParams(),
-      shape: 'hexagon', size: 1200,
-      family: 'cloud-series', colour: 'CL-01_Blue', drop: 0.5,
-    }),
-    arrange: (params, g) =>
-      field(params, g, { gapMm: CLOUD_GAP_MM, marginMm: 400, cells: cloudCells }),
+    key: 'cloud-sunburst',
+    label: 'Sunburst cluster',
+    hint: 'Five round clouds, layered at four heights: two CL-05 prints, Designer Textile and Colour Core',
+    ...composition(SUNBURST),
+  },
+  // THE GREEN TRIO — from a second picture (see GREEN_TRIO): the small fabric
+  // high, the green CL-05 print and the big fabric hung under it.
+  {
+    key: 'cloud-green-trio',
+    label: 'Green trio',
+    hint: 'Three round clouds, the 600 above the 900 and 1200: a green CL-05 print and two Designer Textile greens',
+    ...composition(GREEN_TRIO),
+  },
+  // THE RUST STEPS — from a third picture (see RUST_STEPS): three squares
+  // stacked down from the print to the Oat to the Rust 900.
+  {
+    key: 'cloud-rust-steps',
+    label: 'Rust steps',
+    hint: 'Three square clouds stepping down: a red CL-05 print, Colour Core Oat, then a Designer Textile Rust 900',
+    ...composition(RUST_STEPS),
+  },
+  // THE GREEN HIVE — from a fourth picture (see GREEN_HIVE): five hexagons,
+  // the 600 print high and the 900 fabric hung under its corner.
+  {
+    key: 'cloud-green-hive',
+    label: 'Green hive',
+    hint: 'Five hexagons, the 900 hung under the 600 print: green CL-04 prints and Designer Textile Green 5',
+    ...composition(GREEN_HIVE),
+  },
+  // THE BLUE TRIANGLES — from a fifth picture (see BLUE_TRIANGLES): four
+  // triangles, three turned half round, hung so their wires clear.
+  {
+    key: 'cloud-blue-triangles',
+    label: 'Blue triangles',
+    hint: 'Four triangles, one pointing down: blue CL-05 prints and Designer Textile Blue 6',
+    ...composition(BLUE_TRIANGLES),
+  },
+  // THE RUST PINWHEEL, THE AMBER TRIO AND THE BLUE CASCADE — three more
+  // pictures (see RUST_PINWHEEL, AMBER_TRIO, BLUE_CASCADE).
+  {
+    key: 'cloud-rust-pinwheel',
+    label: 'Rust pinwheel',
+    hint: 'Five triangles turned about a centre, one at 45 degrees: red CL-04 prints, Designer Textile Rust 4, Colour Core Coral Haze',
+    ...composition(RUST_PINWHEEL),
   },
   {
-    key: 'cloud-circle-drift',
-    type: 'clouds',
-    label: 'Circle drift',
-    hint: 'Circle 900s in staggered rows at three heights',
-    product: () => ({
-      ...defaultCloudParams(),
-      shape: 'circle', size: 900,
-      family: 'cloud-series', colour: 'CL-03_Green', drop: 0.4,
-    }),
-    arrange: (params, g) =>
-      field(params, g, { gapMm: CLOUD_GAP_MM, marginMm: 350, cells: cloudCells, stagger: true }),
-    // Height, not colour. The row is taken from the CELL rather than from the
-    // index, so the pattern is a property of where a panel is and not of how
-    // many happened to fit in the row before it -- which is what made the
-    // blade field read as one colour when the count came out even.
-    vary(params, cell, i, g) {
-      const { cj } = cloudCells(params, g.pitch)
-      const row = Math.round(cell[1] / (cj + cellsOfMm(CLOUD_GAP_MM, g)))
-      const drops = [0.40, 0.55, 0.70]
-      return { ...params, drop: drops[(row + i) % drops.length] }
-    },
+    key: 'cloud-amber-trio',
+    label: 'Amber trio',
+    hint: 'Three hexagons, the yellow CL-05 print hung under Colour Core Coral Haze, with Colour Core Straw',
+    ...composition(AMBER_TRIO),
   },
   {
-    key: 'cloud-chequer',
-    type: 'clouds',
-    label: 'Chequer',
-    hint: 'Square 1200s alternating two printed colours',
-    product: () => ({
-      ...defaultCloudParams(),
-      shape: 'square', size: 1200,
-      family: 'cloud-series', colour: 'CL-04_Blue', drop: 0.5,
-    }),
-    arrange: (params, g) =>
-      field(params, g, { gapMm: 250, marginMm: 300, cells: cloudCells }),
-    // A true chequer needs BOTH axes. Alternating on the flat index alone
-    // gives STRIPES whenever a row holds an even number of panels, because the
-    // parity is back where it started by the time the next row begins.
-    vary(params, cell, i, g) {
-      const { ci, cj } = cloudCells(params, g.pitch)
-      const gap = cellsOfMm(250, g)
-      const col = Math.round(cell[0] / (ci + gap))
-      const row = Math.round(cell[1] / (cj + gap))
-      const colours = ['CL-04_Blue', 'CL-04_Yellow']
-      return { ...params, colour: colours[Math.abs(col + row) % colours.length] }
-    },
+    key: 'cloud-blue-cascade',
+    label: 'Blue cascade',
+    hint: 'Seven squares stepping down: blue CL-04 prints among Colour Core Mushroom and Smoke Blue',
+    ...composition(BLUE_CASCADE),
+  },
+  // THE BLUE RINGS AND THE ROSE HEXAGONS — two more pictures (see BLUE_RINGS,
+  // ROSE_HEXAGONS).
+  {
+    key: 'cloud-blue-rings',
+    label: 'Blue rings',
+    hint: 'Three circles, the Designer Textile Blue 6 hung under the 1200 blue CL-04 print, with a 900 print',
+    ...composition(BLUE_RINGS),
   },
   {
-    key: 'cloud-cluster',
-    type: 'clouds',
-    label: 'Centre cluster',
-    hint: 'Five hexagons over the middle at stepped heights',
-    product: () => ({
-      ...defaultCloudParams(),
-      shape: 'hexagon', size: 1200,
-      family: 'cloud-series', colour: 'CL-05_Red', drop: 0.45,
-    }),
-    arrange: (params, g) => cluster(params, g, { gapMm: 250, cells: cloudCells }),
-    // The centre hangs lowest and the four around it step up, so the group
-    // reads as one object with a shape rather than five panels at one height.
-    vary: (params, cell, i) => ({ ...params, drop: [0.45, 0.62, 0.62, 0.62, 0.62][i] ?? 0.62 }),
+    key: 'cloud-rose-hexagons',
+    label: 'Rose hexagons',
+    hint: 'Four hexagons: red CL-01 watercolour prints and Designer Textile Brown 4, one print hung under a Brown',
+    ...composition(ROSE_HEXAGONS),
+  },
+  // THE BLUE ARROWS, THE TEAL SUNBURST AND THE MOSS CIRCLES — three more
+  // pictures (see BLUE_ARROWS, TEAL_SUNBURST, MOSS_CIRCLES).
+  {
+    key: 'cloud-blue-arrows',
+    label: 'Blue arrows',
+    hint: 'Four triangles: blue CL-01 watercolour prints, each with a Colour Core Smoke Blue hung under it',
+    ...composition(BLUE_ARROWS),
   },
   {
-    key: 'cloud-ring',
-    type: 'clouds',
-    label: 'Perimeter ring',
-    hint: 'Circle 900s around all four edges, centre left clear',
-    product: () => ({
-      ...defaultCloudParams(),
-      shape: 'circle', size: 900,
-      family: 'cloud-series', colour: 'CL-01_Yellow', drop: 0.45,
-    }),
-    arrange: (params, g) =>
-      ring(params, g, { gapMm: CLOUD_GAP_MM, marginMm: 300, cells: cloudCells }),
+    key: 'cloud-teal-sunburst',
+    label: 'Teal sunburst',
+    hint: 'A blue CL-05 square print among three Designer Textile Blue 6 squares, one hung under it',
+    ...composition(TEAL_SUNBURST),
+  },
+  {
+    key: 'cloud-moss-circles',
+    label: 'Moss circles',
+    hint: 'A green CL-01 watercolour circle among three Designer Textile Green 5, one hung under it',
+    ...composition(MOSS_CIRCLES),
   },
 
   // -------------------------------------------------------------------------
   // ceiling tiles
   //
   // A tiled ceiling is the whole ceiling, so four of the five COVER it: blocks
-  // of up to TILE_FIELD.max a side, laid edge to edge (tileFill). The fifth is
+  // of up to TILE_FILL_MAX a side, laid edge to edge (tileFill). The fifth is
   // the one feature a printed range makes. 600 x 600 throughout — every range
   // is made in it — and every code is one the 600 folders publish.
   // -------------------------------------------------------------------------
@@ -517,7 +1081,7 @@ export const PRESETS = [
     key: 'tile-wood',
     type: 'tiles',
     label: 'Wood ceiling',
-    hint: 'Wood Classic oak, wall to wall, on a black Tegular 15 grid',
+    hint: 'Wood Classic oak, wall to wall, on a black 15 mm Exposed T Grid',
     product: (g) => tileBlock({
       grid: 15, gridColour: 'black', ttype: 'wood-classic', wood: 'WD-NC-37', ...tileFill('600x600', g),
     }),
@@ -543,9 +1107,9 @@ export const PRESETS = [
     key: 'tile-perforated',
     type: 'tiles',
     label: 'Perforated ceiling',
-    hint: 'Perforated veneer for absorption, wall to wall, Silhouette grid',
+    hint: 'Perforated veneer for absorption, wall to wall, 15 mm Shadow Line Grid',
     product: (g) => tileBlock({
-      grid: 'silhouette', gridColour: 'black', ttype: 'perforated', wood: 'WD-NC-21', perforation: 'PF-NC-07',
+      grid: 'silhouette', gridColour: 'white', ttype: 'perforated', wood: 'WD-NC-21', perforation: 'PF-NC-07',
       ...tileFill('600x600', g),
     }),
     arrange: (params, g) => field(params, g, { gapMm: 0, marginMm: 0, cells: tileCells }),
@@ -563,8 +1127,10 @@ export const PRESETS = [
   {
     key: 'tile-heraboard',
     type: 'tiles',
-    label: 'HeraBoard bands',
-    hint: 'HeraBoard Oat and Latte in alternating rows, wall to wall',
+    // CT7 is "Nest" now ("Change heraboard name to nest in ceiling tiles");
+    // the key is the one it has always had, so a saved ceiling still finds it.
+    label: 'Nest bands',
+    hint: 'Nest Oat and Latte in alternating rows, wall to wall',
     product: (g) => tileBlock({
       grid: 24, gridColour: 'white', ttype: 'CT7', pattern: 'CT7-Oat', ...tileFill('600x600', g),
     }),
@@ -646,6 +1212,9 @@ export const PRESETS = [
   // Every design on a model of its own, in the order they were asked for —
   // the Fly's; Way Flow Full's is the Pebble's, and in its bar (designCard).
   ...PEBBLE_PRESETS.filter((d) => designProductOf(d.model) === 'fly').map(({ id }) => designCard(id, 'fly')),
+  // The custom designs of SINGLE FLIES — the two the Fly's bar shows while
+  // the rest are hidden. See SINGLE_FLY_DESIGNS above.
+  ...SINGLE_FLY_DESIGNS.map(singleFlyDesign),
 
   // -------------------------------------------------------------------------
   // Pebble — one 2.2 x 1.1 m assembly of eight pebbles. In each of its three
@@ -656,21 +1225,22 @@ export const PRESETS = [
     key: 'pebble-field',
     type: 'pebble',
     label: 'Pebble field',
-    hint: 'Pebbles on a regular grid in one PET colour',
-    product: () => ({ ...defaultPebbleParams(), model: defaultPebbleModel(), family: 'pet-solid', colour: 'Dune', drop: 0.4 }),
+    // (in the Fly's cloth: no PET on a Pebble since — "in pebble, no solid pet")
+    hint: 'Pebbles on a regular grid in one Designer Textile shade',
+    product: () => ({ ...defaultPebbleParams(), model: defaultPebbleModel(), family: 'designer-textiles', colour: 'FB3_Neutral_11', drop: 0.4 }),
     arrange: (params, g) => field(params, g, { gapMm: 600, marginMm: 400, cells: pebbleCells }),
   },
   {
     key: 'pebble-drift',
     type: 'pebble',
     label: 'Pebble drift',
-    hint: 'Staggered rows at three heights, teal and sand by row',
-    product: () => ({ ...defaultPebbleParams(), model: defaultPebbleModel(), family: 'pet-solid', colour: 'Teal', drop: 0.4 }),
+    hint: 'Staggered rows at three heights, green and neutral by row',
+    product: () => ({ ...defaultPebbleParams(), model: defaultPebbleModel(), family: 'designer-textiles', colour: 'FB3_Green_7', drop: 0.4 }),
     arrange: (params, g) => field(params, g, { gapMm: 500, marginMm: 350, cells: pebbleCells, stagger: true }),
     vary(params, cell, i, g) {
       const { cj } = pebbleCells(params, g.pitch)
       const r = Math.round(cell[1] / (cj + cellsOfMm(500, g)))
-      return { ...params, colour: ['Teal', 'Sand'][r % 2], drop: [0.4, 0.55, 0.7][(r + i) % 3] }
+      return { ...params, colour: ['FB3_Green_7', 'FB3_Neutral_11'][r % 2], drop: [0.4, 0.55, 0.7][(r + i) % 3] }
     },
   },
   {
@@ -694,6 +1264,34 @@ export const placesOf = (p) => p?.places ?? p?.type ?? 'baffles'
 
 /** The shipped presets that place this product — none for a product without. */
 export const presetsFor = (type) => PRESETS.filter((p) => (p.type ?? 'baffles') === type)
+
+// HIDDEN FOR NOW, NOT GONE: "remove all the presets currently in the fly",
+// then "just hide them all for now, or save them somewhere in the local
+// directory, statement solutions colors should not go". The Fly's bar — its
+// five arrangements and its thirteen designs — shows none of them; every one
+// is still here, defined as it was, so taking 'fly' out of this list brings
+// them all back. A ceiling that already has one placed still opens and draws
+// it (getPreset is untouched). The Statement Solution colours are not layout
+// presets (lib/flyPresets.js) and stay. Saved layouts still show.
+//
+// Then "make 2 custom preset for now in fly": a hidden bar still shows its
+// CUSTOM presets (`custom: true`) — the two single-fly designs.
+//
+// AND THE BAFFLES': "remove the current presets from baffles". Hidden the
+// same way — VMT field, Blade field, Tapered wave, Flow run and Perimeter
+// band are all still defined above, and a ceiling with one placed still
+// opens. Baffles have no custom presets, so the bar shows saved layouts only.
+//
+// AND THE FLY'S AND THE PEBBLE'S, ALL OF THEM: "there will be no presets in
+// fly and pebble". A hidden bar shows none of its shipped presets now, its
+// custom ones (the Fly's three) included; every one is still defined, and a
+// ceiling with one placed still opens. Saved layouts still show — they are
+// the user's own. The Statement Solution presets are a finish, chosen in the
+// Series field, and are not touched.
+export const PRESET_BARS_HIDDEN = Object.freeze(['fly', 'baffles', 'pebble'])
+
+/** The shipped presets the bar offers for this product: none for a hidden bar, else presetsFor. */
+export const presetsShownFor = (type) => (PRESET_BARS_HIDDEN.includes(type) ? [] : presetsFor(type))
 
 /**
  * Build a preset's placements.
@@ -727,6 +1325,7 @@ export function buildPreset(key, room, g, brushParams = null) {
     // a model keeps its own materials, so per-placement variation is skipped
     params: !isModel && p.vary ? p.vary(params, cell, i, g) : params,
     cell,
-    rot: 0,
+    // a composition's own half turns (composition()); every other preset lays unturned
+    rot: !isModel && p.turn ? p.turn(i) : 0,
   }))
 }

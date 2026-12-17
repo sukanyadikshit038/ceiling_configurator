@@ -113,7 +113,7 @@ export function planShapes(items, g) {
     const fw = fp.ci * g.pitch
     const fd = fp.cj * g.pitch
     const p = it.params ?? {}
-    const fill = it.type === 'tiles' ? '#d9c4a3' : fillOf(p.family ?? (it.type === 'pebble' ? 'pet-solid' : null), p.colour)
+    const fill = it.type === 'tiles' ? '#d9c4a3' : fillOf(p.family ?? (it.type === 'pebble' ? 'designer-textiles' : null), p.colour)
     const box = { kind: 'rect', x: -fw / 2, z: -fd / 2, w: fw, d: fd, fill, round: it.type !== 'tiles' }
     const joints = it.type === 'tiles' ? { cols: Math.max(1, p.cols | 0), rows: Math.max(1, p.rows | 0) } : null
     sets.push({ id: it.id, type: it.type, ...at, rot: 0, parts: [box], joints })

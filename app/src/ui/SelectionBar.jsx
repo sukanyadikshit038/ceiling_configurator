@@ -26,12 +26,19 @@
 //
 // Gone while the editor, Isolate or Preview is open: the same rule the keys
 // follow, or Delete here would take the set out from under its own editor.
+//
+// THE FLY'S TURN TIP lives here too: "add a disclaimer saying u can double
+// click on individual fly and rotate it", then "the tip is on sidebar, very
+// few people could see it, put it somewhere else". Under the bar, over the
+// ceiling, whenever a Fly is among the selection — straight after one is
+// placed, since what is placed is selected — and gone while a wing has the
+// turn handles on it, which is the tip done (TurnPanel shows then).
 
 import { useEffect, useRef, useState } from 'react'
 import { useStore } from '../lib/store.js'
 import { itemLabel } from '../lib/itemLabel.js'
 import { alignSaid } from '../lib/align.js'
-import { TurnPanel } from './PieceTurnFields.jsx'
+import { TurnPanel, TurnIcon } from './PieceTurnFields.jsx'
 
 const pill = 'pointer-events-auto flex h-8 items-center gap-1.5 rounded-full border border-line bg-surface/95 py-1 pl-3 pr-1 text-[11px] text-txt-2 shadow-md'
 const button = 'rounded-full px-3 py-1 text-[11px] font-semibold transition-colors'
@@ -54,6 +61,9 @@ export default function SelectionBar() {
   const group = useStore((s) => s.selectedGroup())
   const one = useStore((s) => (s.selectedIds.length === 1 ? s.items.find((i) => i.id === s.selectedIds[0]) ?? null : null))
   const quiet = useStore((s) => s.editId != null || s.focusId != null || s.focusAsk != null || s.preview)
+  // a Fly selected, and no wing of it turning yet: the tip — see the top
+  const flyTip = useStore((s) => s.turnPick == null
+    && s.selectedIds.some((id) => s.items.find((i) => i.id === id)?.type === 'fly'))
   const groupSelected = useStore((s) => s.groupSelected)
   const ungroup = useStore((s) => s.ungroup)
   const duplicateSelected = useStore((s) => s.duplicateSelected)
@@ -177,6 +187,21 @@ export default function SelectionBar() {
       {said && (
         <span data-align-said className="pointer-events-none rounded-full bg-surface/95 px-2.5 py-0.5 text-[10px] text-txt-2 shadow-sm">
           {said}
+        </span>
+      )}
+      {/* A WHOLE GROUP SELECTED — a placed preset, most often: how to reach
+          one of it. "make users be able to edit individual clouds in presets
+          too (or move them too)": a second click on one picks it alone (see
+          select in the store). */}
+      {group && !said && (
+        <span data-group-hint className="pointer-events-none rounded-full bg-surface/95 px-2.5 py-0.5 text-[10px] text-txt-2 shadow-sm">
+          Click one again to edit or move it on its own
+        </span>
+      )}
+      {flyTip && !said && (
+        <span data-fly-turn-hint className="pointer-events-none flex items-center gap-1.5 rounded-full border border-accent/30 bg-surface/95 px-3 py-1 text-[11px] text-txt-2 shadow-sm">
+          <span className="text-accent"><TurnIcon /></span>
+          <span><b className="font-semibold text-txt">Tip:</b> double-click any single fly to rotate it on its own</span>
         </span>
       )}
       {full === 'copy' && (

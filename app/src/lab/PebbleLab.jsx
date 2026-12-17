@@ -16,6 +16,7 @@ import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore
 import * as THREE from 'three'
 import { auth, authVersion, subscribe as subscribeAuth } from '../lib/auth.js'
 import { assetUrl } from '../lib/assets.js'
+import { API } from '../lib/api.js'
 import { defaultPebbleModel, loadPebbleModel, pebbleModel, subscribePebbleModel, pebblePlanPoint } from '../lib/pebble.js'
 import LabView from './LabView.jsx'
 import {
@@ -262,7 +263,7 @@ export default function PebbleLab({ ready }) {
   // --- the saved designs --------------------------------------------------
   const loadDesigns = useCallback(async () => {
     try {
-      const res = await fetch('/api/pebble-designs', { credentials: 'same-origin', cache: 'no-cache' })
+      const res = await fetch(`${API}/pebble-designs`, { credentials: 'same-origin', cache: 'no-cache' })
       const out = await res.json().catch(() => ({}))
       if (res.ok) setDesigns(out.designs ?? [])
       else if (res.status !== 401) setStatus({ tone: 'bad', text: out.error ?? `Could not list the designs (${res.status}).` })
@@ -426,7 +427,7 @@ export default function PebbleLab({ ready }) {
         })),
         preview: await viewRef.current?.snapshot().then((b) => (b ? asDataUrl(b) : null)),
       }
-      const res = await fetch('/api/pebble-designs', {
+      const res = await fetch(`${API}/pebble-designs`, {
         method: 'POST', credentials: 'same-origin',
         headers: { 'content-type': 'application/json' },
         body: JSON.stringify(body),

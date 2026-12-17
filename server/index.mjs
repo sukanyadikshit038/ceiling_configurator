@@ -28,6 +28,12 @@
 // The drafts' rules are in drafts.mjs, the catalogue and the files in
 // catalog.mjs and static.mjs.
 //
+// EVERY /api PATH IS ALSO UNDER /ceiling — /ceiling/api/auth/me is the same as
+// /api/auth/me. In production the app shares its domain with the wall
+// configurator and lives at /ceiling/, so that is where it calls the API.
+// With ORIGIN_SECRET set, only CloudFront is answered. Both, and who is
+// guessing passwords from where, are in edge.mjs.
+//
 // ---------------------------------------------------------------------------
 // THE COOKIE
 // ---------------------------------------------------------------------------
@@ -39,6 +45,11 @@
 // It is an OPAQUE TOKEN, not a JWT: a row in the sessions table, which means
 // signing out actually ends the session rather than asking the holder to stop
 // using a token that stays valid until it expires.
+//
+// Path=/ceiling, so it goes to the ceiling's pages and API and not to every
+// page of the wall configurator it shares a domain with. It was Path=/: a
+// cookie from then is cleared on the next sign-in or sign-out, or a sign-out
+// would leave the old one behind, still signed in.
 
 import http from 'node:http'
 import { openDb, sweepSessions, SESSION_DAYS } from './db.mjs'
@@ -50,10 +61,13 @@ import { isDocument, listDocuments, readDocument, rebuild, watchSources } from '
 import { assetsPresent, serveAsset } from './static.mjs'
 import path from 'node:path'
 import { DESIGN_BODY, DESIGNS_SUBDIR, labEnabled, listDesigns, saveDesign } from './pebbleDesigns.mjs'
+import { COOKIE_PATH, apiPath, clientIp, fromCloudFront } from './edge.mjs'
 
 // Not process.env.PORT — see ports.mjs for the morning this cost.
 const PORT = API_PORT
 const COOKIE = 'univ_session'
+// Set in production only, from SSM / Secrets Manager — never in git. See edge.mjs.
+const ORIGIN_SECRET = process.env.ORIGIN_SECRET ?? ''
 const MAX_BODY = 4 * 1024          // an email and a password; anything more is not one
 const SECURE = process.env.SECURE_COOKIES !== '0'
   && process.env.NODE_ENV === 'production'
@@ -124,13 +138,16 @@ const setCookie = (token) => [
   `${COOKIE}=${encodeURIComponent(token)}`,
   'HttpOnly',
   'SameSite=Lax',
-  'Path=/',
+  `Path=${COOKIE_PATH}`,
   `Max-Age=${SESSION_DAYS * 24 * 60 * 60}`,
   ...(SECURE ? ['Secure'] : []),
 ].join('; ')
 
-const clearCookie = () =>
-  `${COOKIE}=; HttpOnly; SameSite=Lax; Path=/; Max-Age=0${SECURE ? '; Secure' : ''}`
+const clearCookie = (where = COOKIE_PATH) =>
+  `${COOKIE}=; HttpOnly; SameSite=Lax; Path=${where}; Max-Age=0${SECURE ? '; Secure' : ''}`
+
+// A cookie set when it was Path=/ (see THE COOKIE above), cleared alongside.
+const OLD_COOKIE_PATH = '/'
 
 // ---------------------------------------------------------------------------
 // SLOWING DOWN GUESSES
@@ -158,8 +175,13 @@ const noteAttempt = (key) => ATTEMPTS.get(key)?.push(Date.now()) ?? ATTEMPTS.set
 
 const server = http.createServer(async (req, res) => {
   const url = new URL(req.url, `http://${req.headers.host ?? 'localhost'}`)
+  // /ceiling/api/... is /api/... — one set of routes for both.
+  url.pathname = apiPath(url.pathname)
   const route = `${req.method} ${url.pathname}`
   const token = cookieOf(req, COOKIE)
+
+  // Not through CloudFront while the secret is set: nothing else is looked at.
+  if (!fromCloudFront(req.headers, ORIGIN_SECRET)) return send(res, 403, { error: 'Forbidden.' })
 
   try {
     if (route === 'GET /api/auth/me') {
@@ -169,12 +191,13 @@ const server = http.createServer(async (req, res) => {
 
     if (route === 'POST /api/auth/logout') {
       logOut(db, token)
-      return send(res, 200, { ok: true }, { 'set-cookie': clearCookie() })
+      return send(res, 200, { ok: true }, { 'set-cookie': [clearCookie(), clearCookie(OLD_COOKIE_PATH)] })
     }
 
     if (route === 'POST /api/auth/signup' || route === 'POST /api/auth/login') {
       const body = await readBody(req)
-      const ip = req.socket.remoteAddress ?? 'unknown'
+      // The visitor's own address, not CloudFront's — see edge.mjs.
+      const ip = clientIp(req, ORIGIN_SECRET)
       const key = `${ip}|${String(body.email ?? '').toLowerCase()}`
       if (throttled(key)) {
         return send(res, 429, { error: 'Too many attempts. Try again in a few minutes.' })
@@ -187,7 +210,7 @@ const server = http.createServer(async (req, res) => {
       if (!out.ok) return send(res, 400, { error: out.error })
       // A success is not an attempt worth counting against the next one.
       ATTEMPTS.delete(key)
-      return send(res, 200, { user: out.user }, { 'set-cookie': setCookie(out.token) })
+      return send(res, 200, { user: out.user }, { 'set-cookie': [setCookie(out.token), clearCookie(OLD_COOKIE_PATH)] })
     }
 
     // --- drafts ------------------------------------------------------------
@@ -290,6 +313,7 @@ const server = http.createServer(async (req, res) => {
 
 server.listen(PORT, () => {
   console.log(`  [api] http://localhost:${PORT}  (${process.env.DB_FILE ?? 'server/data/univ.db'})`)
+  if (ORIGIN_SECRET) console.log('  [api] ORIGIN_SECRET is set: answering only requests that come through CloudFront')
   if (!assetsPresent()) {
     // Said once, at start, and plainly. The supplied assets are not in the
     // repository, so a fresh checkout has none — and without this line that
@@ -299,6 +323,15 @@ server.listen(PORT, () => {
     return
   }
   console.log(`  [api] assets from ${ASSET_DIR}`)
+  // PREBUILT IN PRODUCTION (DEPLOY-CEILING.md 6.6, option B): with
+  // CATALOG_BUILD=off the catalogue is built on the machine that uploads the
+  // files and copied here with them, and this server never builds. The
+  // builder needs every model on disk and up to 3.6 GB of memory, and a build
+  // over a folder of documents alone would write an empty catalogue.
+  if (process.env.CATALOG_BUILD === 'off') {
+    console.log('  [api] CATALOG_BUILD=off: serving the catalogue as uploaded, never rebuilding it')
+    return
+  }
   // After listening, not before: the first build takes several seconds, and
   // the catalogue already on disk is good enough to serve in the meantime.
   rebuild('scanned on start')

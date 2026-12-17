@@ -26,6 +26,15 @@ import {
   applyTextileSwatches, applyCloudSeriesSwatches, applyStatementSwatches, COLOUR_FAMILIES,
 } from './lib/catalog.js'
 import { useStore } from './lib/store.js'
+
+// THE STATEMENT SOLUTION PICTURES' CAMERA, for scripts/shoot-statements.mjs —
+// in development only, and not in a build at all: the app never draws those
+// pictures now, it loads the ones saved (lib/statementPictures).
+if (import.meta.env.DEV) {
+  import('./lib/statementShots.js').then((m) => {
+    window.__statementShots = { take: m.takeStatementPicture, designs: m.statementDesignIds }
+  })
+}
 import { readLink, decodeConfig } from './lib/share.js'
 import { readSession, clearSession, keepSession } from './lib/session.js'
 import { loadLayouts } from './lib/layouts.js'
@@ -47,7 +56,7 @@ function fail(message) {
         {message}
         <br /><br />
         Rooms come from the built-in furnished sets plus the API's model catalogue,{' '}
-        <code>/api/catalog/models</code>, which it builds from{' '}
+        <code>/ceiling/api/catalog/models</code>, which it builds from{' '}
         <code>assets/models</code>. Check that the API is running — <code>npm run dev</code>{' '}
         starts it — and that the asset folder is there.
       </p>
@@ -64,11 +73,10 @@ async function boot() {
   // Saved layouts: localStorage, so a read rather than a fetch.
   loadLayouts()
 
-  // WHO IS SIGNED IN, asked before the first paint. Not awaited with the
-  // assets below: App renders a spacer while the answer is 'unknown', and
-  // blocking the whole boot on the API would mean a blank page whenever it
-  // is slow rather than a login form a moment later.
-  loadSession()
+  // WHO IS SIGNED IN, asked before the first paint. Not awaited: the app
+  // shows a plain page until it answers, then the door (the sign-in box) or
+  // the configurator — "make it like u HAVE to sign in / sign up". See App.
+  const who = loadSession()
 
   await Promise.all([
     loadModelManifest(),
@@ -295,6 +303,18 @@ async function boot() {
   useStore.getState().setTheme(useStore.getState().theme)
 
   root.render(<React.StrictMode><App startup={startup} /></React.StrictMode>)
+
+  // ARRIVING: the product screen, for somebody signed out on an empty ceiling.
+  // It came up right after signing in while signing in was the way in; with
+  // no door, arriving is the moment. Not over a shared link (you came to see
+  // THAT ceiling), not over a ceiling picked up from last time, and not for
+  // somebody signed in — a reload goes straight to the configurator, as the
+  // user decided. Checked once /me has answered, and only if nothing has been
+  // placed in the meantime.
+  who.then((user) => {
+    const s = useStore.getState()
+    if (!user && !link && !s.items.length && !s.landing) s.openLanding('arrive')
+  })
 }
 
 boot().catch((e) => fail(e.message))

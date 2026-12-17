@@ -17,7 +17,8 @@
 
 import { useStore } from '../lib/store.js'
 import { Field, Stepper } from './bits.jsx'
-import { PIECE_STEP, TURN_KEYS, LEVEL, pieceTurnAt, withPieceTurn, turnSaid } from '../lib/pieceTurns.js'
+import { PIECE_STEP, TURN_KEYS, LEVEL, PIECE_SLOPE_MAX, UP, pieceTurnAt, withPieceTurn, turnSaid, heldAngle, slopeOf } from '../lib/pieceTurns.js'
+import { pieceBase } from '../lib/pieceBase.js'
 import { pebblePresetFor, PRESET_MODELS } from '../lib/pebblePresets.js'
 
 /** The three boxes and "Back to level" — no frame of their own. */
@@ -25,8 +26,15 @@ export function TurnBoxes({ item, index, noun = 'Pebble' }) {
   const update = useStore((s) => s.update)
   const turns = item.params.pieceTurns ?? {}
   const t = pieceTurnAt(item.params, index)
-  const set = (patch) => update(item.id, { params: { pieceTurns: withPieceTurn(turns, index, patch) } })
+  // A tilt typed is held as a dragged one is: the face no more than
+  // PIECE_SLOPE_MAX from the ceiling, its own lean counted (heldAngle).
+  const base = pieceBase(item, index) ?? UP
+  const set = (patch) => {
+    const [key, v] = Object.entries(patch)[0]
+    update(item.id, { params: { pieceTurns: withPieceTurn(turns, index, { [key]: heldAngle(t, key, v, base) }) } })
+  }
   const turned = !!(t.spin || t.tilt || t.roll)
+  const slope = Math.round(slopeOf(t, base))
   return (
     <>
       <div data-piece-turn={index} className="flex flex-col gap-1.5">
@@ -45,6 +53,9 @@ export function TurnBoxes({ item, index, noun = 'Pebble' }) {
           </div>
         ))}
       </div>
+      <p data-piece-slope className="mt-1 text-[10px] leading-snug text-txt-3">
+        Its face slopes {slope}° from the ceiling — {PIECE_SLOPE_MAX}° at most, both tilts together.
+      </p>
       {turned && (
         <button
           type="button"

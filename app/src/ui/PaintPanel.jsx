@@ -17,7 +17,7 @@
 // the bar over the canvas (PaintBar), where the clicking is.
 
 import { useEffect, useMemo, useState, useSyncExternalStore } from 'react'
-import { useStore } from '../lib/store.js'
+import { useStore, ISOLATE_OFFERED } from '../lib/store.js'
 import { customFinishes, customPaint, paintLabel, paintSource } from '../lib/paint.js'
 import { OMBRE_BLENDS, OMBRE_DEFAULT_BLEND, blendLabel, familySwatches } from '../lib/catalog.js'
 import {
@@ -251,8 +251,12 @@ export function PaintOptions() {
       ) : (
         <CustomPicker />
       )}
+      {/* Isolate is hidden for now (ISOLATE_OFFERED), so the note does not
+          send anyone there to paint one tile. */}
       <Note small>
-        Paint goes on whole sets here; open a set in Isolate to paint one fin or tile. Esc puts the tool down.
+        {ISOLATE_OFFERED
+          ? 'Paint goes on whole sets here; open a tile block in Isolate to paint one tile. Esc puts the tool down.'
+          : 'Paint goes on whole sets. Esc puts the tool down.'}
       </Note>
     </div>
   )

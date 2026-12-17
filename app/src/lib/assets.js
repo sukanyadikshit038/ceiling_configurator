@@ -10,6 +10,8 @@
 // they were the same would have been eleven places to change on the day they
 // diverged. That day was this one.
 
+import { API } from './api.js'
+
 /**
  * The asset files' base URL, always ending in '/'.
  *
@@ -46,4 +48,4 @@ export const modelUrl = (file) => assetUrl(`models/${file}`)
  * are. Served by the API rather than as files beside the assets, because the
  * API is what builds them, and an S3 bucket will not be able to.
  */
-export const catalogUrl = (name) => `/api/catalog/${encodeURIComponent(name)}`
+export const catalogUrl = (name) => `${API}/catalog/${encodeURIComponent(name)}`

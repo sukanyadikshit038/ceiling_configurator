@@ -114,3 +114,20 @@ canvas { display: block; outline: none }
 [data-spotlit] [data-scene-label] {
   filter: url(#edit-scrim);
 }
+
+/* LAYOUT PRESETS ENLARGE ON HOVER — first a :hover rule here doubled the card
+   under the pointer; then "like the dock of the mac"; then "only the one
+   which is being hovered will be enlarged, make it a little more less
+   enlarged". The carousel finds the card under the pointer and writes its
+   size, layer and shade onto it itself (Dial's `magnify`, HOVER_SCALE in
+   lib/dial.js) — nothing for a stylesheet to do. */
+
+/* A tip arriving (ui/TipPopup): up and in, quickly. Still, for reduced motion. */
+@keyframes tip-in {
+  from { opacity: 0; transform: translateY(8px); }
+  to { opacity: 1; transform: none; }
+}
+.tip-in { animation: tip-in 0.25s ease-out; }
+@media (prefers-reduced-motion: reduce) {
+  .tip-in { animation: none; }
+}

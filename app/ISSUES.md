@@ -19730,6 +19730,8311 @@ Asked for: "in the edit modal, keep the background things interactable too
     `heightSlider.mjs` (a drag out past the dialog keeps it open) still
     passes.
 
+## Open to anybody, and ready for CloudFront (DEPLOY-CEILING.md section 10)
+
+**Asked:**
+- the section 10 changes, after "what will we achieve doing it, why are we
+  even doing it" was answered: without them the app cannot live at
+  `configurator.univicoustic.com/ceiling/` behind CloudFront;
+- "lets go with no password login for now".
+
+**Decided with the user:** *open, sign in to save*. Three other readings were
+offered and turned down:
+- no accounts at all;
+- an email with no password, which would let anybody open anybody's drafts,
+  and the admin's;
+- keeping the door as it was.
+
+**The app opens for anybody:**
+- **No door in front of it.** `App.jsx` renders the configurator whatever
+  `/me` says.
+- **Save draft is shown to everybody.** Signed out, a press opens the sign-in
+  box (`SignIn.jsx`, now a dialog over the app). Once signed in, the box goes
+  and the name box opens as if Save draft had been pressed again
+  (`store.askSignIn(why, then)`).
+- **Sign in takes the account button's place** in the bar and on the product
+  screen. Nothing is shown there while `/me` is still out.
+- **Everything behind the box is inert while it is up**, and the shortcuts
+  stand down. Delete or Backspace on its focused link would otherwise have
+  deleted the selection behind it.
+- **Signing out leaves the app open**, and closes the drafts screen.
+- **The product screen comes up on arriving:** signed out, on an empty
+  ceiling, without a shared link. It used to come up right after signing in.
+  The landing reason is `'arrive'`, which replaces `'signin'`.
+
+**Behind CloudFront** (`server/edge.mjs`, `src/lib/api.js`):
+- **The app calls `/ceiling/api`**, from one place. The API answers there and
+  on `/api`, and Vite proxies both.
+- **With `ORIGIN_SECRET` set**, a request without `X-Origin-Verify` is a 403
+  before anything else runs. The comparison is constant-time.
+- **The login throttle keys on `CloudFront-Viewer-Address`** (IPv4 and IPv6,
+  the port off), and only when the secret is set.
+- **The cookie is `Path=/ceiling`.** Signing in and out also clears an old
+  `Path=/` one, which would otherwise have kept a signed-out browser signed in.
+
+**Two scripts:**
+- `npm run upload-files` puts exactly the 686 files the app loads into the
+  bucket.
+- `npm run deploy` makes a release: built into `dist-release/` (not `dist/`,
+  which `npm run share` serves), never `--delete`, because the models share
+  the bucket.
+- Both are a dry run unless `-- --go`.
+
+**Also fixed:** the check "the pebble folder is kept out of this public
+repository" had read `.gitignore` for that folder's own line, which the
+whole-folder `/assets/` rule of 23 November replaced. It now asks git, as the
+asset section does, so it passes again.
+
+**Your running API needs a restart.** It is the code from before this change,
+so the app calls `/ceiling/api` and that API answers 404. Restart
+`npm run dev`.
+
+**Verified:**
+- **verify:** three new sections, 37 checks (open to anybody; behind
+  CloudFront; the two scripts). 21 older checks were rewritten for the new
+  design: the door, the landing, the drafts' addresses, the dev proxy. Result:
+  5192 passed, 9 failed, the 9 known failures.
+- **Live API test:** two real servers on spare ports with throwaway
+  databases, 20 of 20.
+  - **With the secret:** 403 without the header or with a wrong one.
+  - **Signed in through `/ceiling/api`:** the cookie is `Path=/ceiling`, and
+    the old `Path=/` one is cleared on sign-in and sign-out.
+  - **The login limit:** ten wrong guesses from one visitor give a 429. A
+    second visitor on the same edge is not locked out; the same visitor on
+    another port is.
+  - **Without the secret:** a forged viewer header is ignored.
+- **Break test:** 40 faults, each put into the code in memory, caught 40 of
+  40. They covered:
+  - each call back at the root `/api`;
+  - the proxy, the server's path mapping and `apiPath`;
+  - the origin check dropped, always passing, or comparing with `===`;
+  - the viewer header trusted without the secret, the port kept, or IPv6 cut
+    at its first colon;
+  - each cookie path;
+  - the door back, the box not inert, shortcuts under the box, Escape
+    mid-request, and nothing carried on after signing in;
+  - Save draft hidden, Sign in flashing, the product screen over a link or for
+    a signed-in reload, and signing out leaving the drafts screen up;
+  - the room or the print sources uploaded, the filters in the wrong order, a
+    release with `--delete`, built into `dist/`, uploading without `--go`, or
+    caching `index.html`.
+
+  The files on disk were left untouched.
+- **In the browser** (5290):
+  - **Signed out:** the product screen on arrival, with Sign in at the top
+    right.
+  - **Save draft while signed out:** the box comes up with the email focused
+    and the app inert behind it. Delete and Backspace in the box leave the
+    clouds alone, and Escape closes it with the selection kept.
+  - **Signing in through the box:** the name box opens with "Clouds, 23 Nov",
+    and no product screen comes up over the work. Every call went to
+    `/ceiling/api`.
+  - **Reloading:** while signed in, straight to the configurator. Signed out
+    with work restored, no product screen.
+  - **Signing out on the drafts screen:** the screen closes, the 20 clouds
+    stay, and Sign in returns. `/me` says 401: both cookies are gone.
+  - The `cleanup`, `align` and `turnHandles` suites all pass.
+- **Dry runs:**
+  - `upload-files`: the bucket matches, 686 files at the right sizes.
+  - `deploy`: built to `dist-release/`, with `/ceiling/files` and
+    `/ceiling/api` in the bundle and no root `/api` left.
+
+## The wall at /wall, the ceiling at /ceiling, a chooser at /
+
+**Asked:**
+- "can we have the wall configurator route be /wall and ceiling be the usual
+  /ceiling";
+- then, offered a redirect or a chooser for the bare domain: "a small chooser
+  page would be great".
+
+**Found, reading the wall app's bucket without changing anything:**
+- **It is a Create React App build** (344 files, 891 MB), addressed from the
+  root: `/static/`, `/images/`, `/models/`.
+- **Its SEO files live at the root:** its canonical link, structured data and
+  sitemap all name the root, and its `robots.txt`, sitemap, Google
+  verification file and Tag Manager tag are there too.
+- **It loads Emergent's debug script when framed**, so it was probably built
+  with Emergent.
+
+**Done (the ceiling side's half):**
+- **`home/index.html`, the chooser:** two cards to `/wall/` and `/ceiling/`,
+  one file of 13 KB, no script, with SVG pictures generated by
+  `home/build.mjs`. `home/preview.mjs` and a launch entry `home-chooser` let
+  it be viewed.
+- **The root's `robots.txt`, a sitemap of the three addresses, and the Google
+  verification file,** beside it.
+- **`npm run deploy`** uploads `home/` to `<CEILING_BUCKET>/home/`, no-cache,
+  without the `.mjs` files.
+- **The ceiling app's wall link is `/wall/`.**
+- **DEPLOY-CEILING.md section 14:**
+  - the end state;
+  - the wall app's changes for its owner (`homepage`, router base, root
+    paths, canonical);
+  - CloudFront: the `/wall` behaviours and the default moved to the ceiling
+    bucket;
+  - the two functions: `wall-paths` takes `/wall` off and gives a page its
+    `index.html`; `site-root` serves the chooser and its files and sends old
+    addresses on with their query;
+  - the error pages deleted (which replaces 5.4);
+  - the switch in four steps, the checks, and a way back.
+- **The bucket policy and the deploy role** cover `home/*`.
+
+**Left to its owner:** rebuilding and redeploying the wall app, and the
+CloudFront change. Until then the ceiling app should not go live, or its
+"Wall configurator" link leads nowhere (the doc says what to do if it must).
+
+**Verified:**
+- **verify:** a new section, 11 checks. They cover:
+  - the two cards and their links;
+  - no script, under 20 KB, generated;
+  - the wordmark and favicon where the ceiling app serves them;
+  - the canonical link;
+  - one card to a row on a phone;
+  - robots, sitemap and verification;
+  - the wall link;
+  - the deploy's upload;
+  - both CloudFront functions, run as the doc has them, on bare `/wall`,
+    pages, files, the root files, old addresses and repeated query values;
+  - the policies.
+
+  Result: 5203 passed, 9 failed, the known 9.
+- **Break test:** 14 faults, caught 14 of 14. They covered:
+  - the wall card pointing at the root;
+  - a script added to the page;
+  - the wordmark looked for at the root;
+  - the canonical link moved;
+  - the cards side by side on a phone;
+  - the sitemap missing the ceiling;
+  - robots shutting the site out;
+  - the verification file changed;
+  - the wall link back at the domain;
+  - the build scripts uploaded;
+  - `wall-paths` not taking `/wall` off;
+  - `site-root` dropping the query or not serving `robots.txt`;
+  - the bucket policy without `home/`.
+
+  The files on disk were left untouched.
+- **In the browser:**
+  - at 1280 px: two cards, the fonts loaded and the hover lift working;
+  - at 375 px: one card to a row, no sideways scroll.
+- **Deploy dry run:** the four files to `home/`, none of the scripts.
+
+### The wall side's questions (points 5 to 10)
+
+**Raised by the wall app's agent** after the move brief:
+- 5: campaign links (`?utm_…`, `?dl=1…`) would land on the chooser and lose
+  their tracking;
+- 6: visitors through the chooser would count as direct;
+- 7: the two apps share storage and cookies;
+- 8: refreshes need a per-app fallback;
+- 9: analytics paths change;
+- 10: the Google verification file must stay at the root.
+
+**Done:**
+- **`site-root` sends `/` with any query straight to `/wall/?…`.** It is a
+  302, so not kept for good, and a redirect keeps the visitor's referrer.
+  Old addresses already kept their query.
+- **The chooser has one small script.** For a visitor from another site, the
+  Wall card carries `?uv_ref=<that site's host>`, plus any query the page was
+  opened with. The wall app is asked to read `uv_ref` (doc 14.1).
+- **The doc answers each point (14.5).**
+  - **7:** no names collide. The ceiling app's cookie is `univ_session` on
+    `/ceiling`, and its storage keys start `univ.` and `ceiling.`. One origin
+    means each app's scripts can read the other's `localStorage`.
+  - **8:** `wall-paths` already does the per-app fallback.
+  - **9:** for marketing.
+  - **10:** already served from `home/`.
+  - **To test on the real distribution:** whether CloudFront hands query
+    values over still encoded.
+- **Not done, and left to them:** putting their Tag Manager container on the
+  chooser. It needs their consent handling, so it is their decision.
+
+**Verified:**
+- **verify:** 3 new checks:
+  - / with a query, on the doc's function: 302 with the query as it came,
+    encoded values kept;
+  - the page's own hand-off script, run against a stand-in page: the other
+    site's host and the query on the Wall card;
+  - nothing for the site's own pages, an unreadable referrer, or the Ceiling
+    card.
+
+  One check was changed: one script, nothing loaded. Result: 5206 passed, 9
+  failed, the known 9.
+- **Break test:** 6 faults, caught 6 of 6:
+  - a campaign on `/` left at the chooser;
+  - that redirect made permanent (301);
+  - the hand-off counting the site's own pages;
+  - the hand-off passing the whole referrer;
+  - the hand-off on the Ceiling card;
+  - the hand-off dropping the query.
+
+  The files on disk were left untouched.
+- **In the browser** (`node home/preview.mjs`):
+  - `/?utm_source=news&dl=1` gives the Wall card
+    `/wall/?utm_source=news&dl=1` and leaves the Ceiling card alone;
+  - a plain visit leaves both links clean;
+  - arriving from another host gives `/wall/?uv_ref=127.0.0.1%3A4291`;
+  - no console errors.
+
+## The Sunburst cluster: layered clouds, and Colour Core on a cloud
+
+**Asked:** a picture of five round clouds with their finishes:
+- 1200, Red-CL-R-05;
+- 900, Designer Textile Yellow 5 FB4;
+- 1200, Colour Core Arabian Spice FB-CC-01;
+- 600, Colour Core Coral Haze FB-CC-01;
+- 900, Yellow-CL-R-05.
+
+"We want it to go in the presets for the cloud, check if u can make the
+models from scratch and kinda make it similar to in the picture and then use
+the given textures on it."
+
+**Found:**
+- **No modelling needed:** the round 600, 900 and 1200 clouds are supplied
+  models.
+- **Three of the five finishes were already offered on clouds** (both CL-05
+  prints, FB4 Yellow 5). Colour Core was not: it was left off clouds for want
+  of a true-scale crop.
+- **The picture overlaps two pairs in plan,** which the app refused whatever
+  the heights.
+
+**Decided with the user:** "layered, as drawn", over keeping them apart or
+making one fixed piece.
+
+**Done:**
+- **The rule (`lib/layers.js`, used by `grid.js footprint` and `overlaps`):**
+  - clouds may share plan space when 100 mm of air separates them;
+  - and the upper one clears the cone of the lower one's wire legs, with
+    30 mm to spare;
+  - round clouds are measured as circles;
+  - anything else clashes as before.
+- **The measurements:** the legs, the discs and the depths were measured off
+  every supplied file by `scripts/probe-cloud-wires.mjs`, at the models'
+  measured sizes.
+  - **Found on the way:** the "1200" circle is 1149 mm, the "900" 843 and the
+    "600" 572.
+  - **And corrected:** the first measurement scaled to the nominal size and
+    overstated every reach by 4 to 7%.
+- **Colour Core on clouds:**
+  - `colour-core-fabric` joins `CLOUD_FAMILIES`;
+  - `reconcileCloud` keeps only keys the map knows;
+  - `cloudCoreTexture` crops each cloud's own clone of the shared panel true
+    to size;
+  - `useCloudFinish` paints both faces, thumbnail then panel;
+  - the cloud form uses `ColourCorePicker`.
+- **The preset:** `cloud-sunburst`, "Sunburst cluster", the five at the
+  picture's positions (measured at 5.1 mm a pixel).
+  - **Mirrored onto the plan,** so it reads as the picture from below and on
+    its card.
+  - **Heights:** 300, 650, 300, 500 and 850 mm. The two overlapping pairs
+    clear the wire rule: the yellow fabric by 103 mm, the yellow print by
+    15 mm.
+  - **One group:** placed as one, named for the preset (`group: true` in
+    `applyPreset`).
+
+**Verified:**
+- **verify:** a new section of 21 checks. They cover:
+  - the rule: same height clashes; layered and clear passes; through the
+    wire clashes; under 100 mm of air clashes; the cone's shape; circles as
+    circles; a cloud against a baffle;
+  - Colour Core: offered, keys kept or dropped, the crop, the painting, the
+    picker;
+  - the cluster: its five finishes, all placed, one group, the two
+    overlapping pairs and every pair clear, centred, mirrored;
+  - a height edit that would collide is refused, and a clear one allowed.
+
+  Four older checks were updated for the third finish family and the sixth
+  cloud preset. The cluster also passes the existing checks that run every
+  preset in every room. Result: 5253 passed, 9 failed, the known 9.
+- **Break test:** 19 faults, caught 19 of 19. They covered:
+  - **the rule:** no height gap; no air; the wire rule dropped; the wire as a
+    straight drop; upper and lower swapped; circles as boxes; no layer on the
+    footprint; `overlaps` ignoring layers;
+  - **Colour Core:** not offered; an unknown key kept; the crop on the wrong
+    side; the shared panel cropped instead of a clone; the back face bare; the
+    clone never freed; the fabric picker instead;
+  - **the cluster:** not grouped; Arabian Spice the wrong colour; the yellow
+    print hung high; the red print not mirrored.
+
+  On the first run six of them crashed the suite instead of failing it: a
+  fault that drops a cloud from the cluster left the later checks reading one
+  that was not there. Those checks now fail when the cluster is not whole,
+  and all six report cleanly. The files on disk were left untouched.
+- **In the browser** (`cloudSunburst.mjs`):
+  - the card is picked by real clicks (its dot, then the card);
+  - five clouds land in one group named for it;
+  - every face has its picture;
+  - the Colour Core faces are cropped to 1149 and 572 mm of the 2800 mm
+    panel;
+  - the editor offers Colour Core Fabric with Arabian Spice picked;
+  - no page errors.
+
+  Pictures from below and in perspective show the layering as drawn.
+- **Other browser suites:** `align` and `seriesDropdown` pass. `cleanup`
+  passed on one run and failed on the next, on "clicked again: Already tidy,
+  nothing moves", with this change in both.
+  - **Not this change:** the suite scatters its hexagon clouds with
+    `Math.random()`, so every run is a different ceiling. Clean-up checks
+    with its own boxes, which carry no layer, and for clouds at one height
+    `overlaps` gives exactly its old answer.
+  - **Still open:** some scrambles leave clean-up wanting a second pass. That
+    is an existing flake, worth pinning with a seeded scramble.
+
+## Baffle fields: the fin first
+
+**Asked:** "the order of fields for baffles will be — type, shape,
+thickness, length, height, alternate direction option, and everything after
+that, the ceiling zone and xy will remain at top still". The user picked
+"alternate direction option" as Pattern (All straight / Alternate mirrored),
+not Direction.
+
+**Done:**
+- **The new order:** Type, Shape, Thickness, Baffle length, Baffle height,
+  Pattern, then Direction, Baffles in the set, Baffle spacing, Series, Colour,
+  Suspension height.
+- **REQUIRED in `lib/catalog.js`** is now shape, thickness, length, height,
+  direction, spacing, series, colour. The staircase, the "still to choose"
+  line and the height default all read it.
+- **The height default** comes as soon as the length is chosen; the
+  direction and spacing are no longer above it.
+- **The locks follow:**
+  - Pattern waits on the height;
+  - the count waits on the direction;
+  - the locks speak in the new order.
+- **On the left panel** Pattern still shows only for a fading finish, now
+  between the height and the direction.
+- **The spacing is still asked after the fin's thickness and length,** as
+  asked before.
+
+**Verified:**
+- **verify:** 11 checks rewritten for the new order:
+  - the missing-fields order;
+  - both chains, with and without a shape;
+  - the drawn order;
+  - the locks' order and what each waits on;
+  - the height default arriving after the length;
+  - the staircase walked step by step.
+
+  Result: 5253 passed, 9 failed, the known 9.
+- **Break test:** 4 faults, caught 4 of 4:
+  - the height asked after the direction again;
+  - the locks speaking in the old order;
+  - Pattern waiting on the colour;
+  - the count waiting on the length.
+
+  The files on disk were left untouched.
+- **In the browser** (`baffleOrder.mjs`):
+  - **A fresh brush** shows the ceiling zone, X × Y, type and shape.
+  - **A finished one** reads: ceiling zone › X × Y › type › shape ›
+    thickness › length › height › direction › count › spacing › series ›
+    colour › suspension.
+  - **With Colour Core Ombre** Pattern sits between the height and the
+    direction.
+  - No page errors.
+
+## The Green trio: a second cloud preset from a picture
+
+**Asked:** "now make this preset", with a picture of three round clouds,
+each labelled:
+- 600 × 600, Designer Textile Green 5, FB3;
+- 900 × 900, "Green-CL-R-05" (Cloud Series CL-05, Green, round);
+- 1200 × 1200, Designer Textile Green 6, FB1.
+
+**Done:**
+- **Measured off the picture:** circles fitted to each outline's edge
+  pixels, 131.8, 197.8 and 263.4 px across. All three agree on 4.56 mm a
+  pixel. Centres are taken from the middle of the three's outline, with x
+  negated, as for the Sunburst.
+- **Layering read from the pixels:** where the 600 meets the print, the
+  colour is the print's; where it meets the 1200, it is the 1200's. So the
+  600 is drawn under both, and from below it is the top layer. The 900 and
+  the 1200 don't touch.
+- **Heights:** 300 mm for the 600, 500 mm for the print and 650 mm for the
+  1200, stepped with the biggest lowest.
+  - **Only the 1200 against the 600 depends on the wire rule.** They overlap
+    by about 180 mm, inside the 1200's legs at its panel. The 600 clears the
+    legs because it hangs high, where they are still close together.
+  - **The print** overlaps the 600 by about 45 mm, outside its legs at any
+    height.
+- **`composition()` in `lib/presets.js`:** the Sunburst's product, arrange,
+  vary and group code, made general. Both presets now use it. `GREEN_TRIO`
+  sits beside `SUNBURST`, and `sunburstParams` became `roundParams` (then
+  `pieceParams`, when the Rust steps brought squares).
+- **The preset:** `cloud-green-trio`, "Green trio", seventh in the cloud
+  carousel. Its card is shot at runtime like every preset's, so no picture
+  had to be added.
+
+**Verified:**
+- **verify:** 7 new checks:
+  - the three finishes;
+  - all three placed as one group named for the preset;
+  - the overlaps as drawn, with the 600 above both;
+  - every pair clear;
+  - the 600 lowered to 100 mm above the 1200 would cut its legs;
+  - centred;
+  - mirrored.
+
+  Two count checks went from six cloud presets to seven. The trio also
+  passes the existing checks that run every preset in every room. Result:
+  5286 passed, 9 failed, the known 9.
+- **Break test:** 8 faults, caught 8 of 8:
+  - not grouped;
+  - the 600 in the wrong green;
+  - the 600 hung under the others;
+  - the print not mirrored;
+  - the 1200 hung into the 600's wire legs (450 mm);
+  - every cloud finished as the first;
+  - placed by corner instead of centre;
+  - the preset renamed.
+
+  The files on disk were left untouched.
+- **In the browser** (`cloudGreenTrio.mjs`, on 5290):
+  - the card is found and clicked by its dot, then the card;
+  - three clouds land in one group named "Green trio", with the 600 highest;
+  - all three faces have their pictures;
+  - no page errors.
+
+  The picture from below matches the drawing: the print overlapping the 600
+  on the right, the 1200 covering its lower half.
+
+## The Rust steps: a third cloud preset from a picture, in squares
+
+**Asked:** "this now? or we have already made this", with a picture of three
+square clouds. It hadn't been made: the Sunburst and the Green trio are both
+round. The labels:
+- 600 × 600, "Red-CL-S-05" (Cloud Series CL-05, Red, square);
+- 900 × 900, Designer Textile Rust 4, FB2;
+- 600 × 600, Colour Core Oat, FB-CC-01 (`FB-NE-06_CC-01`).
+
+**Done:**
+- **Measured off the edges:** the 900 is 198 px and the Oat 132, so 4.55 mm
+  a pixel.
+  - **The print is drawn at 123 px** though labelled 600. It is placed at
+    600, by its drawn centre.
+  - **Centres** are taken from the middle of the outline, with x negated, as
+    for the others.
+- **Stacking read from the pixels:** down the column x = 300 the print gives
+  way to the Oat at y = 345, 17 px above the print's own bottom edge. Down
+  x = 380, the 900 runs to y = 371 over the Oat. So, from below:
+  - the print is the top layer, at 250 mm;
+  - the Oat is the middle, at 550 mm;
+  - the 900 is the lowest, at 750 mm.
+
+  The print and the 900 don't touch.
+- **Squares, measured as boxes** (layers.js), as placed on the 1 mm grid:
+  - **The print over the Oat:** 252 × 103 mm, with 250 mm of air. It clears
+    the Oat's wire legs by 23 mm.
+  - **The Oat over the 900:** 250 × 126 mm, with 150 mm of air. It clears
+    the 900's legs by 46 mm.
+  - **Two different reasons:** the print clears only by hanging high. The
+    Oat overlaps only just inside the 900's legs at its panel, so 100 mm of
+    air is already enough.
+- **`composition()` now takes a shape per cloud,** round unless it says, so
+  `roundParams` became `pieceParams`. The preset is `cloud-rust-steps`,
+  "Rust steps", eighth in the cloud carousel.
+
+**Verified:**
+- **verify:** 8 new checks:
+  - the three finishes and shapes;
+  - all placed square, as one group named for the preset;
+  - stacked as drawn;
+  - every pair clear;
+  - the print lowered to 100 mm above the Oat cuts its legs;
+  - the Oat clears the 900's at 100 mm of air but not on top of it;
+  - centred;
+  - mirrored.
+
+  Two count checks went from seven cloud presets to eight. Result: 5320
+  passed, 9 failed, the known 9.
+- **Break test:** 6 faults, caught 6 of 6:
+  - the squares drawn round;
+  - the Oat in Apricot;
+  - the print hung into the Oat's legs (400 mm: 100 mm of air, so only the
+    wire rule catches it);
+  - the Oat hung below the 900;
+  - the print not mirrored;
+  - the preset renamed.
+
+  The files on disk were left untouched. The Sunburst and Green trio
+  browser tests still pass after the change to `pieceParams`.
+- **In the browser** (`cloudRustSteps.mjs`, on 5290):
+  - the card is clicked by its dot, then the card;
+  - three square clouds land in one group named "Rust steps";
+  - the print is highest, then the Oat, then the 900;
+  - all three faces have their pictures;
+  - no page errors.
+
+  From below it matches the drawing.
+  - **The Rust 900 reads a deeper red than the picture's flat rust.** That is
+    the FB2 Rust 4 fabric photo under the app's light, not a different
+    colour.
+
+## Soft white edges on every cloud and Pebble
+
+**Asked:** "the edge lining and edges of all the clouds and pebble are to be
+soft white".
+
+**What the edges are, measured off the eleven cloud files** (a throwaway
+probe, deleted after):
+- **Every panel is a cushion:** a flat face, then a rim that rolls up to the
+  board behind it. None has a crisp corner like the Pebble's band, so where
+  the face stops is a choice.
+- **The circle's rim rolls gradually.** It turns 5-10° 25-90 mm in from the
+  outline, 10-20° 11-41 mm in, and over 20° only in the last 5-17 mm.
+- **The hexagon** has a faceted bevel (5°, 15°, 25°, 30°, 40° and 50° rings)
+  and a flat lip at its top.
+- **The triangle** has a rolled rim and a wide flat lip at its top, 17% of its
+  panel's area.
+- **The circle and square sit on a backing disc,** 2.7-6.2 mm thick, which
+  overhangs the panel by 9-19 mm. That disc was the grey outline seen from
+  below.
+- **The triangle's only plate** is its 100 mm ceiling fixture.
+
+**Done:**
+- **One finish, `EDGE_FINISH`** (`#f1eee8`, warm and matte, not pure white):
+  - the clouds' new shared `EDGE_MAT`;
+  - the Pebble band (`PEBBLE_EDGE_COLOUR`, which was `#ffffff`).
+- **`splitCloudEdge`:** a panel triangle is edge if it is turned more than
+  20° from the face (`CLOUD_EDGE_TILT_DEG`), or if it is in the panel's top
+  tenth (`CLOUD_LIP_HEIGHT`, the lip). A cap uses the tilt rule only, so its
+  flat top, the panel's back, keeps the finish and only its sides go white.
+- **The edge share of each panel:**
+
+  | Shape | Rim width | Edge share |
+  |---|---|---|
+  | Circles | 10, 18 and 21 mm | 8-10% |
+  | Squares | 6-14 mm | 6-7% |
+  | Hexagons | 33-68 mm | 24% |
+  | Triangles | about 40-58 mm, with the lip | 31-34% |
+- **`isBackingDisc`:** a plate on the panel's top and at least 90% as wide.
+  The circle's and square's two disc meshes are found; the triangle's
+  fixture is not.
+- **The loader:**
+  - **Order:** it maps the whole panel first, then splits it, so a print
+    keeps its true scale.
+  - **Tags:** the edge is tagged `cloudPanel` and `cloudEdge`, so the DXF
+    hull still reads the whole panel.
+  - **The disc** is `cloudEdge` but not panel.
+  - **Hanging:** the cloud is hung from the whole panel's box, measured
+    before the split. The face alone would put the rim above the ceiling.
+- **Nothing paints an edge:** `useCloudParts` skips `cloudEdge`, and
+  `BuildPreviewView` doesn't grey it.
+
+**Verified:**
+- **verify:**
+  - **9 new checks:**
+    - the finish, shared, not pure white, wire still steel;
+    - a hand-built cushion splits as meant: the face and a 15° roll stay
+      face, while a 45° bevel, a vertical side and a top lip go to the edge;
+    - a cap keeps its top;
+    - the disc is told from the fixture and from a plate higher up;
+    - the loader's map-then-split, tags, the disc, and hanging from the whole
+      panel;
+    - nothing paints or greys an edge.
+  - **2 older checks updated:** the Pebble band's colour, and the preview's
+    skip.
+  - Result: 5329 passed, 9 failed, the known 9.
+- **Break test:** 10 faults, caught 10 of 10:
+  - the cut at 60° instead of 20°;
+  - the lip left as face;
+  - the edge not marked `cloudEdge`;
+  - the finish painted over the edges;
+  - the disc left steel;
+  - hung from the face, not the whole panel;
+  - the Pebble band pure white again;
+  - the edge finish pure white;
+  - any wide plate taken for the disc, however high;
+  - the build preview greying the edges.
+
+  The files on disk were left untouched.
+- **Other browser suites:** the Sunburst, Green trio and Rust steps suites
+  still pass with the new edges.
+- **In the browser** (`edgesSoftWhite.mjs`, on 5290):
+  - **One 1200 of each shape** in Rust 4: each has its rim `#f1eee8`, its
+    face still mapped in the fabric, and its wire `#808080`.
+  - **The backing disc** is soft white on the circle and square, and absent
+    on the hexagon and triangle.
+  - **A Pebble field:** its band is `#f1eee8`.
+  - No page errors.
+
+  The pictures from below show an even soft white outline round every
+  shape. The side view shows the rolled rims white. Close up, the
+  triangles' boundary has a few small jags where long triangles straddle the
+  20° cut.
+
+## One fin: its suspension height and nothing else
+
+**Asked:** "when editing baffles, we shouldn't be allowed to change anything
+other than the suspension of a single fin, nothing other than that can be
+changed for when the single fin is selected".
+
+**What a single fin could change before:**
+- **In its own panel (`FinEditor`):**
+  - shown or hidden;
+  - its finish;
+  - its thickness, length and height;
+  - its facing (turned 180°);
+  - its suspension height.
+- **Through the set's "Dimensions & run" panel, still shown below it** (the
+  single-fin copy of `BaffleFields`): the run's direction and count, which
+  changed the whole set from under a selected fin.
+- **Through Paint:** the Paint tool gave one fin its own finish, from Isolate's
+  Paint toggle.
+
+**Done:**
+- **`FinEditor`:** Suspension height (with its `DropNote`) and Reset to set
+  only. Nothing else in it calls `updateFinOf`.
+  - A fin hidden before this shows a note saying Reset to set brings it back.
+  - Reset to set also clears anything a fin was given before (a colour, a size,
+    a turn).
+- **`SetEditor`:** with a fin picked, the set's "Dimensions & run" panel isn't
+  rendered; its finish was already replaced by the fin's panel.
+  - `BaffleFields` has lost its `forSingleFin` mode, which nothing uses now.
+  - The whole-set note no longer says a fin can be given its own finish.
+- **`paintFor`:** a baffle with a part refuses: "One fin can't be painted on
+  its own — only its suspension height is its own. Paint the whole set
+  instead." Picking off a fin still works, since reading isn't changing.
+  `swatchReal`, now unused, is gone.
+- **Isolate:** the Paint toggle and its bar are for tile blocks only.
+- **Left as they were:**
+  - **The builders** still read every older per-fin override, so a saved
+    ceiling renders as it did.
+  - **The store's `updateFinOf`** still accepts any patch; the suite uses it to
+    build those older ceilings.
+
+**Verified:**
+- **verify:** 5332 passed, 9 failed, the known 9.
+  - **Checks rewritten to the new rule:**
+    - the set panel isn't shown while a fin is picked;
+    - the fin panel asks for no Thickness, Baffle length, Baffle height, Show
+      this fin or Facing, and no finish, and writes nothing but its drop;
+    - no Facing control;
+    - one fin refuses paint, and picking off one takes the run's finish;
+    - Isolate's Paint toggle is for blocks only.
+- **Break test:** 5 faults, caught 5 of 5:
+  - the set panel shown under a selected fin;
+  - a Facing control back;
+  - a fin writing more than its drop;
+  - one fin paintable again;
+  - the Isolate toggle back on a run.
+
+  The harness reported the files on disk as changed. That was my own edit to
+  `SetEditor.jsx` (the note) made during the run, confirmed afterwards, and
+  verify passed again after it.
+- **In the browser** (`singleFin.mjs`, on 5290, VMT field):
+  - **In the set editor**, with fin 3 picked, the panel offers Suspension
+    height and Reset to set. None of Dimensions & run, Thickness, Baffle
+    length or height, Facing, Show this fin, Series, Colour, Direction or
+    spacing appears.
+  - **Its +** raises fin 3's own drop by 10 mm, and the set and the other fins
+    are untouched.
+  - **Isolate** has no Paint toggle for the run. With fin 3 picked, its panel
+    offers the suspension height alone.
+  - **With All picked,** the note says so.
+  - The only errors were 503s, because the API behind 5290 had stopped.
+
+**Then:** "make the suspension height in the modal a slider".
+- **The fin's height (`FinEditor`)** is a `SliderStepper` now: a slider over
+  the box, always. The panel only ever appears in a modal, the editor or
+  Isolate.
+- **The whole set's height in Isolate** is a slider too. `DropField` takes a
+  `slider` prop, and `BaffleFields` passes it as `inFocus`. `HeightStepper`
+  gives a slider only where `DropdownChoices` is provided, which only the
+  editor does, so the editor's whole-set height already was one. The sidebar
+  keeps the box.
+- **verify:** 1 new check (both are sliders). The `HeightStepper`-usage check
+  now reads the baffle set's through `DropField`'s `Control`. Result: 5333
+  passed, 9 failed, the known 9.
+- **Break test:** 2 of 2 caught (the fin back to a box; Isolate's back to a
+  box). The files on disk were left untouched.
+- **In the browser** (`finHeightSlider.mjs`):
+  - **In the editor,** a real click three quarters along fin 3's track moved
+    fin 3 alone to about 913 mm, in one undo step.
+  - **In Isolate,** a click a quarter along the whole set's track moved the set
+    to about 338 mm, in one undo step.
+  - No page errors.
+
+## Alternate mirrored, working on a wave or taper, and in the sidebar for them
+
+**Asked:** "Alternate Mirrored Option needs to be activated and placed in the
+side bar for the wave and the tapered". In the meeting it was picked on a wave
+and "it's not doing".
+
+**Why it did nothing:**
+- **Runs drawn from model files.** Every VMT and Blade set is drawn from
+  Blade's model files. On those, Alternate only flipped the *finish*
+  (`useBaffleGroup`'s `flip`), never the fin. A plain-coloured wave therefore
+  looked identical either way.
+- **The catalogue's own geometry** did turn the shape, but only for `btype ===
+  'blade'`, so a VMT wave or taper didn't.
+- **The left sidebar** showed Pattern only for a fading finish, so for most
+  waves it wasn't there at all.
+
+**Done:**
+- **`shapeMirrors(p)`** in `lib/catalog.js` is true for Flow (the wave) and
+  Tapered: the shapes that change along their length.
+- **`buildModelRun`:** on a run where that holds and Alternate is chosen,
+  every other fin is turned half round. Each fin is centred on its own
+  middle, so it stays in place. The turn is *added* to a fin's own `rotDeg`
+  (`yaw = rotDeg + 180`), so an older turned fin is reversed from where
+  Alternate put it.
+- **`useBaffleGroup`:** a turned fin's finish isn't also flipped; the turn
+  already runs it the other way, and a second flip would undo that.
+- **`buildBaffleSet`:** `geoMirrors = shapeMirrors(p)`, for any type, not
+  Blade's alone.
+- **Unchanged elsewhere:** a Standard fin and an imported model still mirror
+  the finish only. Imported models matter here because their profile may be
+  curved; mirroring the geometry was refused for Baffle Curve before, for
+  zigzagging.
+- **`BaffleFields`:**
+  - Pattern shows for `shapeMirrors(p)` as well as for a fade, on every
+    surface, the left sidebar included.
+  - On a wave or taper its help says it turns every other fin round.
+
+**Verified:**
+- **verify:**
+  - **One older check** (the model builder turns a fin) reads the new `yaw`
+    line.
+  - **A new section of 10 checks:**
+    - `shapeMirrors`;
+    - a model run's fin yaws: wave alternate `[0,180,0,180]`, taper the same;
+      straight or Standard `[0,0,0,0]`; a fin's own turn composed
+      `[0,0,180,180]`;
+    - no double flip;
+    - a catalogue VMT wave's `scale.x` `[1,-1,1,-1]` and a Standard one's
+      `[1,1,1,1]`;
+    - the sidebar rule;
+    - the help text.
+  - Result: 5342 passed, 9 failed, the known 9.
+- **Break test:** 6 faults, caught 6 of 6:
+  - the sidebar hiding it;
+  - a model run not turning;
+  - turned fins flipped twice;
+  - the catalogue build back to Blade alone;
+  - every shape counted as mirroring;
+  - the even fins turned instead of the odd.
+
+  The files on disk were left untouched.
+- **In the browser** (`alternateWave.mjs`):
+  - **The left sidebar,** in a plain Designer Textile: Standard shows no
+    Pattern, while Tapered and Flow show it.
+  - **Alternate mirrored**, picked there by real clicks on a Flow brush and
+    placed, gives a model-drawn run of 6 whose fins stand at 0°, 180°, 0°,
+    180°…
+  - No page errors.
+
+  The product view shows the waves crossing. The baffle order suite still
+  passes, with no Pattern for a plain Standard set.
+- **For the browser tests** the API on 5280 had stopped. It is now started
+  from `.claude/launch.json` (`ceiling-api-alt`) rather than a Terminal tab.
+
+## Ceiling tiles: size, quantity, grid type, grid colour
+
+**Asked:** "for ceiling tiles, the order should be, size, quantity, type,
+color, and everything after that. ceiling zone will remain as it is".
+
+- **How it was read:**
+  - **type** is the grid type and **color** the grid colour, the two that
+    already followed the count;
+  - **"everything after that"** is thickness, range and the range's face, in
+    their order.
+
+  The 23 November meeting put the same four first: "grid size", then
+  "how many … x and y", the grid type and the grid colour.
+
+**Before:** Tiles X × Y (open from the start), Grid type, Grid colour, Tile
+size, Thickness, Range, the face.
+
+**Done:**
+- **`TILE_REQUIRED`** in `lib/tiles.js`: size, grid, gridColour, thickness,
+  ttype, then the face keys. The "still to choose" line and the locks read it.
+- **`TileFields`:**
+  - **Tile size** is rendered first.
+  - **Tiles X × Y** comes next. It is still pinned open, but now locked until
+    there's a size (`xy: gate('size')`), as a baffle set's count waits on its
+    direction.
+  - The `order` used for the "waiting for" message lists `size`, `xy`, then
+    the grid.
+- **Unchanged:** the ceiling zone above it all.
+
+**Verified:**
+- **verify:**
+  - **11 older checks** moved to the new order:
+    - the missing-field lists;
+    - `tileRequired` for each range;
+    - the panel's label order;
+    - the pinned X × Y (now also locked).
+  - **1 new check:** the count waits for the size and is second on screen.
+  - Result: 5343 passed, 9 failed, the known 9.
+- **Break test:** 3 faults, caught 3 of 3:
+  - the grid asked before the size again;
+  - the quantity not waiting for the size;
+  - the quantity ahead of the size in the panel's order.
+
+  The files on disk were left untouched.
+- **In the browser** (`tileOrder.mjs`):
+  - **A fresh tile brush** shows Tile size alone, under the ceiling zone.
+  - **600 × 600 picked by a click** brings Tiles X × Y, then Grid type.
+  - **A finished brush** reads Tile size > Tiles X × Y > Grid type > Grid
+    colour > Thickness > Range > Base colour.
+  - No page errors.
+
+## Univic Strip withdrawn from the ceiling tiles
+
+**Asked:** "Vic Strip is no longer an option for ceiling tiles". It is the
+"big strip" of the 23 November meeting (item 18 in
+`MEETING-23NOV-CHANGES.md`): its lip has to be cut off for a 595 mm tile to
+sit in a 600 mm grid.
+
+**Done:**
+- **`TILE_RANGES_WITHDRAWN`** (`univicstrip`) and `tileRangeWithdrawn` in
+  `lib/tiles.js`. `tileTypesOffered` leaves a withdrawn family out.
+  - **That one list feeds** the Range dropdown, the range viewer and the
+    Paint tool's custom finishes, so Univic Strip is gone from all three.
+- **The folder stays on disk.** `reconcileTile` keeps any range it knows, so a
+  ceiling saved with Univic Strip still draws it.
+- **Its Range field** shows it greyed, "no longer offered", rather than an
+  empty list.
+- **No preset used it.**
+
+**Verified:**
+- **verify:**
+  - **4 older checks** updated:
+    - the offered order;
+    - the printed-family count, less withdrawn ones;
+    - the derived-types source;
+    - Univic Strip no longer offered but still known.
+  - **A new section of 5 checks:**
+    - it's the only range withdrawn;
+    - not in the Range list;
+    - not in the paint finishes;
+    - a saved block keeps it;
+    - the greyed option.
+  - Result: 5348 passed, 9 failed, the known 9.
+- **Break test:** 3 faults, caught 3 of 3:
+  - nothing withdrawn;
+  - the offered list ignoring withdrawals;
+  - a saved block able to pick it again.
+
+  The files on disk were left untouched.
+- **In the browser** (`tileStripGone.mjs`):
+  - **The Range list**, opened by real clicks, reads Wood Classic,
+    Perforation, then the printed ranges (Artwork, Arabic, Heritage,
+    Ornamental, Floral, Embossed, HeraBoard), with no Univic Strip.
+  - **The range viewer** has none either.
+  - **A Univic Strip spec** keeps its range, and its Range field still names
+    it.
+  - No page errors.
+
+## The ceiling resized by arrows on its edges, stopping at a set
+
+**Asked:** "we should be able to increase decrease the size of the ceiling
+through arrows on the edge of the ceiling. it shouldnt decrease further if it
+there is a model in ur decreasing path.. u get it?"
+
+**How the ceiling works, which shaped this:**
+- **The zone is always centred,** and sets are stored by cell from its near
+  corner (x−, z−).
+- **So the Width and Length boxes move the far edges:** sets keep their cells,
+  and the whole thing re-centres.
+- **Shrinking there drops** whatever no longer fits.
+
+**Done:**
+- **`ceilingEdgeRange(edge)`** for `x+`, `x−`, `z+` and `z−`. It gives how far
+  that edge may come in (`lo`) and go out (`hi`):
+  - bounded by the zone's 3–30 m;
+  - coming in, by the nearest set's footprint on that side (`byItem` when
+    that is what stops it);
+  - in whole 100 mm steps, rounded inward so stopping at a set never crosses
+    it. 100 mm is the obstruction mask's square.
+- **`resizeCeilingEdge(edge, delta)`** snaps to 100 mm, clamps to that range,
+  and makes one undo step.
+  - **The near edges** move every set's cell and every obstruction mark by
+    what was added there, so each stays put on the ceiling.
+  - **`viewHeld`** is set so the camera rig won't re-frame.
+- **`three/CeilingEdgeHandles.jsx`:** four solid two-headed arrows at the
+  edges' middles.
+  - **Drawing:** drawn over everything (no depth test) and picked first, a
+    constant size on screen. A round grab area makes them catchable from any
+    angle.
+  - **Size:** first 56 px. Then "make their size smaller, make them to 40
+    percent of their current size": 22 px (`EDGE_ARROW_PX`).
+    - **The grab ball** went from 0.5 to 1.2 arrow lengths (`EDGE_GRAB`), so
+      it is still about as wide as before.
+    - **The standoff** from the edge went from 0.75 to 1.3 lengths, so the
+      ball stays off the ceiling.
+    - **Checked:** 1 check, 1 of 1 caught in the break test (back to 56 px),
+      verify 5363 passed and 9 failed (the known 9). `edgeResize.mjs`'s real
+      drags all still pass at the new size.
+  - **Shape:** then "can we not have barrel arrows, kind of flatten it a
+    little?". The arrow is now its outline, as an icon draws it, extruded a
+    seventh of its length (`ARROW_BODY`) with no bevel, in place of the shaft
+    and two cones.
+    - **How it reads:** from below, a clean flat ↔. From the opening low
+      view, a small flat shape with some body, not the sliver the
+      paper-flat first try was.
+    - **Checked:** 1 check, 1 of 1 caught in the break test (paper-flat
+      again), verify 5364 passed and 9 failed (the known 9). The real drags
+      all still pass.
+  - **Dragging:** the edge follows the pointer, where it meets the ceiling's
+    plane, in 100 mm steps. The strip added is green, the strip removed red,
+    with "Width/Length N mm" and "· stopped at a product" when a set stops it.
+  - **Letting go:** it resizes and moves the camera (and its target) by the
+    half the zone re-centred, so what wasn't dragged stays still on screen.
+  - **Hidden** in Preview and from the plan (`planHide`).
+- **First try, flat arrows:** they lay in the ceiling's plane, and from the
+  opening view, which looks up at a low angle, they were slivers that were
+  hard to see or grab. They are solid now. Seen end-on they read as two
+  dots; hover gives "drag to resize".
+- **`CameraRig`** honours `viewHeld` once, when the ceiling changed but no
+  new goal was asked for. The first browser run showed the view jumping to
+  Home after every drag; this was why.
+
+**Left as it is:**
+- An **undo** of an edge drag re-frames the view, as any change of the
+  ceiling's size from the panel does.
+- In the **opening view** the far two edges' arrows are off-screen.
+
+**Verified:**
+- **verify:** a new section of 13 checks:
+  - the empty range (3–30 m);
+  - the range with sets, and `byItem`;
+  - the far edge out a metre (sets keep their cells, one step, `viewHeld`);
+  - far in, it stops at the sets with all three kept, and a second try is no
+    change;
+  - the near edge out 500 mm moves every cell by 500 and a mark by its five
+    squares;
+  - the near length edge stops at the nearest set;
+  - undo takes back only the last;
+  - the scene mounts it, hidden in Preview and the plan;
+  - the strip and label;
+  - the resize and camera follow;
+  - the rig's hold.
+
+  Result: 5362 passed, 9 failed, the known 9.
+- **Break test:** 7 faults, caught 7 of 7:
+  - shrinking straight through the sets;
+  - the near edge leaving the sets behind;
+  - the stop snapped past the set rather than short of it;
+  - the marks not moving;
+  - no camera follow;
+  - the rig re-framing anyway;
+  - the arrows shown in Preview.
+
+  The files on disk were left untouched.
+- **In the browser** (`edgeResize.mjs`): real mouse drags, looking up at the
+  whole ceiling from below with the Green trio placed:
+  - all four arrows;
+  - **the far width arrow out a metre:** 7500 → 8500 mm, the label "Width …
+    mm" while held, one undo step, and the sets and the far arrow still under
+    6 px from where they were on screen;
+  - **dragged 8 m in:** it stops at 4600 mm with the sets reaching 4581, says
+    "stopped at a product", and all three are kept;
+  - **the near width arrow out 500 mm:** the sets' cells move 500 and stay put
+    on screen;
+  - **one undo** takes back only that;
+  - **the far length arrow out 600 mm;**
+  - none in Preview;
+  - no page errors.
+
+## Single flies, placed one by one in sixes
+
+**Asked:** "i have put these two models here … we want to have the
+functionality to put single pebble/fly one by one but the minimum is 6 … lets
+focus on fly first, the user will choose the single fly in the multiples of 6
+and then he will place the fly one by one. if they doesnt place them in the
+number they have decided, nothing would be applied".
+
+**Decided with the user:**
+- **After placing,** separate flies, each moved and turned on its own.
+  Deleting one removes its batch, so the count stays a multiple of 6.
+- **Finish:** one while placing; afterwards each can be given its own.
+- **Height:** each its own.
+- **Stopping early:** ask, then remove.
+
+**The model:**
+- **What the file is:** `1 single fly.fbx` is one wing (Material_2) on a
+  10-part Metal fitting. It is 633 × 505 mm and 95 mm deep, modelled in X-Y
+  with the fitting going off along −Z, where Fly-4 and Fly-8 are Y-up, and it
+  has no "Blue felt".
+- **The existing build would have broken:** `build-fly.mjs` read every FBX in
+  the folder, would now have refused both new files, and on any refusal
+  writes nothing.
+- **So the build now:**
+  - simplifies only `Fly-N.fbx`;
+  - builds the single fly in `buildSingle`: turned a quarter about X, wing
+    tagged, and the top 50 mm plate flagged `flyCanopy`, with gates for
+    upside-down, lying flat and the plate;
+  - writes `Fly-1.glb`;
+  - with `--single`, builds only that, leaving the two sets' builds alone.
+
+  The manifest reads `Fly-1` as size 1.
+- **True-scale UVs:** the file's wing UVs fill 0..1 each way, so cloth came
+  out 0.86 by 0.67 of true size (verify's cloth-scale check). The build
+  box-projects them, a metre to the unit, and `wingCrop` now reads a scale
+  of 1.000.
+- **Hanging:** `loadFlyModel` keeps the plate apart (`canopy`). It is centred
+  with it, so the plate's top is the slab, and `hangGap` is how far below
+  the slab the rest starts. `FlySet` draws the plate at the ceiling and the
+  rod from it down by drop + `hangGap`. Fly-4 and Fly-8 are unchanged
+  (no canopy, gap 0).
+
+**The product:**
+- **`lib/fly.js`:**
+  - `isSingleFly`;
+  - `flyName` ("Single fly", "Fly 4");
+  - `SINGLE_FLY_COUNTS` (6 to 48);
+  - `flyWingCountOf` gives 1;
+  - `reconcileFly` keeps `batch` (sixes, else 6) and `cols = rows = 1` for a
+    single fly only.
+- **The store:**
+  - **`flyBatch`** `{ id, total, depth }`; placed is counted off the items'
+    `batchId`.
+  - **`placeAt`** places one per click. The last one trims the undo history
+    back to the batch's start plus one, so the batch is one step.
+  - **`_batchGuard`** sits in `setTool` (away from Place), `setProduct`,
+    `setBrush` (size, batch, family, colour or preset changing), `applyPreset`
+    and `clear`. It sets `batchLeave`; `answerBatchLeave(false)` keeps
+    placing, and `(true)` removes the batch, rolls the undo history back to
+    before it, then runs what was asked.
+  - **`remove` and `removeMany`** take a placed batch whole; `duplicate` and
+    `duplicateSelected` refuse a single fly. Both say so (`sayFly`).
+- **UI:**
+  - `FlyFields` has Single fly in Size and How many.
+  - `LeftPanel` has no X × Y for a single fly.
+  - `PickNotice` counts, with Stop.
+  - `SingleFlyBatch` is the dialog (Escape keeps placing) and the passing
+    note.
+  - Labels say "Single fly": the parts list, the item label, Isolate.
+
+**Verified:**
+- **verify:** 5393 passed, 9 failed, the known 9.
+  - **New section, 22 checks:**
+    - the size and its name;
+    - batch counts and one per click;
+    - placing counts into a batch in the brush's finish;
+    - an undo part-way;
+    - leaving asks, Keep placing, a new finish asks, Remove clears the steps
+      and takes the finish;
+    - a product change, Clear all or a new count asks;
+    - six done is one undo step with its note;
+    - leaving then asks nothing;
+    - each its own height and finish;
+    - no copy;
+    - one deleted takes six and says so;
+    - undo order;
+    - the notice, dialog and form sources;
+    - Fly-1.glb upright with its plate over its wing;
+    - the loader's plate.
+  - **Older checks updated:** three Fly sizes; the simplification ratio
+    (the sets only); the rod's run; the Isolate and form labels; the X × Y
+    on the brush; the cloth checks (the single fly's unwrap is 1:1, and its
+    faces are counted rather than matched to meshes).
+- **Break test:** 10 faults, caught 10 of 10:
+  - each click finishing the batch;
+  - leaving without asking;
+  - leaving keeping the flies;
+  - one deleted leaving the rest;
+  - a single fly copied;
+  - a new finish mid-batch not asked;
+  - the batch not one undo step;
+  - four wings;
+  - the plate hung with the fly;
+  - counts not in sixes.
+
+  The files on disk were left untouched.
+- **In the browser** (`singleFlyBatch.mjs`), by real clicks:
+  - **Choosing:** Single fly in Size gives How many, 6, and no X × Y.
+  - **Three clicks** place three, and the notice says 3 of 6.
+  - **Esc asks** "placed 3 of 6 … removes the 3". Keep placing keeps them;
+    Esc again then Remove them and leave takes them off and leaves Place.
+  - **Six clicks** finish the batch, with "All 6 single flies placed".
+  - **Hanging:** the plate's top is on the ceiling, and the wing is at the
+    350 mm drop.
+  - **Delete on one** takes all six and says so.
+  - No page errors.
+- **Older suites:** `flyDesigns` and `flyPresets` fail on what they expect
+  of the design bar (written 18 November, before later designs) and of
+  Series (now a dropdown, no longer two buttons). Nothing to do with this
+  change. `flyOutlines` is a probe.
+
+**Then:** "the suspension will be a thin wire. and u will have to create a
+new mirrored model . the thing is lets say if someone has chose 6 fly
+quantity , 3 of them would be mirrored , and 3 of them would be non mirrored".
+
+**Done:**
+- **The wire:** for a model with a ceiling plate, `FlySet` draws a
+  2 mm-across cylinder (`SINGLE_FLY_WIRE_M`) from the plate to the fitting,
+  in place of the box rod at the fixing's section. Fly sets keep their rods.
+- **The mirrored model:** `buildSingle(file, mirror)` mirrors across x after
+  standing it up, and turns the triangles back out (`flipTris`). The build
+  writes `Fly-1-mirrored.glb` beside `Fly-1.glb`.
+  - **In the manifest:** `Fly-(\d+)(-mirrored)?` gives `fly-1-mirrored` with
+    `mirrored: true`.
+  - **In `lib/fly.js`:**
+    - `flySizes` and `flyFor` skip the mirrored variant;
+    - `flyModelFor(p)` picks it for a mirrored single fly;
+    - `reconcileFly` keeps `mirrored` on a single fly only.
+  - **Who uses it:** `useFly(size, mirrored)`, in `FlySet`, the Isolate view
+    and the product view.
+- **Half and half** (`singleFlyHalf`):
+  - **`placeAt`** places the kind asked for (`flyNext`) unless its half is
+    down, then the other. The next defaults to the other kind (alternating).
+  - **`setFlyNext`** refuses a kind whose half is down.
+  - **The notice** shows Normal n/3 and Mirrored n/3, a full half disabled.
+  - **The finished note** says how many are mirrored.
+- **Labels and lines:** "Single fly · mirrored" in `flyName`, the item
+  label, Isolate and the parts list, where mirrored is in the line's key so
+  the two are separate lines.
+- **Placed:** a single fly's editor shows its size and side as fixed.
+
+**Verified:**
+- **verify:** 5410 passed, 9 failed, the known 9.
+  - **9 new checks:**
+    - the variant and its lookup;
+    - only a single fly mirrored, and half of 6 or 12;
+    - placed as they come: NMNMNM;
+    - three mirrored chosen, then Mirrored refused, then the rest plain
+      (MMMNNN);
+    - the parts list as two lines of 3;
+    - a 2 mm wire for a single fly and rods for sets;
+    - the notice's buttons;
+    - `Fly-1-mirrored.glb`'s fitting off the other side by the same distance.
+  - **Older checks updated:** four Fly models, three sizes; the cloth checks
+    reading each model's own file; the Isolate label.
+- **Break test:** 7 faults, caught 7 of 7:
+  - no half rule;
+  - not alternating;
+  - a full half still offered;
+  - one parts-list line;
+  - a rod, not a wire;
+  - the mirrored model never drawn;
+  - a Fly 4 allowed to be mirrored.
+
+  The files on disk were left untouched.
+- **In the browser** (`singleFlyBatch.mjs`), by real clicks:
+  - **Six placed** come NMNMNM.
+  - **Each hangs on a wire** 1 mm in radius.
+  - **The mirrored ones' wings** sit off the other side of their wire.
+  - **Three clicks of Mirrored** in the notice, each followed by a placement,
+    give MMM; Mirrored then reads 3/3 and is disabled.
+  - Everything before still passes, with no page errors.
+
+## Single flies in twos past six: 6, 8, 10, 12 …
+
+Asked for: "the fly model quantity should be minimum 6 and then it can increase
+by 2. so 6 8 10 12 ... are allowed". It was 6, 12, 18 … 48.
+
+- **The rule** (`lib/fly.js`):
+  - `SINGLE_FLY_MIN` 6, `SINGLE_FLY_INC` 2 and `SINGLE_FLY_MAX` 48.
+    `SINGLE_FLY_COUNTS` is made from them: 6, 8 … 48, 22 counts.
+  - `singleFlyCount(n)` gives the nearest allowed count. A count under 6 goes
+    to 6, over 48 to 48, an odd one to the even one above it, and nothing at
+    all to 6.
+  - `reconcileFly` runs every single-fly brush through it, so a saved or typed
+    13 can't get in.
+  - `SINGLE_FLY_STEP` is gone. Its uses (the batch's default, the notice's
+    total, the half) now take `SINGLE_FLY_MIN`.
+- **The field:** How many was a grid of eight buttons. It is now a stepper:
+  - its − is off at 6 and its + is off at 48;
+  - + goes in twos;
+  - a typed count is snapped by `singleFlyCount`;
+  - the note gives the halves, e.g. "4 plain and 4 mirrored".
+- **Half and half holds.** Every allowed count is even, so `singleFlyHalf`
+  splits it exactly: 8 is 4 and 4, 10 is 5 and 5. The notice's buttons read
+  n/4, n/5 and so on.
+- **Wording:** "come in sixes" became "go in batches", both where a copy is
+  refused and in "removed the whole batch of N". The comments now say "in
+  batches".
+- **`verify.mjs`:**
+  - the counts list, built 6 to 48 in twos;
+  - snapping: 8, 10 and 14 kept; 7 to 8; 13 to 14; 4 and 0 to 6; 60 to 48;
+    'x' and null to 6;
+  - every count halving;
+  - a batch of 8 and a batch of 10 placed through the store: the batch stays
+    open until the last is down, then comes out 4 and 4 (5 and 5);
+  - the field is a stepper of min 6, max 48 and step 2, which snaps what it
+    is given;
+  - the copy message now reads "go in batches".
+
+  The result is 5413 passed and 9 failed, the 9 known.
+- **Break test:** 9 faults, all 9 caught, with the files on disk left
+  untouched:
+  - back to steps of six;
+  - a minimum under 6;
+  - odd counts kept;
+  - rounding down, not to the nearest;
+  - reconcile skipping the snap;
+  - the field passing a raw count;
+  - the field stepping by one;
+  - no cap at 48;
+  - the old message.
+- **In the browser** (the new `singleFlyTwos.mjs`), by real clicks:
+  - How many shows 6, with its − off;
+  - + gives 8, then 10;
+  - typed, 11 gives 12, 3 gives 6 and 60 gives 48 (with + off); 8 stays 8;
+  - seven clicks give "7 of 8 placed", with the batch still open;
+  - the eighth click finishes it: 4 plain and 4 mirrored, and "All 8 single
+    flies placed — 4 of them mirrored".
+
+  `singleFlyBatch.mjs`, at its default 6, still passes. There were no page
+  errors.
+
+## The Fly's layout presets, hidden for now
+
+Asked for: "remove all the presets currently in the fly". Asked which ones —
+the five arrangements, the thirteen designs, or the Statement Solution colours
+— the answer was "just hide them all for now, or save them somewhere in the
+local directory, statement solutions colors should not go".
+
+- **Hidden, not deleted** (`lib/presets.js`):
+  - `PRESET_BARS_HIDDEN = ['fly']`, and `presetsShownFor(type)` gives `[]` for
+    a hidden bar and `presetsFor(type)` for the rest.
+  - `PresetCarousel` reads `presetsShownFor`. On Fly it shows its existing
+    "No presets for this product yet — Save as preset keeps one here".
+  - All 18 are still defined (Fly field, flock, row, Centre cluster, Perimeter
+    ring, and the thirteen designs from Flower to Sunflower). `presetsFor`,
+    `getPreset` and `buildPreset` are untouched, so a ceiling with one placed
+    still opens. Taking `'fly'` out of the list brings them all back.
+- **Kept:**
+  - the Statement Solution colours, 14 in `lib/flyPresets.js`, under Series ›
+    Statement Solution › Preset;
+  - saved layouts in the Fly's bar;
+  - every other product's bar.
+- **`verify.mjs`:**
+  - the two carousel checks now look for `presetsShownFor`;
+  - a new section: the Fly's bar shows none, but all 18 are defined and one
+    still builds;
+  - the other bars are unchanged (baffles 5, tiles 5, clouds 8, pebble 4);
+  - the 14 colours are still offered.
+
+  The result is 5419 passed and 9 failed, the 9 known.
+- **Break test:** 5 faults, all 5 caught, with the files on disk left
+  untouched:
+  - nothing hidden;
+  - every bar hidden;
+  - the carousel ignoring the hiding;
+  - a Fly preset deleted;
+  - Clouds hidden too.
+- **In the browser** (the new `flyPresetsHidden.mjs`):
+  - Clouds' bar still has its 8;
+  - Fly's has none of the 18, says there are none yet, and keeps Save as
+    preset;
+  - Series still offers Statement Solution, with its 14 presets;
+  - there were no page errors.
+
+  The older `flyPresets.mjs` and `flyDesigns.mjs` suites click those cards. They
+  were already out of date and will now fail until the presets come back.
+
+## Baffles: Fins in the baffle, the X × Y under Direction, the suspension as a ruler
+
+Asked for: "baffles in the set name change to fins in the baffle. the x y thing
+will shifted below baffle direction. the suspension will be represented
+visually, like a visual ruler will be there in the product view in both of the
+extreme fins (one only if there is only 1 fin ofcourse)".
+
+- **The label** (`BaffleFields`): "Fins in the baffle", with the help "How many
+  fins in this baffle". The count isn't in REQUIRED, so the "still to choose"
+  line doesn't change.
+- **The X × Y:** `LeftPanel` no longer puts it at the top for baffles (only for
+  a Fly that isn't a single one, and for a Pebble). It hands
+  `<XYField type="baffles">` to `BaffleFields` as `xy`, which renders it after
+  Direction and before the count. Steps hides whatever is below the first
+  unanswered question, so the X × Y appears once Direction is chosen.
+- **The ruler:**
+  - **The sums** (`lib/buildPreview.js`):
+    - `suspensionRulers(params, { xMin, xMax, minMm })` gives a ruler at fin 0
+      and at the last fin, or one for a single fin.
+    - Each ruler reads the fin's own height if it has one, otherwise the
+      set's, floored as `dropRangeMm` floors it (`baffleMinDropMm`).
+    - Each has ticks every 100 mm, longer every 500 mm, with marks sized to
+      the set (between 15 and 60 mm).
+    - `rulerSegments` turns a ruler into line pairs.
+  - **The drawing** (`BuildPreviewView`):
+    - `Baffles` measures the run's x extent off the drawn group and draws a
+      `SuspensionRuler` per ruler: line segments with `depthTest` off.
+    - The figure is an `Html` pill (`data-suspension-ruler`). Each frame it
+      moves to the side of the ruler facing the middle of the view, because
+      a pill centred on a short ruler covered most of it.
+    - Its white text is set inline, as the scene's dimension figures are,
+      which keeps it clear of the "no raw colour classes" check.
+  - **A one-fin run** happens only with an imported model: catalogue runs
+    have at least 2 fins (`reconcile`).
+- **`verify.mjs`:**
+  - new section:
+    - the label;
+    - the X × Y under Direction, and only Fly and Pebble at the top;
+    - two rulers on six fins, at fins 0 and 5;
+    - 500 mm with ticks at 100 to 400;
+    - the two ends, near and far;
+    - 1200 mm, with majors at 500 and 1000;
+    - one fin, one ruler;
+    - a fin's own height;
+    - the floor;
+    - the segments;
+    - the view drawing them.
+  - older checks updated:
+    - "the field first on the Fly and Pebble forms";
+    - the left panel passing `blank`, now with `xy`;
+    - "a new baffle type keeps the X × Y".
+
+  The result is 5431 passed and 9 failed, the 9 known.
+- **Break test:** 10 faults, all 10 caught, with the files on disk left
+  untouched:
+  - the old label;
+  - the X × Y at the top as well;
+  - the X × Y dropped from under Direction;
+  - one ruler always;
+  - the first two fins;
+  - a fin's own height ignored;
+  - no floor;
+  - ticks every 50;
+  - the view drawing none;
+  - both rulers on the far end.
+
+  "One ruler always" first crashed verify on `six[1]` instead of failing a
+  check. The checks are now guarded, so it fails cleanly.
+- **In the browser:**
+  - `baffleOrder.mjs`, updated, reads the left panel top to bottom: Direction,
+    then X × Y, then Fins in the baffle. Before Direction is chosen there is
+    no X × Y.
+  - `baffleRuler.mjs`, new:
+    - six fins give two rulers reading 500 mm, at fins 0 and 5, on either
+      side of the view;
+    - at 1200 mm both follow;
+    - two fins give two rulers at 300 mm;
+    - a cloud has none;
+    - there were no page errors.
+
+## The X × Y, collapsible
+
+Asked for: "make the X Y section collapsible too". It had been pinned open with
+no header to fold it by, after "the x y thing is collapsed by default in all the
+products, we don't want that". Both are kept: it still opens open, and now
+folds.
+
+- **The section** (`ui/bits.jsx`): a pinned step is now `PinnedStep`, its own
+  component so its state is a hook of its own and clear of `StepField`'s early
+  return for a locked field.
+  - It opens with `useState(true)`.
+  - Its header is a button, with `aria-expanded` and the same ▼ as every
+    section, that folds and unfolds it.
+  - The body is kept mounted and only hidden.
+  - Folded, the header shows its value ("1 run") in the closed sections'
+    colour.
+- **Outside the accordion:** it keeps `data-step-pinned`, so opening another
+  section neither shuts nor opens it, and Steps never moves on into it.
+- **The same for every product's X × Y:** Runs, Clouds, Fly, Pebble and Tiles.
+- **`verify.mjs`:** the old "always open, with no header to fold it by" check
+  is now "open to start with, folded only by its own header". The result is
+  5431 passed and 9 failed, the 9 known.
+- **Break test:** 4 faults, all 4 caught, with the files on disk left
+  untouched:
+  - starting folded;
+  - the header doing nothing;
+  - the body never hiding;
+  - pinned falling into the accordion.
+- **In the browser** (the new `xyFold.mjs`):
+  - on Baffles it opens open, its header folds it ("Runs X × Y · 1 run") and
+    unfolds it, and opening Fins in the baffle or Baffle spacing leaves it as
+    it was;
+  - on Clouds, Fly and Tiles it opens open, folds and unfolds;
+  - there were no page errors;
+  - `baffleOrder.mjs`, `xyGrouped.mjs` and `tileOrder.mjs` still pass.
+
+  One screenshot showed the arrow on its side. It was caught mid-turn: 1.2 s
+  later it reads ▼, like every closed section.
+
+## The suspension ruler: one fin, and a better look
+
+Asked for: "keep the ruler on just one fin? and improve its ui a lil".
+
+- **One ruler** (`lib/buildPreview.js`): `suspensionRulers` became
+  `suspensionRuler`, which returns one ruler, not a list.
+  - **Which fin:** the run's last, the front fin. The view a baffle is first
+    seen from (`PREVIEW_DIR_ANGLED`) looks from the front (+z) and the right
+    (+x). The ruler stands off that fin's right-hand end (`xMax`), which is
+    nearest the eye, so neither fins nor rods are in front of it. The
+    two-ruler version showed this: the near-end ruler sat behind the other
+    fins' rods.
+  - **A run of one** gets its ruler beside that fin.
+- **The look:**
+  - **The line:** `rulerSegments` now returns `{ lines, ticks }`. The lines are
+    a dimension line, an arrowhead at each end and the two lines out to the
+    fin. The ticks are drawn separately and lighter.
+  - **Short rulers:** an arrowhead is capped at a third of the ruler, so a
+    50 mm ruler still has a line.
+  - **Drawn** with drei's `Line`, in real pixels: 1.75 px for the line and
+    1 px at 55% opacity for the ticks, in the theme's accent (`useAccent`). A
+    1 px dark line had read as one more rod.
+  - **The label:** a `bg-accent text-on-accent` pill, "SUSPENSION" over the
+    figure, beside the ruler and facing the middle of the view.
+- **`verify.mjs`:** the ruler checks were rewritten for one ruler:
+  - by the front fin, with the default view checked to look from the front
+    right, and `suspensionRulers` gone;
+  - 500 mm and its ticks;
+  - off the right-hand end;
+  - 1200 mm and its majors;
+  - one fin;
+  - the front fin's own height, and another fin's not counting;
+  - the floor;
+  - the dimension line's segments, the arrowhead tips on the ceiling and
+    fin-top lines, and the ticks apart;
+  - the cap on a short ruler's arrowheads;
+  - the view drawing it in the accent, with `Line`, the pill and its caption.
+
+  The result is 5433 passed and 9 failed, the 9 known.
+- **Break test:** 7 faults, all 7 caught, with the files on disk left
+  untouched:
+  - the first fin;
+  - the near end;
+  - no arrowheads;
+  - uncapped arrowheads;
+  - a 1 px dark line;
+  - the caption dropped;
+  - the front fin's own height ignored.
+- **In the browser** (`baffleRuler.mjs`, updated):
+  - six fins give one ruler, at fin 5, reading 500 mm under "Suspension";
+  - at 1200 mm it follows;
+  - two fins give one ruler, at fin 1;
+  - at 50 mm it is still inside the view;
+  - a cloud has none;
+  - there were no page errors;
+  - `previewBaffleAngle.mjs` still passes.
+
+## The suspension ruler, turned a quarter
+
+Asked for: "rotate this arrow 90 degrees on the horizontal plane, like it would
+be on the other side of the baffle".
+
+- **Read as:** turned about the vertical, from the fin's END to its FACE. It
+  stood off the front fin's right-hand end, with its lines (the two out to the
+  fin, the arrowheads and the ticks) running along the fin, in x. Now it stands
+  in front of the front fin's face, a little in from that end, and its lines
+  run out from the face, in z.
+- **The sums** (`lib/buildPreview.js`):
+  - `suspensionRuler` takes `zMax`, the run's front face measured off the
+    drawn set.
+  - It puts the ruler at `x = xMax - reach` and `z = zMax + reach`, and gives
+    it `out: [0, 1]`, the way its lines run.
+  - `rulerSegments` builds every point along `out` from the ruler (`at(d, y)`),
+    so the whole ruler lies in one upright plane.
+  - Without `zMax`, the face is the front fin's centre.
+- **The view** (`BuildPreviewView`): passes `zMax: box.max.z`.
+- **The trade-off:** from the starting angle (30° right of the front) the
+  ruler's plane is seen partly edge-on, so its ticks look shorter. Turned
+  toward the side, it reads flat. Pictures of both are in the cap shots
+  (`front-angle-600.png`, `side-angle-600.png`).
+- **`verify.mjs`:** the ruler checks now cover:
+  - in front of the face, a little in from the end, with `out` [0, 1];
+  - the lines starting at the face;
+  - every point at the ruler's x, so the lines run along z;
+  - the ticks standing out along z;
+  - one fin's ruler in front of its face;
+  - the view passing `zMax`.
+
+  The result is 5433 passed and 9 failed, the 9 known.
+- **Break test:** 5 faults, all 5 caught, with the files on disk left
+  untouched:
+  - back off the fin's end;
+  - lines along the fin;
+  - the front face ignored;
+  - the view passing no face;
+  - the segments ignoring the turn.
+- **In the browser:** `baffleRuler.mjs` still passes, with one ruler at 500,
+  1200, 300 and 50 mm and no page errors.
+
+## The suspension ruler: outside the baffle, dark, thinner, no pill
+
+Asked for: "keep the rule slightly outside of the baffle and change the color
+back to the first variation of the ruler and thin it a lil bit. also u don't
+have to highlight the suspension number with a solid background".
+
+- **Outside the baffle:** `suspensionRuler` puts the ruler at
+  `x = xMax + 1.5 units`, just past the front fin's right-hand end. It used to
+  sit at `xMax - 3 units`, over the fin. It is still in front of the face
+  (`z = zMax + 3 units`), still turned, with its lines along z.
+- **Colour and weight:** `RULER_INK` (`#2b3340`), the first ruler's dark ink,
+  replaces the accent. The line is 1.25 px (was 1.75) and the ticks 1 px at
+  50%.
+- **The label:**
+  - No background: dark text with a pale halo (`RULER_HALO`) for where it
+    meets the set.
+  - **Where it went:** above the ruler's top arrow, centred
+    (`translate(-50%, calc(-100% - 6px))`).
+  - **Two tries before that:**
+    - Beside the ruler, facing the middle: the right-end rods ran through
+      the figure.
+    - Away from the set's centre on screen: from a side angle the far fins'
+      ends still came out on that side.
+
+    Above the ceiling nothing hangs, so nothing crosses it from any angle.
+  - An invisible point at `reach × 1.5` above the ceiling makes the framing,
+    which reads the drawn bounds, leave room for it.
+- **`verify.mjs`:**
+  - just past the end and in front of the face;
+  - the ink, 1.25 px and 1 px at 0.5;
+  - no `bg-accent`, `useAccent` or background in the ruler;
+  - the halo;
+  - the figure's anchor at the ceiling and its transform;
+  - the framing spacer.
+
+  The result is 5433 passed and 9 failed, the 9 known.
+- **Break tests:** 8 faults, all 8 caught, with the files on disk left
+  untouched:
+  - back over the fin;
+  - the accent line;
+  - thick again;
+  - the solid background back;
+  - a different ink;
+  - the figure at mid-height;
+  - no room kept above;
+  - the figure over the top arrow.
+- **In the browser:** `baffleRuler.mjs` passes (500, 1200, 300 and 50 mm; no
+  page errors). Pictures from the starting angle and from the side show the
+  figure clear of every rod.
+
+## Suspension height a slider in the sidebar too
+
+Asked for: "make the suspension on the sidebar a slider".
+
+- **The control** (`ui/bits.jsx`): `HeightStepper` returned the slider only
+  inside the editor (it read `DropdownChoices`, which only EditModal
+  provides) and the box everywhere else. It now returns `SliderStepper`
+  everywhere.
+  - **Where that shows:** the Suspension height of a baffle set, a Fly and a
+    Pebble, in the left sidebar and the right-hand panel. The cloud's was a
+    slider already.
+  - **Isolate:** `DropField`'s `slider` prop is now the same either way, and
+    is kept.
+  - **Inside Steps:** dragging isn't a choice, so the section stays open.
+- **Line endings:** `bits.jsx` had come out CRLF in the working copy
+  (`core.autocrlf=true`). It is LF again, as at HEAD. Git's diff of it shows
+  only the real changes.
+- **`verify.mjs`:**
+  - `HeightStepper` is a slider everywhere, with no `DropdownChoices` and no
+    bare `Stepper`;
+  - `DropdownChoices` readers are now `bits.jsx` once (Choice) and
+    `BaffleFields` twice.
+
+  The result is 5433 passed and 9 failed, the 9 known.
+- **Break test:** 3 faults, all 3 caught, with the files on disk left
+  untouched:
+  - back to the box;
+  - editor-only again;
+  - the Fly's height a plain box.
+- **In the browser:**
+  - `sidebarHeightSlider.mjs`, new: on baffles, Fly and Pebble, the left
+    sidebar's Suspension height is a slider over the box. A mouse drag moves
+    the height, the box follows, the section stays open, and on baffles the
+    ruler's figure follows too. There were no page errors.
+  - `heightSlider.mjs` loses its "the sidebar keeps the box" check, which is
+    no longer true.
+  - `finHeightSlider.mjs` needed two fixes to its own clicks, neither an app
+    fault:
+    - It took the last Suspension height on screen, which is now the side
+      panel's slider behind the Isolate dialog. It now takes the slider a
+      click reaches.
+    - Its quarter-along click landed on the thumb (the set at 400 mm, a
+      quarter along being 408). Past about 646 mm the set stops, because the
+      fin hung 554 mm lower may go no deeper than 1200. It now clicks 40%
+      along (about 566 mm).
+  - `baffleOrder`, `xyFold` and `baffleRuler` still pass.
+
+## The X × Y collapses like the other inputs
+
+Asked for: "the x y also has to collapse automatically like other inputs". It
+had been folded only by its own header, outside the one-at-a-time accordion.
+
+- **How** (`ui/bits.jsx`): `PinnedStep` is gone. A pinned step is now a
+  `StepField` like the rest (with `data-step-pinned`), and `Steps` holds
+  `startOpen`.
+  - **Opening:** `startOpen` is set as a form starts (the `resetKey` effect),
+    so the X × Y is open beside the first question, as asked before ("the x y
+    thing is collapsed by default in all the products, we don't want that").
+    `isOpen(label, pinned)` is `active === label || (pinned && startOpen)`.
+  - **Shutting:** `startOpen` goes false when any section is opened by its
+    header (`toggle` opening, or `open`), when a choice moves the form on
+    (the advance), or when the X × Y's own header folds it.
+  - **Afterwards:** it is an ordinary one-at-a-time section. Its header opens
+    it and shuts the rest.
+  - **Choices:** a choice inside it (Grouped, Ungrouped, Fill) moves the form
+    on like any section.
+  - **Not shutting:** folding the open question by its own header leaves the
+    X × Y alone.
+  - **Moving on** still skips it (`answerable` excludes pinned): it always
+    holds an answer.
+- **`verify.mjs`:**
+  - The pinned check now covers `startOpen` (open as the form starts), and a
+    new one covers the ways it shuts: another opening, the form moving on,
+    its header, `open`.
+  - Three older Steps checks were matched to the new `toggle` and `isOpen`:
+    the header toggle, one open at a time, and the reveal on opening.
+
+  The result is 5434 passed and 9 failed, the 9 known.
+- **Break test:** 5 faults, all 5 caught, with the files on disk left
+  untouched:
+  - never starting open;
+  - staying open when another opens;
+  - staying open when the form moves on;
+  - `isOpen` ignoring the start;
+  - the field passing no `pinned`.
+- **In the browser:**
+  - `xyFold.mjs`, rewritten, with real clicks:
+    - **Clouds:**
+      - as the form starts, the X × Y is open beside Shape;
+      - a shape picked from its dropdown moves the form on and the X × Y
+        shuts;
+      - its header opens it alone;
+      - Shape's header shuts it;
+      - its header folds it;
+      - Ungrouped inside it moves the form on.
+    - **Baffles:** after Direction it shows shut ("1 run") and the form goes
+      on to Fins in the baffle. Opened by its header it is the only one open,
+      and it shuts when Fins opens.
+    - **Fly:** a size chosen shuts it. Folding the open question leaves it
+      open.
+    - **Tiles:** shut when Tile size opens.
+    - There were no page errors.
+  - **`xyGrouped.mjs`:** it now opens the X × Y by its header before
+    clicking Grouped, Ungrouped or Fill, as a person would. After Ungrouped
+    moved the form on, its next click had landed in a shut section.
+  - `baffleOrder`, `tileOrder` and `sidebarHeightSlider` still pass.
+
+## Single flies: at least 6 on the ceiling, then more in twos
+
+Asked for: "lets say i have put 6 and want to put 2 more, i dont want to
+remove the previous ones and make it to 8 total, but i cannot put 2 seperately
+cause minimum is 6. so can we make it like the total on the ceiling should be
+minimum 6 (fly single) and if they are six or more, u can put them in
+multiples of 2 starting from 2."
+
+(Before this, "it still working on the multiples of 6" turned out to be
+another machine: the address in use was another PC's on the office network,
+not this one's. This PC's app already had 6, 8, 10.)
+
+- **The rule** (`lib/fly.js`):
+  - `singleFlyBatchMin(onCeiling)` is 6 below 6 and 2 at 6 or more.
+  - `singleFlyCount(n, min)` snaps to an even count from `min` to 48, and
+    gives 6 for nothing.
+  - `singleFliesOn(items, placingId)` counts the whole batches on the ceiling.
+  - `reconcileFly` keeps a brush as low as 2. How low a batch may really go
+    is the ceiling's to say.
+- **Placing** (store `placeAt`): a new batch's total is
+  `singleFlyCount(batch, singleFlyBatchMin(singleFliesOn(items)))`, so a 2 on
+  an empty ceiling becomes 6. On finishing, the note adds "N on the ceiling"
+  when there were flies before.
+- **Deleting** (`removeMany`, which `remove` uses for a batch fly):
+  - **Refused:** if what would be left of the placed single flies is 1 to 5,
+    the single flies are taken out of the delete, with the note "A ceiling
+    has 6 single flies or more — removing those would leave N. Remove them all
+    together, or the newer batch first."
+  - **Everything else** in the delete goes, and nothing is pushed when nothing
+    is left to remove.
+  - **Allowed:** deleting all of them.
+- **The field** (`FlyFields`):
+  - How many reads the ceiling (`useStore` → `singleFliesOn`), and its −
+    stops at `batchMin`.
+  - A note with flies already up says how many and the total ("6 on the
+    ceiling already, so you can add as few as 2 more: 8 with these").
+  - The help text gives both rules.
+- **The notice** (`PickNotice`): the count it shows is sized the way the store
+  will size it.
+- **`verify.mjs`:**
+  - the brush snapping, now as low as 2;
+  - `singleFlyBatchMin` and `singleFlyCount(n, 2)`;
+  - `singleFliesOn` leaving out the batch being placed;
+  - 6 up then 2 more: 8, one plain and one mirrored, "8 on the ceiling";
+  - deleting from the 6 refused ("would leave 2"), the 2 going, then the 6;
+  - 2 on an empty ceiling placed as 6;
+  - the field's `min={batchMin}`.
+
+  The result is 5439 passed and 9 failed, the 9 known.
+- **Break test:** 6 faults, all 6 caught, with the files on disk left
+  untouched:
+  - no top-up of 2;
+  - a first batch of 2;
+  - a delete leaving 2;
+  - the brush clamped to 6;
+  - the field fixed at 6;
+  - the batch in progress counted.
+
+  Two first came back as crashes instead of failures: one was a check
+  deleting from an empty list, now guarded, and one a fault using a name the
+  store doesn't import, now rewritten.
+- **In the browser** (the new `singleFlyTopUp.mjs`), by real clicks:
+  - none up: How many at 6, its − off;
+  - six placed;
+  - How many down to 2 and no lower, its note "6 on the ceiling already";
+  - two placed: 8, the 6 kept, one plain and one mirrored, "8 on the
+    ceiling";
+  - Delete on one of the first 6 refused with its note;
+  - Delete on one of the 2: 6 left;
+  - no page errors;
+  - `singleFlyBatch.mjs` and `singleFlyTwos.mjs` still pass.
+
+## Layout presets enlarge on hover
+
+Asked for: "layout presets needs to enlarge on hovering".
+
+- **How:**
+  - `Card` (`ui/PresetCarousel.jsx`) puts its button, and a saved layout's ×,
+    in an inner `[data-preset-zoom]` box (`origin-bottom`, a 150 ms
+    transform). The dial writes the outer wrap's transform, z-index and
+    opacity inline every frame it turns, so the zoom cannot go there.
+  - `index.css`, under `@media (hover: hover)`: a hovered wrap gets
+    `z-index: 300 !important` and `opacity: 1 !important`, and its zoom box
+    `scale(2)`.
+  - The strip's clip went from `inset(-8px 0)` to `inset(-200px 0 -8px 0)`:
+    the card grows up out of it, and the sides are still clipped.
+- **Solid:** the first try left an off-centre card at the drum's fade, and,
+  doubled, the strip showed through it, so the hovered wrap is now opacity 1.
+- **Sharp enough:** the pictures are 240 px across (`THUMB_PX`), against
+  about 168 px shown once doubled.
+- **`verify.mjs`:**
+  - a new section: the zoom box inside the wrap, the hover rule (scale,
+    layer, opacity) inside `@media (hover: hover)`, and the clip clear above;
+  - "a shorter header, smaller buttons, a low drum" updated for the new clip.
+
+  The result is 5443 passed and 9 failed, the 9 known.
+- **Break test:** 4 faults, all 4 caught, with the files on disk left
+  untouched:
+  - no zoom;
+  - behind its neighbours;
+  - clipped above;
+  - the zoom box removed.
+- **In the browser** (the new `presetHover.mjs`, by the mouse, on the clouds'
+  dial):
+  - the middle card and the one beside it each double on hover, their foot
+    staying put;
+  - the pointer finds each at its top and its side, so it is in front and
+    not clipped, at z-index 300 and opacity 1;
+  - each goes back once the pointer leaves;
+  - a click on an enlarged card applies its layout;
+  - there were no page errors;
+  - `cloudGreenTrio`, `flyPresetsHidden` and `xyFold` still pass.
+
+## Signature Ombré taken off the baffles
+
+Asked for: "remove signature ombre finish from baffles".
+
+- **Where it was offered:** only on VMT, in `BAFFLE_TYPES.vmt.families`. It is
+  off that list now, which leaves Wood Classic, Designer Textiles and
+  Concrete.
+  - Everything that offers a baffle finish reads that list: the Series
+    dropdown, the paint panel, and the "isn't offered on" check when
+    painting. None of them shows Signature Ombré any more.
+  - `COLOUR_FAMILIES['signature-ombre']` and the code that draws it
+    (`ombreStops`, the Blend field) are kept, unreachable, as withdrawn
+    finishes are.
+- **Saved designs:** `reconcile` moves a VMT set in it to VMT's first finish,
+  Wood Classic, re-picks a real wood colour, and drops the blend. This is the
+  fallback a finish withdrawn from imported models already has. Its old OM
+  colours are no longer renamed, because they never get that far.
+- **The Ombre run preset** was a Signature Ombré VMT (BL-02) and would have
+  turned into a wood run. It is a Colour Core Ombre Blade now: Standard, 25 ×
+  150, Blue Fog `blue_fog__6082b6`, alternate mirrored (on a Standard blade
+  that flips the panel, so the fade reverses). Its hint says so.
+- **`verify.mjs`:** seven older checks, all written for Signature Ombré on
+  VMT, were rewritten for the new behaviour:
+  - the preset's brush is a Colour Core Ombre Blade, alternate;
+  - VMT offers Concrete but not Signature Ombré, and no baffle type does;
+  - VMT's own finish list;
+  - a saved set (the six old OM colours and BL-02, with a blend) opens in
+    Wood Classic with no blend;
+  - two saved ones list as one wood line of 8;
+  - painting a VMT with it is refused with "isn't offered on VMT", and the
+    set keeps its wood.
+
+  The result is 5441 passed and 9 failed, the 9 known. A first run stopped
+  on a `wood` name already declared in that block; it is now `woodCodes`.
+- **Break test:** 3 faults, all 3 caught, with the files on disk left
+  untouched:
+  - VMT offering it again;
+  - another baffle type offering it;
+  - the Ombre run back on it.
+- **In the browser** (the new `noSignatureOmbre.mjs`):
+  - a VMT's Series dropdown lists Wood Classic, Designer Textiles and
+    Concrete;
+  - the Ombre run card, clicked, lays a Colour Core Ombre Blade run,
+    alternate;
+  - the paint panel names no Signature Ombre;
+  - there were no page errors.
+
+## Ceiling tiles: 8 or more a block, in multiples of 4, 4 × 4 to start
+
+Asked for: "in ceiling tiles, u should only be able to put minimum 8 tiles plus
+multiples of 4. so 8 12 16 and so on.. keep the x y default as 4 by 4. and if
+it doesnt come under this condition dont let them place it".
+
+- **The rule** (`lib/tiles.js`):
+  - `TILE_COUNT_MIN` 8, `TILE_COUNT_STEP` 4. `tileCountAllowed(n)` checks a
+    count, and `tileCountOk(p)` checks a block. A range whose file is a block
+    already is always fine.
+  - `tileIsField(p)` says whether the count is the user's: measured off the
+    file, or off the range's own block until the file is known.
+  - `TILE_FIELD.default` is 4, so a new block opens 4 × 4.
+  - `reconcileTile` used to give a range with no model yet its spec's 1 × 1.
+    It now treats a one-tile range as a field from the start, so a new block
+    really opens 4 × 4 and isn't stuck at 1.
+- **Not placing:** `tileMissingFields(p, { count = true })` adds "Tiles X × Y",
+  second after the size where the field is, when the count isn't allowed.
+  - `productReady` is then false: `placeAt` lays nothing and the ghost isn't
+    drawn.
+  - The product view's "Next:" names it.
+  - A fill lays its own blocks, so `productMissing(brush, { fill: true })`,
+    which `fillPlacements` and `FillButtons` use, doesn't ask for the count.
+    The tile layout presets don't either.
+- **The field** (`TileFields`):
+  - On the brush, a warning note gives the count and the rule.
+  - On a placed block, `setCount` refuses a disallowed count with "Not
+    changed: N tiles is not a block …", and the block keeps its count.
+  - The help text gives the rule.
+- **`verify.mjs`:**
+  - **New section:** the allowed counts; 4 × 4 to start; 3 × 3 still to
+    answer while 2 × 4, 3 × 4, 4 × 4 and 1 × 8 are ready; asked second; not
+    asked of a fill or a block-file range; through the store, 3 × 3 placing
+    nothing, the fill still laying, 3 × 4 placed; the field's note and guard;
+    the fill buttons.
+  - **Older checks that placed 1 × 1, 2 × 2, 3 × 2 or 5 × 5 blocks** now use
+    allowed counts, with their numbers updated:
+    - the schedule's thickness lines (2 × 4);
+    - the range switch, which now opens 4 × 4, not the strip's 4 × 3;
+    - the measured module, for a 2 × 4 block: 2 × 4 modules, and two
+      touching blocks sitting their width apart;
+    - Perforation (2 × 4);
+    - the patterned block (2 × 4);
+    - the saved-file block (2 × 4);
+    - the parts-list summary (4 × 2, eight units);
+    - grouping (2 × 4);
+    - duplicating, on a 20 × 20 m ceiling so 2 × 4 blocks and their copies
+      fit, the blocker computed from the block's own size;
+    - the "no room" check (4 × 5 on 3 × 3 m);
+    - the tile paint checks (2 × 4);
+    - the preset "ready to order" check, which now asks without the count.
+  - The X/Y inputs' check follows `setCount`.
+
+  The result is 5451 passed and 9 failed, the 9 known.
+- **Break test:** 7 faults, all 7 caught, with the files on disk left
+  untouched:
+  - any count allowed;
+  - a minimum of 4;
+  - the default back to 1 × 1;
+  - Place not held back;
+  - the fill held back by the count;
+  - a placed block not guarded;
+  - a new block 1 × 1 until its file loads.
+- **In the browser** (the new `tileCount.mjs`, by typing and clicking):
+  - the X × Y opens 4 × 4;
+  - 3 × 3 warns, the product view says "Next: Tiles X × Y", and a click lays
+    nothing;
+  - 2 × 4 is laid by a click;
+  - on the placed block, 3 rows (6 tiles) is refused with its note, and the
+    block stays 2 × 4;
+  - there were no page errors;
+  - `tileOrder`, `xyGrouped`, `xyFold` and `tileStripGone` still pass.
+
+## The Fly's two custom designs of single flies
+
+Asked for, with three pictures: "make 2 custom preset for now in fly, u can
+refer to these images. Keep in mind, half of them would be mirrored and half
+non mirrored, minimum number would be 6 fly models and they will be even
+models." Asked which two of the three, the user chose the zigzag and the two
+flowers.
+
+- **The designs** (`SINGLE_FLY_DESIGNS`, `lib/presets.js`): each wing is
+  `{ x, z, spin, mirrored, colour }` in mm from the ceiling's middle.
+  - **Read from below:** the pictures are read from below, so x is the
+    picture's, negated.
+  - **The zigzag** has 6 wings, 3 plain and 3 mirrored, in FB5_Blue_2,
+    SR-NC-04_B and FB-BL-17.
+  - **The two flowers** have 10 wings: TP-BL-03 plain and TP-BL-01 mirrored.
+  - **Laid out on screen:** the angles were found on a probe that draws
+    single flies from below (`flyDesignProbe.mjs` in the cap folder). For the
+    zigzag, wings along the line and flipped by turns (spins 320 and 140)
+    read best as a zigzag of the four tried. For the flowers, petals point
+    in (spin `-72k`).
+- **As a preset** (`singleFlyDesign`): `group`, `batch`, `adopts: false` and
+  `custom`. `arrange` puts each wing's footprint where the design says, and
+  `vary` sets its texture, `mirrored` and spin.
+- **The store** (`applyPreset`): a `batch` preset with anything skipped places
+  nothing. Otherwise its items share one `batchId`, so the single-fly batch
+  rules hold: one deleted takes the design (`removeMany`), they count toward
+  the ceiling's six (`singleFliesOn`), and copying is refused.
+- **The bar** (`presetsShownFor`): a hidden bar shows its `custom` presets, so
+  the Fly's shows exactly these two, and its 18 old ones stay hidden.
+- **The finish** (`reconcileFly`): a single fly with a Statement Solution
+  colour keeps it. Everything else in Statement Solution without a preset is
+  reset as before.
+- **Not as tight as the pictures.** Footprints may not overlap, and the
+  pictures' wings sit closer than their 633 × 505 mm rectangles allow. The
+  zigzag's wings are 790 mm apart along it, and each flower's petals 700 mm
+  from its middle: the least that keeps the rectangles apart. Matching the
+  pictures exactly would mean letting one design's flies overlap each other,
+  which touches the 17 overlap checks (place, drag, turn, copy, clean up,
+  align). That is left as a choice for the user.
+- **`verify.mjs`:**
+  - **New section:** the two designs; six or more, even, half mirrored; the
+    pictures' textures, all in Statement Solution; the single fly keeping its
+    texture while a Fly 4 is reset; each design placed whole in the default
+    room, no overlaps, each wing's texture, mirroring and spin; one group,
+    one batch, the brush untouched; one deleted taking all; none on a 2 × 2 m
+    ceiling; the store's code.
+  - **Older checks updated:** the shown rule; 20 Fly presets and their names;
+    the bar's order and Steel Bloom as the last of the old designs; the
+    hidden bar showing exactly these two.
+
+  The result is 5514 passed and 9 failed, the 9 known.
+- **Break test:** 7 faults, all 7 caught, with the files on disk left
+  untouched:
+  - the single fly's texture reset;
+  - a wing not mirrored;
+  - no batch;
+  - part of a design placed;
+  - the bar showing none;
+  - overlapping petals;
+  - the wings not turned.
+- **In the browser** (the new `flyCustomDesigns.mjs`):
+  - the bar shows the two cards and only them;
+  - a real click on each lays 6 and 10 single flies, half mirrored, in
+    Statement Solution, turned, as one group and one batch;
+  - Delete on one takes the design;
+  - pictures from below;
+  - there were no page errors;
+  - `flyPresetsHidden.mjs` (now expecting the two cards) and
+    `singleFlyTopUp.mjs` still pass.
+
+## A third custom Fly design: the green ring
+
+Asked for: "make one more", after the zigzag and the two flowers. It is the
+third picture, the ring.
+
+- **Ring · Green** (`fly-green-ring`, in `SINGLE_FLY_DESIGNS`):
+  - Eighteen single flies, FB3_Green_4 and TP-GR-03 by turns: the nine dark
+    ones plain, the nine pale ones mirrored. Both are Statement Solution
+    textures.
+  - **The radius:** worked out as the least at which no two of the eighteen
+    633 × 505 mm rectangles overlap. Searched over radius and starting angle,
+    this is 2,110 mm at 10° off square, about 4.9 m across with the wings.
+  - **The angles:** four trials on the probe, from below. Laid along the ring
+    (spin `90 − angle`) left the smallest gaps and read most like the
+    picture's ring.
+- **`verify.mjs`:**
+  - updated for the third: the names, 21 Fly presets, three shown, three
+    designs;
+  - new: the ring dark and pale by turns, the pale mirrored, every wing
+    2,110 mm out.
+
+  The generic preset checks pass for it in every test room: on the grid,
+  nothing overlapping, something placed. The result is 5542 passed and 9
+  failed, the 9 known.
+- **Break test:** 3 faults, all 3 caught, with the files on disk left
+  untouched:
+  - a pale wing not mirrored;
+  - two dark wings side by side;
+  - a wing pulled in to overlap.
+- **In the browser:**
+  - `flyCustomDesigns.mjs` sees three cards and a click on the ring lays 18
+    single flies, half mirrored, as one group and one batch;
+  - `flyPresetsHidden.mjs` passes;
+  - there were no page errors.
+  - **A fault in the probe, not the app:** `flyDesignProbe.mjs` read
+    `process.env` inside the page's own code, where there is none. Fixed by
+    handing the height in.
+
+## Layout presets enlarge as the Mac's Dock does
+
+Asked for: "the enlargement of the presets needs to be like the dock of the
+mac". Before, a `:hover` rule in `index.css` doubled only the card under the
+pointer.
+
+- **The sums** (`lib/dial.js`):
+  - `dockScale(dx)` is a raised cosine: `DOCK_MAX` (2) at the pointer, 1
+    from `DOCK_RANGE` (260 px) out, smooth between. With cards about 110 px
+    apart, the neighbours come out at about 1.6× and the next at about 1.1×.
+    On the drum the outer cards sit closer on screen, so they grow a touch
+    too, as the Dock would.
+  - `dockShifts(cards, x)` keeps the card nearest the pointer in place and
+    moves each other card out by half its own growth and half its
+    neighbour's, so the gaps between them stay as they were.
+- **The carousel** (`Dial` in `ui/PresetCarousel.jsx`):
+  - The stage's `onPointerMove` calls `dockMove`, for a mouse only and not
+    mid-drag, then `magnify(x)`.
+  - `magnify` measures each wrap, which the dock never moves, so sizes don't
+    chase their own shifts, and applies the size and shift to the card's
+    `[data-preset-zoom]`.
+  - `onPointerLeave` resets every card. `paint` keeps each card's base layer,
+    opacity, turn, scale and depth, and re-runs `magnify` after a turn under
+    a still pointer.
+  - The zoom box's transition is now 100 ms (was 150).
+- **Straight sideways:** a first try shifted each card along its own x. On
+  the drum's turned outer cards that also moved them into the drum, and
+  perspective lifted them by up to 25 px. The shift is now turned back
+  through the card's `rotateY` and scale (`translate3d(cos·d, 0, sin·d)/ps`)
+  and widened for its depth (`d = shift·(P − z)/P`). Bottoms now stay within
+  about 2 px.
+- **`index.css`:** the `:hover` rules (scale, z-index, opacity) are gone,
+  leaving a note.
+- **`verify.mjs`:** the hover section is now "as the Mac's Dock does":
+  - the zoom box;
+  - `dockScale` (2 at the pointer, 1 at the range, 1.5 halfway, symmetric,
+    always falling);
+  - `dockShifts` on a row of five (the middle fixed, symmetric, the growth
+    between, the gaps kept);
+  - the carousel's wiring (move, leave, mouse only, not mid-drag);
+  - layering, solidity and following a turn;
+  - the straight-sideways shift;
+  - no `:hover` rule left;
+  - the clip.
+
+  The result is 5546 passed and 9 failed, the 9 known.
+- **Break test:** 6 faults, all 6 caught, with the files on disk left
+  untouched:
+  - a flat size with no falloff;
+  - only the card under it;
+  - no room made;
+  - shifting into the drum;
+  - never putting back;
+  - touch too.
+- **In the browser** (the new `presetDock.mjs`, by the mouse, on the clouds'
+  dial turned to its fourth card):
+  - every card starts at its size;
+  - on the middle card: it 2×, the ones beside it about 1.6× and equal,
+    falling off outward;
+  - the nearer in front, bottoms where they were, solid, and the large one
+    not covering its neighbours;
+  - halfway between two: both the same;
+  - on along: the next is 2×, so it follows;
+  - off the strip: every card back, to its layer and shade too;
+  - a click on the large card applies it;
+  - there were no page errors;
+  - `presetHover`, `flyCustomDesigns` and `cloudGreenTrio` still pass.
+
+## The Dock's enlargement halved
+
+Asked for: "its too englarged, cut it o 50 percent enlargement of what u did
+rn".
+
+- **The change:** `DOCK_MAX` in `lib/dial.js` goes from 2 to 1.5, half the
+  growth. The card under the mouse is 1.5×, its neighbours about 1.3×, the
+  next about 1.05×. Everything else (the falloff, the range, the cards making
+  room, layering, solidity) is as it was. The room made shrinks with the
+  growth.
+- **`verify.mjs`:** `dockScale` now gives 1.5 at the pointer and 1.25 halfway
+  to the range. The result is 5546 passed and 9 failed, the 9 known.
+- **Break test:** 1 fault (back to twice), caught.
+- **In the browser:** `presetDock.mjs` (1.5× under the mouse, 1.15–1.4×
+  beside it, equal halfway between, following, putting back, clicking) and
+  `presetHover.mjs` (each hovered card 1.5×, its foot where it was) both
+  pass.
+
+## Layout presets: only the hovered card enlarged, and less
+
+Asked for: "only the one which is being hovered will be enlarged, make it a
+little more less enlarged". The Dock was 1.5× at the pointer, with the cards
+near it growing too.
+
+- **`lib/dial.js`:** the Dock's `dockScale`, `dockShifts` and `DOCK_MAX` are
+  gone. `HOVER_SCALE` is 1.35, a little less than the 1.5 it was.
+- **The carousel** (`Dial`):
+  - `magnify` finds the card under the pointer (`elementFromPoint`, then the
+    nearest wrap). That card is set to `scale(HOVER_SCALE)` on its zoom box,
+    layer 400 and opacity 1. Every other card goes back to its own layer and
+    shade (`baseLayer` and `baseOpacity`, kept by `paint`).
+  - The sideways "make room" shift, and the turn, scale and depth it needed,
+    are gone: one card growing by a third clears the 18 px gaps beside it, so
+    nothing needs to move.
+  - It still runs only for a mouse and not mid-drag, puts everything back on
+    leaving, and re-runs after a turn under a still pointer (`hoverAt`).
+- **`index.css`:** its note describes this.
+- **`verify.mjs`:**
+  - the section is now "the hovered card alone enlarged": the zoom box;
+    1.35 and under 1.5 with the Dock's functions gone; that card alone (the
+    topmost under the pointer); in front, solid and put back; the wiring; no
+    `:hover` rule; the clip.
+
+  The result is 5545 passed and 9 failed, the 9 known.
+- **Break test:** 4 faults, all 4 caught, with the files on disk left
+  untouched:
+  - back to 1.5;
+  - every card enlarged;
+  - a faded card staying faded;
+  - never putting it back.
+- **In the browser:**
+  - `presetHover.mjs` now expects 1.35× and every other card untouched, for
+    the middle card and the one beside it, each back on leaving, and a click
+    applying.
+  - The Dock test, `presetDock.mjs`, is removed: it tested what is no longer
+    wanted.
+  - `flyCustomDesigns` and `cloudGreenTrio` pass, with no page errors.
+
+## A Fly 8's wings turned at random as it is placed
+
+Asked for: "when placing fly 8 module, the xyz tilt (should be valid) will be
+randomized for each fly each time u place it".
+
+- **"Valid", as the app already means it:** the turn handles' clash test
+  (`lib/turnClash.js` with `three/turnClash.js`). A turned wing may not touch
+  the rail, a rod or clamp, another wing, or another set. That test needs the
+  model's geometry in the scene, which the store doesn't have when it places
+  a set. Two options were weighed:
+  - checking each placement in the renderer and writing the turns back
+    afterwards (asynchronous, an extra undo step);
+  - building the valid turns once, from the real model, by the real test.
+
+  The second was chosen.
+- **Measured first** (`fly8TurnProbe.mjs` in the cap folder): random turns on
+  a placed Fly 8, counting placements with any wing touching.
+  - Level: none.
+  - Roll (Tilt Z) alone: none at ±10°, most at ±20°.
+  - Tilt (front to back) alone: none at ±2°, most at ±3°. The wings sit close
+    front to back.
+  - Spin alone: none at ±20°, some at ±30°.
+  - All three together still touched at times, even at ±12° / ±2° / ±8°
+    (2 in 40). So no fixed range is valid on its own, and the sets are each
+    checked instead.
+- **Built** (`fly8TurnGen.mjs`, run in a browser against the dev server):
+  - For each wing, a random spin ±15°, tilt ±2° and roll ±9°, re-drawn until
+    the wing, turned (`turnPoint` on its own points), stays inside the Fly
+    8's level outline. The outline is the set's footprint, 1,099 × 2,366 mm,
+    so a Fly 8 beside it in an X × Y can't be touched.
+  - Then the whole set, rendered, kept only if no wing touches anything by
+    `clashTest`.
+  - 60 kept from 80 tried. Every set turns all eight wings, over the full
+    ranges.
+  - An earlier pass that kept a set only if all its wings stayed inside the
+    union of the wings kept 7 in 720: the outer wings already reach the edge.
+- **`lib/flyTurns.js`:** the 60 sets (`[spin, tilt, roll]` per wing),
+  `FLY8_TURN_RANGE`, and `placedFlyTurns(params, rng)`. For a Fly 8 it gives
+  one set, picked at random, as `pieceTurns`. Anything else is unchanged.
+- **The store** uses it wherever a Fly is made from the brush: `placeAt` (one
+  click, and each set of an X × Y) and `fillPlacements`. Copies keep their
+  turns, and the (hidden) presets are as they were.
+- **`verify.mjs`:**
+  - 60 sets of 8, within the ranges and the handles' limits, all different,
+    every angle used;
+  - `placedFlyTurns` taking the set the random number picks, and leaving a
+    Fly 4 and a single fly alone;
+  - through the store, with `Math.random` fixed: two clicks give two
+    different sets, each of an X × Y block its own, and a fill all turned,
+    all from the sets;
+  - the store's code.
+
+  The result is 5553 passed and 9 failed, the 9 known.
+- **Break test:** 5 faults, all 5 caught, with the files on disk left
+  untouched:
+  - a click placing it level;
+  - an X × Y with one hang for all;
+  - a fill placing them level;
+  - a set out of range;
+  - a Fly 4 turned too.
+- **In the browser** (the new `fly8Random.mjs`), on a 14 × 14 m ceiling:
+  - three Fly 8s by clicks and a 2 × 2 X × Y block, edge to edge;
+  - all seven with eight wings turned, no two alike;
+  - the app's clash test on all 56 wings, in the scene with their
+    neighbours: none touching;
+  - there were no page errors.
+
+  Its first run placed no block: the pointer was too near the ceiling's edge
+  for a 2 × 2 of Fly 8s. It was moved in.
+- **If the Fly 8 model is rebuilt,** run the generator again against the dev
+  server and replace `FLY8_TURN_SETS`. The sets are only as valid as the
+  model they were tested on.
+
+## Ceiling tiles: how many a block, by size; printed any
+
+Asked for: "Minimum Ceiling tiles order needs to be set 600x600: has to be 8,
+and then they can increase it by 4 at a time 600x1200: has to be 4 and then
+they can keep on increasing by 4 print has no limit, can be varied for all".
+Until now every block was held to 8 or more, in fours.
+
+- **Read as:**
+  - 600 × 600: 8, 12, 16 …
+  - 600 × 1200: 4, 8, 12 …
+  - a printed range, at either size: any count.
+  - Still per block, as before, and still only where the count is the
+    user's (a range whose file is already a block keeps its own).
+  - "Print" is the Range list's printed group, CT1–CT7 (`printed` on the
+    type). Univic Strip is photographed, not printed, and is withdrawn
+    anyway.
+- **`lib/tiles.js`:**
+  - `TILE_COUNT_RULES` gives min and step per size.
+  - `tileCountRule(p)` gives the size's rule, or null for a printed range. A
+    spec with no size yet gets 600 × 600's.
+  - `tileCountAllowed(n, rule)` allows any whole count under no rule.
+  - `tileCountOk` judges by the block's own rule.
+  - Two helpers say the rule in words: `tileCountRuleText` and
+    `tileCountWhy`.
+  - `TILE_COUNT_MIN` and `TILE_COUNT_STEP` stay, as the 600 × 600 rule.
+  - A trap: `tileCountAllowed` now takes a second argument, so passing it
+    straight to `.every` or `.some` hands it the index as the rule. The old
+    verify checks did exactly that, and now call it through an arrow.
+- **`TileFields.jsx`:**
+  - The X × Y keeps to the block's rule. The brush's note names it ("a
+    600 × 1200 block is 4 tiles or more, in fours (4, 8, 12 …)"), and adds
+    "A printed range takes any number" while no range is chosen (the range
+    is asked after the count).
+  - The help text gives all three rules.
+  - **New:** on a placed block, a size or range change that would leave its
+    count against its new rule is refused, with a note under that field.
+    Before, the rule was the same for every tile, so only the count could
+    break it.
+    - It's judged on the spec as it would reconcile, because a new size can
+      drop a range not made in it.
+    - The range viewer's picks go through the same check (`setSpec`).
+    - A block already off the rule, saved before it, isn't held to it here.
+- **`lib/paint.js`:** painting a whole block a range whose rule its count
+  breaks is refused, with the reason ("Wood Classic: this block is 1 tile —
+  a 600 × 600 block is 8 tiles or more …").
+- **`verify.mjs`:** the tile count section is rewritten for the three rules:
+  - each rule's counts, allowed and not;
+  - which rule a spec gets;
+  - the words;
+  - what is still to answer at each size and for a printed range;
+  - through the store: 600 × 1200 at 1 × 2 refused and at 2 × 2 placed; a
+    printed range placed at 1 × 1 and 1 × 3;
+  - the paint tool;
+  - the field's code.
+
+  The two range-viewer checks now expect the note under the Range list and
+  `setSpec`. The result is 5565 passed and 9 failed, the 9 known.
+- **Break test:** 6 faults, all 6 caught, with the files on disk left
+  untouched:
+  - 600 × 1200 back to 8;
+  - 600 × 1200 in twos;
+  - a printed range held to its size;
+  - every block held to 600 × 600's rule;
+  - a placed block's size changed unguarded;
+  - the paint tool unguarded.
+- **In the browser:** the new `tileSizeCount.mjs` checks, with no page
+  errors:
+  - 600 × 1200: 1 × 2 warns and lays nothing; 2 × 2 is placed;
+  - 600 × 600 with no range: 1 × 1 warns, saying a printed range takes any
+    number;
+  - HeraBoard: 1 × 1 is placed;
+  - on the placed 600 × 1200 block, 600 × 600 is refused with the note,
+    and the block stays 600 × 1200.
+
+  `tileCount.mjs` still passes.
+- **Not changed:** the Fill buttons and the tile presets still lay their
+  own blocks without the count, as before.
+
+## Turn handles: red only where the piece is now, not where it has been
+
+Asked for: "when rotating xyz angles on fly pebble, lets say i m rotating
+through the green axis, now it hits the hardware and it says oh u have hit it
+and while holding it, i turn it more and now its not hitting, but when i leave
+it, it will still return to the position because we hit the hardware previosly
+while we were holding it, we dont want that".
+
+- **Why it happened:** the clash test was swept on purpose (`makeSweep`). Each
+  way from where the drag began, it remembered the first degree that touched,
+  and every angle beyond it stayed red until the drag came back before it. So
+  a piece spun through a rail and out the far side was still red, and let go
+  there it went back.
+- **Now** (`makeClashAt` in `lib/turnClash.js`): only the angle the piece is
+  at counts.
+  - Each whole degree is tested once per drag and remembered.
+  - A spin is taken round 360; a tilt is held at ±45°, as before.
+  - Red while it touches; clear again once it doesn't. The drop is judged by
+    where it is let go (`d.red` is the last move's). Let go red, it still
+    goes back to where the drag began with no undo step. Let go clear, it
+    stays, whatever it passed through.
+  - `makeSweep` is gone.
+- **`TurnHandles.jsx`:** `d.clashAt` replaces `d.sweep`, and its header
+  comment says why.
+- **Trade-off, as asked:** a piece can now be turned through hardware and
+  come to rest clear on the far side. The end position is checked; the path
+  to it isn't.
+- **`verify.mjs`** (the turn-clash section):
+  - the swept check became "only where it is now": tipped into the rail it is
+    red, on past it clear, the same as the plain clash test at each angle;
+  - each whole degree is asked once;
+  - a tilt is held at ±45°;
+  - a spin of 370 is 10 and -20 is 340;
+  - the handle's code uses `makeClashAt`, not `makeSweep`, and the drop
+    judges the last move's red.
+
+  The result is 5566 passed and 9 failed, the 9 known.
+- **Break test:** 5 faults, all 5 caught, with the files on disk left
+  untouched:
+  - red for good once anything touched (the old way);
+  - the handle keeping red once red;
+  - every degree tested again each move;
+  - a spin not taken round 360;
+  - a tilt not held at 45°.
+- **In the browser:** the new `turnClashPast.mjs`, on a Fly 4 and a Pebble,
+  with no page errors:
+  - the Spin (green) handle was dragged round its ring to find a piece that
+    touches and, turned on, is clear again. On the Fly, wing 0: red from
+    329°, clear at 300°. On the Pebble, pebble 0: red from 216°, clear at
+    243°;
+  - one drag into the red (the box said so) and on to the clear, let go:
+    kept at 300° and 243°, with one undo step;
+  - dragged back into the middle of the red and let go there: back where
+    that drag began.
+
+  `turnClash.mjs` and `turnHandles.mjs` still pass.
+
+## A Fly 8's random wing turns, made stronger
+
+Asked for: "can u intesify the randomisatino of xyz rotation in fly". The
+random turns are the Fly 8's placed turns (`FLY8_TURN_SETS`). Fly 4 and
+single flies are still placed level.
+
+- **What limited the first sixty:**
+  - they were drawn spin ±15°, tilt ±2°, roll ±9°, near the limits measured
+    one angle at a time;
+  - a set was thrown away if any wing touched anything;
+  - the result averaged 6.7° of spin, 0.9° of tilt and 4.2° of roll a wing.
+- **The new generator** (`fly8TurnGen2.mjs` in the cap folder) follows the
+  same rule: the app's own `clashTest`, and every wing inside the Fly 8's
+  level outline. But:
+  - it draws from spin ±35°, tilt ±6°, roll ±20°;
+  - each angle is drawn large, 40% of its range or more, either sign;
+  - a wing is re-drawn smaller (×0.8, 0.6, 0.4) only if it won't fit the
+    outline;
+  - a set is repaired, not thrown away: only the wings that touch are drawn
+    again (6 rounds), then stepped down by a quarter at a time until clear.
+- **Result:** 60 sets from 60 tried (2,251 re-draws, 620 step-downs, none
+  given up).
+
+  | On average, a wing | Spin | Tilt | Roll |
+  |---|---|---|---|
+  | Before | 6.7° | 0.9° | 4.2° |
+  | Now | 13.7° | 2.7° | 9.7° |
+
+  The largest are 28°, 6° and 20°. No wing is level, and 81% are turned 10°
+  or more (a tilt counted ×3).
+- **Wider was tried and is weaker:**
+  - ±45° / ±9° / ±28° averaged 11.8° / 2.3° / 7.8° over 8 sets: more wings
+    touched and were stepped down;
+  - more re-draws (14) with a larger minimum (50%) gave 13.5° / 2.2° / 8.4°.
+
+  So ±35° / ±6° / ±20° was kept.
+- **`lib/flyTurns.js`:**
+  - the 60 new rows;
+  - `FLY8_TURN_RANGE` set to `{ spin: 35, tilt: 6, roll: 20 }`;
+  - the header says how the sets were made and what they average.
+- **`verify.mjs`:**
+  - two new checks: the averages at least 13° / 2.5° / 9° under the new
+    ranges; no wing level, and 75% or more turned 10° or more;
+  - the placed-set check now fails cleanly, instead of crashing verify, when
+    a Fly 8 is placed with no turns.
+
+  The result is 5568 passed and 9 failed, the 9 known.
+- **Break test:** 3 faults, all 3 caught, with the files on disk left
+  untouched:
+  - the range claimed back at the old one;
+  - a wing left level;
+  - a placed Fly 8 back to level.
+
+  The last one first crashed verify, which counts as missed. Hence the guard.
+- **In the browser:**
+  - The new `fly8AllSets.mjs` gives every set a neighbour: a 2 × 1 X × Y
+    block of Fly 8s, edge to edge, set k beside set k+1, all 60. The app's
+    clash test on all 960 wings found none touching anything. There were no
+    page errors.
+  - `fly8Random.mjs` passed 3 times: 3 clicks plus a 2 × 2 block, 56 wings,
+    none touching, no page errors. One earlier run lost a click while the
+    break test was loading the machine, and one drew the same set twice for
+    two Fly 8s. With 60 sets and 7 Fly 8s, a repeat happens about a third of
+    the time, so its "no two alike" check can fail by chance.
+
+## Turn handles: a piece tested as its solid, not a slab (false "touching")
+
+Asked for: "even tho it can rotate, its very limited, even tho the fly/pebble
+is not touching any hardware it says its touching". It came with a photo of an
+installed Fly ceiling: wings steeply tilted, overlapping in plan at different
+heights, none touching.
+
+- **Measured first** (`clashLimits.mjs`, cap folder). The clash test modelled
+  each piece as a SLAB: its outline in plan, between its lowest and highest
+  points.
+  - **A Fly wing** hangs 6° off level in the model. Its slab was 81 mm deep
+    around a 39 mm panel. A wing stopped at a tilt of 3–6°, a Tilt Z of
+    11–12°, and a spin of 65° one way.
+  - **A pebble** is cushion-shaped, thinner at its edge. Its slab matched its
+    thickness, but held air over the thin edges. It stopped at a Tilt Z of
+    11–17°.
+- **Were those stops real?** `clashReal.mjs` turns each piece to the angle
+  where the test first says touching, then measures the TRUE gap: the piece's
+  points against every nearby triangle, and those triangles' points against
+  the piece's. Of the old test's 38 stops (Fly 4 and Pebble), 32 were
+  13–60 mm clear of anything. Only 6 were real.
+- **The fix** (`lib/turnClash.js`, `three/turnClash.js`):
+  - **The solid:** a piece is now its SOLID, the convex hull of its points in
+    3D (three's `ConvexHull`). It's kept as its faces' planes (`planes`, one
+    per flat side, deduplicated) plus its level `bounds`. A Fly wing (a flat
+    convex panel) and a pebble (a convex cushion) are their own hulls, so
+    the solid is the piece.
+  - **The test** (`inSolid`): a point is taken back into the piece's level
+    frame, as before, checked against the bounds, then against each plane
+    within the 3 mm margin. The other pieces of the set are solids too, each
+    as it is turned.
+  - **Unchanged:** rails, rods and clamps as points and thin boxes; what the
+    piece already touches where the drag starts is left out; where-it-is-now
+    (`makeClashAt`).
+  - **Slabs still work:** a slab (`ring`, `lo`, `hi`) is taken as its prism
+    (`prismPlanes`), so callers passing one behave exactly as before.
+  - **For the checks:** `touchesSolid`.
+- **After:**
+  - **Every stop real:** all 36 of the test's stops on a Fly 4 and a Pebble
+    are real contacts, at a true gap of 0–3.3 mm.
+  - **How far they turn now:**
+    - a Fly wing tips 5–17° (was 3–6°), turns 24–27° of Tilt Z (was
+      11–12°), and spins −30° into the next wing, the other way free;
+    - a pebble turns 14–24° of Tilt Z (was 11–17°).
+  - **Speed:** pressing a Fly 8's handle gathers in about 100 ms; each
+    pointer move tests in about 3 ms (a Pebble 28 ms and 0.3 ms).
+- **The Fly 8's random turns made again with the true test.** They had been
+  made with the slab test, so they were held to its false limits.
+  - Sampled 8 sets at each range (spin, tilt, roll):
+
+    | Range | Average spin | Average tilt | Average roll |
+    |---|---|---|---|
+    | ±35°, ±6°, ±20° | 21.0° | 4.1° | 14.2° |
+    | ±40°, ±12°, ±30° | 21.8° | 7.7° | 18.5° |
+    | ±45°, ±16°, ±38° | 23.4° | 10.4° | 25.5° |
+    | ±50°, ±20°, ±45° | 22.0° | 10.2° | 22.7° |
+
+    The last turned back more wings, so ±45° / ±16° / ±38° was kept.
+  - The 60 came from 60 tried (1,478 re-draws, 371 step-downs), averaging
+    21.6° / 9.2° / 22.6°, at most 44° / 16° / 38°.
+  - The first run of the generator stopped at puppeteer's three-minute call
+    limit, with the break test loading the machine; the generator now sets
+    `protocolTimeout: 0`.
+- **`verify.mjs`:**
+  - New checks:
+    - a slab taken as its prism, with the same inside and outside;
+    - a wing hung 6° off level: a point 15 mm over its face is clear of its
+      solid but was inside its slab, while a point in the wing or within
+      3 mm of its face touches;
+    - a rod 12 mm over the face: clear as it hangs, tipped away and tipped
+      3° toward it, touching by 5°;
+    - the renderer's code: `ConvexHull`, the planes, the solid passed for the
+      piece and the others.
+  - The Fly 8 strength check now expects ±45° / ±16° / ±38° and averages of
+    at least 20° / 8° / 20°.
+
+  The result is 5573 passed and 9 failed, the 9 known.
+- **Break test:** 5 faults, all 5 caught, with the files on disk left
+  untouched:
+  - the planes ignored;
+  - the margin dropped;
+  - a prism's sides facing inward;
+  - the renderer's planes facing the wrong way;
+  - the renderer back to a slab.
+- **In the browser:**
+  - `fly8AllSets.mjs`: all 60 sets beside a neighbour, 960 wings, none
+    touching.
+  - `fly8Random.mjs`: placed Fly 8s, 56 wings, none touching.
+  - `turnClash.mjs` and `turnClashPast.mjs` still pass.
+  - The new `fly8TrueGap.mjs` measures the true gap of every wing in a
+    sample of sets, independent of the clash test. On 10 sets (0, 7, 14 …
+    59), 80 wings, the smallest gap was 2.9 mm, to a neighbour's fitting;
+    most were 5–30 mm.
+  - There were no page errors.
+
+## Turn handles: Tilt X and Tilt Z held to ±30°, Spin free
+
+Asked for: "blue and red line can only tilt 30 degrees, green can 360". The
+blue and red lines are the Tilt Z and Tilt X handles; the green one is Spin.
+
+- **`lib/pieceTurns.js`:** `PIECE_TILT_MAX` is 30, down from 45. Everything
+  holds a tilt to it, so that one number covers it all:
+  - `cleanPieceTurns` (what is saved, loaded and placed);
+  - `turnBy` (a handle dragged);
+  - the angle boxes (`TURN_KEYS[].limit`, read by `PieceTurnFields`);
+  - the clash test's `makeClashAt`.
+
+  Spin was already free (0–359, wrapping). A design saved with a tilt past
+  30° comes back at 30°.
+- **The Fly 8's random turns:** the sets had Tilt Z up to 38°, so they were
+  made again with RANGE [45, 16, 30] by the same generator and true test.
+  - 60 came from 60 tried (1,255 re-draws, 212 step-downs).
+  - On average 22.9° of spin, 10.0° of tilt and 18.4° of roll a wing; at
+    most 45°, 16° and 30°.
+  - `FLY8_TURN_RANGE` is { 45, 16, 30 }.
+- **`verify.mjs`:**
+  - the tidy, Fusion-angles and drag checks now expect ±30;
+  - the drag check adds a spin of 200° turned by 200° coming to 40°;
+  - `makeClashAt` holds a tilt at 30;
+  - the Fly 8 strength check expects roll ±30, within `PIECE_TILT_MAX`, and
+    an average roll of 16° or more.
+
+  The result is 5573 passed and 9 failed, the 9 known.
+- **Break test:** 3 faults, all 3 caught, with the files on disk left
+  untouched:
+  - the limit back at 45;
+  - a spin held like a tilt;
+  - a Fly 8 set with a roll of 36.
+- **In the browser:**
+  - `turnHandles.mjs` now checks that Tilt X and Tilt Z each stop at ±30°
+    however far they're dragged, and that a typed 45 becomes 30.
+  - `turnClash.mjs` types 25°, not 40°.
+  - Also passed: `turnClashPast.mjs` (a spin round to 300°),
+    `fly8AllSets.mjs` (960 wings, none touching) and `fly8Random.mjs`.
+  - There were no page errors.
+
+## Turn handles: 30° measured from the ceiling, not from the model
+
+Asked: "it looks more than 30 degree, are u taking the right plane of
+reference?" No. The ±30° held each angle, counted from how the piece hangs in
+its model.
+
+- **Measured** (`slopeProbe.mjs`, cap folder): the face's best-fit plane in
+  the world, and its slope from the horizontal.
+
+  | Turn | Pebble | Fly 4 wing |
+  |---|---|---|
+  | As it hangs (0°) | 0° | 6.4° (the wing leans in its model, alternate wings front and back) |
+  | Tilt X 30° | 30° | 36.4° one way, 23.6° the other |
+  | Tilt Z 30° | 30° | 30.6° |
+  | Both 30° | 41.4° | 46.4° |
+
+  With both tilts the slope is acos(cos t · cos r): the two add. Spin turns
+  about the vertical, so it never changes the slope.
+- **The rule now:** the FACE is no steeper than 30° from the ceiling, its own
+  lean counted.
+  - **`lib/pieceTurns.js`:**
+    - `PIECE_SLOPE_MAX = 30`;
+    - `UP`;
+    - `planeNormal(pts)`, the face's normal by PCA (power iteration on
+      trace·I − C), facing up;
+    - `slopeOf(turn, base)`;
+    - `heldAngle(turn, key, value, base)`: the nearest whole degree to
+      `value` within ±`PIECE_TILT_MAX` that keeps the slope within 30, either
+      side, or the angle as it was if none will do;
+    - `turnBy` takes `base` and holds through it.
+  - **`lib/fly.js` `wingOutlines` and `lib/pebble.js` `pebbleOutlines`:**
+    each outline now has `normal`, from the piece's 3D points as the model
+    loads.
+  - **`lib/pieceBase.js`:** `pieceBase(item, index)` is that normal for a
+    placed set's piece (`flyModelFor` for a Fly, so a mirrored single fly
+    gets its own), or null before the model has loaded.
+  - **`TurnHandles`:**
+    - the drag gets `d.base` at the press;
+    - the angle box adds "· N° from the ceiling".
+  - **`PieceTurnFields`** (the boxes):
+    - a typed tilt goes through `heldAngle`;
+    - a line under the boxes says "Its face slopes N° from the ceiling — 30°
+      at most, both tilts together".
+  - **Unchanged:** `cleanPieceTurns` (reconcile, load) has no geometry, so it
+    still holds only ±30 an angle. A design saved earlier today with two
+    steep tilts keeps them until a handle or box is next used.
+- **The Fly 8's random turns, made again** within the slope:
+  - `fly8TurnGen2.mjs` now also rejects a drawn turn whose face would slope
+    past 30, using the app's own `pieceBase`, and writes the faces it used
+    (`OUT_FACES`);
+  - 60 came from 60 tried (1,207 re-draws, 220 step-downs), averaging 22.6°
+    of spin, 9.4° of tilt and 17.5° of roll, the steepest face 29.9°;
+  - the faces are kept as `FLY8_WING_FACES` in `lib/flyTurns.js`, each
+    (0, 0.994, ±0.112), so verify can check every set without the model.
+- **`verify.mjs`:**
+  - new checks:
+    - the slopes (30, 41.4, a spin changing nothing, 6.4 → 36.4 / 23.6);
+    - `planeNormal` on a panel tipped 12°;
+    - `heldAngle` (23 the leaning way, −30 the other; Tilt Z 20 leaves Tilt X
+      22; Tilt Z 30 leaves none; a spin only wrapped);
+    - `turnBy` with a base;
+    - the handles', boxes' and outlines' code, and `pieceBase`;
+    - every Fly 8 set's every wing within 30 against `FLY8_WING_FACES`;
+  - the drag check now allows the `base`.
+
+  The result is 5582 passed and 9 failed, the 9 known.
+- **Break test:** 5 faults, all 5 caught, with the files on disk left
+  untouched:
+  - the slope not held;
+  - the piece's lean ignored;
+  - a drag not given the face;
+  - a typed tilt not held;
+  - a Fly 8 set past the slope.
+- **In the browser:**
+  - `turnHandles.mjs`: a dragged Tilt X and Tilt Z each stop where the angle
+    box says 29–30° from the ceiling (on a Fly wing, Tilt X stopped at 29°
+    with its lean; on the Pebble, at 30). A typed Tilt Z of −20 with Tilt X
+    at 29 came out −8, the face at 30. A typed 45 is held with the face at
+    29–30°.
+  - Also passed: `turnClash.mjs`, `turnClashPast.mjs`, `fly8AllSets.mjs`
+    (960 wings, none touching) and `fly8Random.mjs`.
+  - There were no page errors.
+
+## Ceiling tiles: the minimum counted on the whole ceiling; printed not exempt
+
+Reported: "i can still place less than 8 tiles total in ceiling ... i can
+litterally just choose x y as 2x1 and place it, we dont want that. we want
+minimum 8 and if there are 8 total ceiling ones on the ceiling then only u
+can do stufff like 2x2, total should be multiple of 4, this is for 600x600
+size, for 600x1200, minimum should be 4 and then multiples of 4".
+
+- **Asked first, and answered:**
+  - Do printed tiles count, and what did "print has no limit" mean? "print
+    has no limits means the prints of each tile can be changed after
+    placing them". So printed ranges were wrongly exempt from the count (a
+    printed 2 × 1 or 1 × 1 could be placed, which is likely how a 2 × 1 got
+    down). They are now counted like any range.
+  - Can a delete or a smaller block leave 1–7? "they can delete, but there
+    will be reminder saying place X more to continue".
+- **The rule** (`lib/tiles.js`):
+  - **Per size:** `TILE_COUNT_RULES` gives 600 × 600 `{ min: 8, step: 4 }`
+    and 600 × 1200 `{ min: 4, step: 4 }`. Every block is a multiple of
+    `step` (4 or more), and the ceiling's total of that size, with the new
+    block, is at least `min`.
+  - **`tilesOnCeiling(items, size, { except })`** sums cols × rows over the
+    tile blocks of that size, every range and printed too; a block-model
+    range is left out.
+  - **`tileCountAllowed(n, rule, onCeiling)`:** with `onCeiling` = Infinity,
+    a change to a placed block, only the fours are asked.
+  - **Words and reminder:** `tileFirstBlock` gives the smallest block that
+    may go up now. `tileCountRuleText(p, onCeiling, n)` and `tileCountWhy(p,
+    onCeiling)` give the reason in words. `tileShortfall(items)` is the
+    reminder's list.
+  - **Printed:** `tileCountRule` no longer returns null for a printed range.
+- **The store:** `productMissing(brush, { fill, items })` asks a tile brush
+  with the ceiling counted. `productReady(brush, items)` is used by
+  `placeAt` (its items), the place ghost (`CeilingGrid`), the product view
+  (`BuildPreview`) and the sidebar (`LeftPanel`). A fill still lays its own
+  blocks without the count.
+- **`TileFields`:**
+  - **The brush:** reads `onCeiling` (a number, so the selector settles);
+    its note says why, either the fours or the minimum with how many are
+    up.
+  - **A placed block:** held to the fours only (Infinity), in its count, its
+    size or range (`setSpec`); the paint tool the same.
+  - **Help text:** the new rule.
+- **`TileMinimum`** (new, mounted in `App` over the canvas): for each size
+  with 1 to min − 1 tiles up, "Ceiling tiles: N of 600 × 600 on the ceiling
+  — place M more to continue (8 at least)". It reads `items` and computes
+  the shortfall in render; a selector returning a new list each time would
+  never settle.
+- **`verify.mjs`:**
+  - The tile count section is rewritten:
+    - the rules with 0, 4, 8 and Infinity up;
+    - printed counted;
+    - `tilesOnCeiling` by size, with `except` and block models;
+    - the words, `tileFirstBlock` and `tileShortfall`;
+    - what is still to answer with the ceiling counted;
+    - through the store:
+      - on an empty ceiling, a 2 × 2 and a 2 × 1 refused;
+      - 2 × 4 placed, then a 2 × 2, but not a 2 × 1;
+      - a printed 1 × 1 refused and its 2 × 2 placed;
+      - deletes down to 4 allowed, with the reminder;
+      - a 2 × 2 then allowed, and the reminder gone;
+      - 600 × 1200: 1 × 2 refused, 2 × 2 placed;
+    - the paint tool;
+    - the code of the field, store, ghost, product view, sidebar and
+      reminder.
+  - The product view's check now allows `{ items }`.
+
+  The result is 5584 passed and 9 failed, the 9 known.
+- **Break test:** 6 faults, all 6 caught, with the files on disk left
+  untouched:
+  - the ceiling not counted;
+  - the minimum ignored;
+  - printed exempt again;
+  - a click not counting the ceiling;
+  - no reminder;
+  - a placed block held to the minimum.
+- **In the browser,** the new `tileCeilingTotal.mjs`, through the sidebar
+  on an empty 9 × 9 m ceiling, with no page errors:
+  - 600 × 600 Wood Classic: 2 × 1 warns (fours) and lays nothing; 2 × 2 warns
+    ("the ceiling needs 8 … has none — the first block is 8 or more") and
+    lays nothing; 2 × 4 is placed; then a 2 × 2 is placed (12 up); a 2 × 1
+    still isn't;
+  - HeraBoard 1 × 1 warns and lays nothing; its 2 × 2 is placed (16 up);
+  - two blocks deleted, leaving 4: allowed, and the reminder reads "Ceiling
+    tiles: 4 of 600 × 600 on the ceiling — place 4 more to continue (8 at
+    least)";
+  - a 2 × 2 then goes up, and the reminder goes.
+
+  Its first run clicked before the typed size had settled, so the printed
+  2 × 2 landed late; a short wait fixed it. `tileCount.mjs` still passes.
+  `tileSizeCount.mjs`, which tested the superseded rule (printed any, a
+  placed 600 × 1200 2 × 2 refused 600 × 600), is removed.
+- **Not changed, and a follow-up if wanted:** the Fill buttons and the tile
+  layout presets lay wall-to-wall blocks of whatever fits, so a ceiling
+  filled that way can have blocks not in fours.
+
+## Ceiling tiles: a Quantity, the order's total, before the X × Y
+
+Asked for: "before tiles xy input field, put in a quantity input field where
+the user puts in the quantity it wants, it will start from munumum 8 and then
+increase by 4, user can also custom put but these conditions should still
+apply". Asked how it relates to the X × Y, the user chose "Order total; X × Y
+per block": blocks are placed until the quantity is reached, with a counter,
+and placing stops there.
+
+- **`lib/tiles.js`:**
+  - **`tileQuantity(q, size)`:** at least the size's minimum (8 or 4), in
+    fours, and a number between taken UP to the next (9 or 10 becomes 12).
+    It's capped at `TILE_QUANTITY_MAX` (2000).
+  - **Missing or unreadable:** taken as `TILE_QUANTITY_DEFAULT`, 16.
+  - **`tilesLeft`:** what's still to place.
+  - **`emptyTileParams`:** opens the brush at 16.
+  - **`reconcileTile`:** holds a quantity to its size, and keeps none as
+    none.
+  - **`tileMissingFields(p, { quantity })`:** with a quantity given (the
+    brush only), a block that would take the total past it leaves "Tiles
+    X × Y" to answer.
+  - **`tileCountRuleText(…, quantity)`:** says "only 8 more of the
+    quantity, 16, to place — make the block 8 or fewer", or "the quantity,
+    16, is placed — raise it to place more".
+- **The store:**
+  - `productMissing` asks a hand-placed tile brush with
+    `quantity: tileQuantity(brush.params.quantity, size)`. A fill doesn't.
+  - `placeAt` lays a block with `quantity: null`, and `fillTiles` the same,
+    so a placed block carries none.
+- **`TileFields`:**
+  - **The Quantity field:** on the brush only, pinned open, before Tiles
+    X × Y, waiting for the size as the X × Y does. It's a `Stepper` from
+    `rule.min` in `rule.step`, its value passed through `tileQuantity`.
+  - **Its note:** how many are up and to go, "Placed in the X × Y blocks
+    below; placing stops at 16" while none are, or "raise the quantity"
+    once all are.
+  - **The brush:** `countOk` adds "within what's left".
+- **`PickNotice`:** while placing a tile brush, "Ceiling tiles: 8 of 16
+  placed — 8 more", then "— all placed". Three number selectors (the size,
+  the quantity, the count up), so they settle. It sits before the plain
+  Place notice, as the single-fly one does.
+- **Why 16 to open:** the X × Y opens at 4 × 4 ("keep the x y default as 4
+  by 4"), so a quantity of 8 would open on a block that can't go up. The
+  stepper's floor is 8.
+- **`verify.mjs`:**
+  - A new section covers:
+    - `tileQuantity` for both sizes (8, 9, 10, 4, 17, 5000, blank);
+    - `tilesLeft`;
+    - reconcile;
+    - the missing check with and without a quantity;
+    - the words;
+    - through the store, a quantity of 8: a 2 × 4 placed, a 2 × 2 refused
+      and the brush not ready; raised to 12, the 2 × 2 placed; no quantity
+      on placed blocks; a fill not held;
+    - the field's code, the counter's and placeAt's.
+  - Two older checks now allow for it:
+    - the tile form's order (`quantity` before `xy`);
+    - the duplicate test's brush, which gets `quantity: 400` for its three
+      blocks of 8.
+
+  The result is 5597 passed and 9 failed, the 9 known.
+- **Break test:** 6 faults, all 6 caught, with the files on disk left
+  untouched:
+  - the quantity not held to fours;
+  - not held to the minimum;
+  - placing past it;
+  - the store not asking it;
+  - a placed block keeping it;
+  - no counter.
+
+  Its first run stopped printing a "→" to the Windows console, so it's run
+  with `PYTHONIOENCODING=utf-8`.
+- **In the browser,** the new `tileQuantity.mjs`, with no page errors:
+  - the field sits after Tile size and before Tiles X × Y, at 16;
+  - typed 10 it shows 12, typed 5 it shows 8, and + makes 12;
+  - at 16: a 2 × 4 placed and "Ceiling tiles: 8 of 16 placed — 8 more" over
+    the canvas, the field "8 of 16 on the ceiling — 8 more to place";
+  - a 4 × 4 warns and lays nothing;
+  - a 2 × 4 placed, "16 of 16 placed — all placed" and "raise the quantity
+    to place more";
+  - a 2 × 2 then lays nothing.
+
+  `tileCeilingTotal.mjs` and `tileCount.mjs` still pass. One run of the
+  first, alongside the break test, lost a click.
+
+## Ceiling tiles: the 12 mm board withdrawn
+
+Asked for: "remove 12mm tile thickness option".
+
+- **`lib/tiles.js`:** `TILE_THICKNESSES` is `[25, 40]`. Everything offered is
+  read from it: `tileThicknessesOffered`, and `thicknessesForType` for a
+  range without its own list. Embossed (CT6) was already 40 mm only.
+- **A block saved at 12 mm:** `reconcileTile` drops a board nothing is
+  offered in, as it does an unknown code, so the block comes back with its
+  thickness unanswered, to be chosen again. Thickness is specification only,
+  so nothing drawn changes.
+- **`TileFields`:** the Thickness buttons are now two columns (`cols={2}`),
+  side by side as the two sizes are, not two of three.
+- **Comments and README:** where they spoke of 12 mm, they now speak of
+  25 mm.
+- **`verify.mjs`:**
+  - "the range is 25 and 40 mm";
+  - a new check that a saved 12 mm block comes back unanswered, with
+    "Thickness" to ask, while 25 and 40 are kept;
+  - eight checks that used 12 mm as an example now use 25: Embossed's
+    "40 mm only", the schedule's two thicknesses, the drawn size unchanged,
+    the brush in the range viewer, and the sizes and boards offered.
+
+  The result is 5598 passed and 9 failed, the 9 known.
+- **Break test:** 2 faults, both caught, with the files on disk left
+  untouched:
+  - 12 mm offered again;
+  - a withdrawn board kept on reconcile.
+- **In the browser,** the new `tileNo12.mjs`, with no page errors:
+  - the sidebar's Thickness shows "25 mm" and "40 mm" and nothing else;
+  - a 12 mm spec reconciled in the page comes back with no thickness.
+
+  Its first two tries looked for the buttons inside a `<label>`. In the
+  open step, the Thickness buttons aren't in one.
+
+## Clouds: the panel's rim printed, its lip and backing soft white
+
+Asked for, on a screenshot of a printed cloud's edge band, with A marking the
+slope next to the face and C the part past it: "in clouds ... a should be
+filled with pattern, c should be white (or whatever color it is right now)".
+
+- **What the band was:** all of it was the soft white edge ("the edge lining
+  and edges of all the clouds and pebble are to be soft white"). That edge
+  joined two things. Measured on all twelve files (`cloudEdgeProbe.mjs`, cap
+  folder):
+  - **the panel's rim:** triangles turned 20–70° from the face, below the
+    panel's top tenth. On the hexagons it's the bevel (20–50°); on the
+    circles and squares, the cushion's roll; on the triangles, the slope up
+    to the lip;
+  - **what is past it:** the flat lip at the top, facing down (the
+    hexagon's and triangle's ledge, seen past the bevel), the backing disc
+    on the circle and square, and the cap's sides.
+
+  A is the rim; C is the lip and the backing.
+- **`splitCloudEdge`** now also gives the edge's two parts: `rim` (turned,
+  below the lip) and `top` (the last tenth of the depth). A cap, with no lip
+  measured, gives `top: null`.
+- **The loader** (`loadCloudModel`): a panel's rim goes on the panel's own
+  material, role `rim`, tagged `cloudPanel` and not `cloudEdge`. So
+  `useCloudParts` paints it with the face's finish (`panelMat`): the print,
+  a colour, a fabric or a Colour Core crop. Its top stays `EDGE_MAT`, soft
+  white. A cap's edge, and the backing disc, are unchanged.
+- **Why the print fits the rim:** the panel was already mapped whole before
+  the split (`projectCloudUV`), so the picture runs on over the rim to the
+  panel's outline at its true scale. On a 50° bevel it's stretched by about
+  half again, across a band a few centimetres wide.
+- **Checked in the browser:** a printed hexagon (CL-01 Blue) seen from below
+  at a corner, the rim switched between white and the panel's material:
+  - before, the whole band was white;
+  - now, the print runs up the bevel and only the narrow lip past it is
+    white.
+
+  Every shape's parts were checked too: rim printed and the edge on
+  `CloudEdge` for all four; the lining on `CloudEdge` for the circle and
+  square. There were no page errors.
+- **`verify.mjs`** (SOFT WHITE EDGES):
+  - the hand-built cushion now also splits its edge into rim 4 and top 2,
+    the rim with UVs;
+  - a cap has no top;
+  - the loader's code paints the rim with the panel's material and the top
+    with `EDGE_MAT`;
+  - `useCloudParts` paints everything `cloudPanel` but `cloudEdge`, with the
+    face.
+
+  The result is 5612 passed and 9 failed, the 9 known.
+- **Break test:** 3 faults, all 3 caught, with the files on disk left
+  untouched:
+  - the rim white again;
+  - the lip printed too;
+  - the lip not told from the rim.
+- **The Pebble's edge band is unchanged,** still soft white.
+
+## Clouds: the printed rim stops at the lip, cleanly (the step at the corners)
+
+Reported on a screenshot: "its looking weird now". The white band past the
+print had a second, inner strip on one side, starting with a notch at the
+corner.
+
+- **Found** (`cloudCorners.mjs`, cap folder): every corner of a CL-05 Red
+  square, circle, hexagon and triangle, from below at a slant, with the rim
+  printed and with it white.
+  - **The hexagon showed the step.** The rim had been cut at the panel's top
+    tenth, so the upper slice of the bevel was white. Seen from one side
+    that's a strip inside the lip, ending in a notch where one side's bevel
+    meets the next.
+  - **The square showed a thin white line** along the top of its roll.
+  - **The triangle showed a jagged line** between print and lip.
+- **Tried, cut by facing alone** (every slope printed, only flat tops white):
+  - the hexagon came out clean;
+  - the triangle printed a thin red line round the OUTSIDE of its white lip,
+    where the lip rolls back down.
+- **Now, by reach:** the rim is every edge triangle reached from the face,
+  across the edge, without crossing a LIP.
+  - A lip is a connected band of flat triangles in the top tenth, 2% of the
+    face's plan area or more (`CLOUD_LIP_MIN_SHARE`).
+  - The hexagons' and triangles' lips are 8–25% of the face. What is flat at
+    the top of a circle's or square's roll is a sliver well under 1%, so it
+    goes with the roll.
+  - Triangles are joined where they share a corner, the corner known by its
+    position to a thousandth of a unit, since the files repeat vertices.
+  - **`splitCloudEdge`:** `rim` is what is reached, `top` the lips and
+    anything past them.
+- **After, in the browser** (all the corners again, `cloudCorners.mjs`):
+  - the hexagon's print runs up the bevel to an even white lip, with no
+    notch;
+  - the triangle's runs up to its lip along a smooth line, with nothing
+    printed past it;
+  - the square and circle are printed to the backing disc.
+- **`verify.mjs`:**
+  - the hand-built cushion still gives rim 4, top 2;
+  - a cushion with a roll down past its lip gives rim 2, top 4, the roll
+    with the lip;
+  - a cushion with no lip, only a sliver flat at the top of its roll, gives
+    rim 4 and no top;
+  - `CLOUD_LIP_MIN_SHARE` is 0.02.
+
+  The result is 5613 passed and 9 failed, the 9 known.
+- **Break test:** 4 faults, all 4 caught, with the files on disk left
+  untouched:
+  - no lip stops the rim;
+  - every slope rim, reached or not;
+  - a sliver taken for a lip;
+  - the rim white again.
+
+## Placed together, grouped: X × Y, tile blocks, Fill and presets
+
+**Asked:** "whenever we are placing models as a group, they should be grouped
+on placing (they can be ungrouped later on)". Then, two answers:
+- the X × Y's **Grouped | Ungrouped** choice: "Remove it";
+- presets: "Yes, group them".
+
+**Before:**
+- an X × Y and Fill landed as a group only while Grouped was chosen;
+- a tile block went down as its tiles, all loose (see *the tile split*,
+  above);
+- presets landed loose, except the compositions (the Sunburst cluster, the
+  Green trio, the single-Fly designs).
+
+**Built:**
+- **One rule, `landAsGroup`** in `lib/store.js`. It adds the sets as one
+  group and selects them, or not, as asked. It names the group "Group N", or
+  as told, and frees a lone set (`pruneGroups`).
+- **Its callers:**
+  - `placeAt`: the X × Y, and a tile block's tiles;
+  - `fillCeiling`: both Fill buttons;
+  - `applyPreset`: every preset, the group named for the preset, nothing
+    selected, as before.
+- **Ungroup**, in the selection bar, frees them where they are, as it always
+  did.
+- **Removed:**
+  - the Grouped | Ungrouped buttons from `ui/XYField.jsx`;
+  - `xyGrouped`, `setXyGrouped` and the `univ.xyGrouped` setting from the
+    store (a browser that kept "Ungrouped" now places grouped);
+  - the presets' `group: true` flag, which nothing reads now.
+- **The help text** on every product's X × Y, the tiles' X × Y, `lib/xy.js`
+  and the README now say the sets land as one group.
+
+**Not changed:**
+- single Flies, placed one per click into their batch;
+- Duplicate, which keeps a copied group a group as before;
+- the hidden Arrange and Auto-fill panels.
+
+**Worth knowing:**
+- **A tile in a placed block:** a click now picks up the whole block, as a
+  click on any group's member does. To take one tile on its own, Ungroup
+  first, or Alt-click it. Its pencil also edits it alone.
+- **Clean up and Auto align** move a group whole, so on a preset or a fill
+  they move nothing inside it until it is ungrouped.
+
+**Verification:**
+- **`verify.mjs`:** the X × Y, GROUPED OR UNGROUPED section is replaced by X ×
+  Y, FILL AND PRESETS LAND GROUPED, 20 checks:
+  - no choice left in the store;
+  - a 2 × 2 as one named group, all selected; one undo takes it; it drags
+    whole; Ungroup frees it in place, and then one drags alone;
+  - a second X × Y beside it is a group of its own;
+  - a 1 × 1 is in no group;
+  - Fill whole, Fill rest (what was up left out) and tile fills each one
+    group;
+  - four presets (Hexagon field, Blade field, Fly field, Pebble field) each
+    one group named for it, nothing selected, and Ungroup frees one;
+  - a one-block tile preset is in no group;
+  - no buttons, the help text, and one helper for all four callers.
+
+  The tile split's checks now expect one group. 5620 passed, 9 failed (the
+  known 9).
+- **Break test, 8 faults, all caught,** files on disk untouched:
+  - the X × Y loose;
+  - a tile block's tiles loose;
+  - Fill loose;
+  - presets loose;
+  - a preset's group not named for it;
+  - a group of one kept;
+  - Fill rest pulling the sets already up into its group;
+  - the Ungrouped buttons back.
+
+  Presets loose first crashed the run rather than failing a check, so the
+  check was guarded, and the fault caught on a rerun.
+- **In the browser** (`cap/placeGrouped.mjs`, new; replaces
+  `cap/xyGrouped.mjs`), 15 checks, all passing, by real clicks, starting from
+  a browser that had kept "Ungrouped":
+  - for clouds and baffles: no buttons by the X × Y; a click lays four as one
+    group, the bar naming it and offering Ungroup; a click on Ungroup frees
+    them in place;
+  - Fill whole: one group;
+  - tiles: a 2 × 4 lands as 8 tiles in one group; Ungroup frees them; a click
+    picks one, and the bar's bin deletes it alone, the reminder saying
+    "place 1 more";
+  - a click on the Hexagon field card lays one group named for it; a click on
+    one of its clouds selects it whole; Ungroup frees it;
+  - no page errors.
+
+  `cap/tileSplit.mjs` now expects the tiles grouped and ungroups them by the
+  button. It and `cloudGreenTrio`, `cloudSunburst`, `singleFlyBatch`,
+  `tileCeilingTotal` and `tileQuantity` pass.
+
+  Five older scripts import a `signin.mjs` that is no longer in the cap
+  folder. Run with a do-nothing stand-in, they fail on things this change
+  does not touch:
+  - `align` and `cleanup` strip every group and clear `groups` before testing;
+  - `align` looks for align buttons in the edit modal that are no longer
+    there;
+  - `flyDesigns` expects the Fly's five layouts in its bar, now hidden;
+  - `flyStatement` and `measureAll` fail on their own controls.
+
+  They want bringing up to date separately.
+
+## The wheel zooms to the pointer, not the middle of the screen
+
+**Asked:** "When zooming in, zoom into where the arrow is, not the centre of
+the screen".
+
+The wheel zoomed toward the orbit's centre, wherever the pointer was. Getting
+close to one cloud in a corner meant zooming, panning and zooming again.
+
+**Built:**
+- **`zoomToCursor` switched on** on the main view's controls
+  (`three/Scene.jsx`). three-stdlib's OrbitControls, which drei uses, has it
+  built in:
+  - in perspective, the camera moves along the ray under the pointer;
+  - in Ortho, the zoom is about the pointer;
+  - either way the orbit's centre moves with it, so the next turn is about
+    where you zoomed.
+- **The same in the four focus editors** (`FocusView`, `CloudFocusView`,
+  `FlyFocusView`, `TileFocusView`).
+- **Not changed:**
+  - the build preview, which has no zoom;
+  - the Pebble lab, a development page.
+- **The reach is as it was:** 0.4–40 m, and the matching Ortho zoom limits.
+
+**Verification:**
+- **`verify.mjs`,** a new section, THE WHEEL ZOOMS TO THE POINTER, 5 checks:
+  - the real controls are given a wheel turn off centre on a fake canvas, and
+    the ceiling point under the pointer stays under it, to a thousandth,
+    perspective and orthographic;
+  - with the setting off it slides away, which is the old behaviour;
+  - the main view and the four focus editors have it on.
+
+  5625 passed, 9 failed (the known 9).
+- **Break test, 4 faults, all 4 caught,** files on disk untouched:
+  - the main view without it;
+  - the Fly's focus view without it;
+  - the tile block's focus view without it;
+  - the main view's switched off by `zoomToCursor={false}`.
+- **In the browser** (`cap/zoomCursor.mjs`, new), by real wheel turns, 4
+  checks, all passing:
+  - perspective, the pointer up and right of centre: the point under it
+    stayed within 0.1 px while the view closed in;
+  - Ortho, by its button, the pointer down and left: the same, the zoom up;
+  - a cloud's focus editor: the same;
+  - no page errors.
+
+  Pictures before and after, the pointer marked:
+  `shots/zoom-cursor/perspective-*.png`.
+
+## Downloading textures from the two viewers: one, or a sub-category's zip
+
+**Asked:** "in the pattern view for different textures, have a download
+functionality for single or multiple textures. like when a texture is
+selected a download button comes in the same panel as where the 'close'
+button is. and every sub category should have a download all button which
+downloads the zip".
+
+**Where:** both "View in detail" viewers.
+- **The tiles' range viewer:** ranges, each with its sub-categories (Base
+  colour and Perforation, Univic Strip's styles, a printed range's sets and
+  single panels).
+- **The Cloud Series viewer:** designs, each with its colourways.
+
+**Built:**
+- **Download, beside the ×** in the viewer's header, once something is
+  chosen (`data-range-download`, `data-series-download`).
+  - **Tiles:** the chosen face's full-size file. When the choice is several
+    files, a zip: a set chosen whole gives its four panels, and a perforated
+    tile its veneer and its perforation.
+  - **Clouds:** the chosen design's artwork in the cloud's shape, named
+    *CL-04_hexagon_Blue.jpg* (the files are each *Blue.jpg* in their own
+    folder) — `seriesDownload` in `lib/cloudSeries.js`.
+- **Download all on every sub-category**, a zip
+  (`data-range-download-all`, `data-series-download-all`):
+  - **Placement:** by the sub-category's label where a range has several;
+    by the range's own title where it is one group (Wood Classic, Floral);
+    by each design's title in the Cloud Series.
+  - **Names:** *Wood Classic - Base colour - 600 × 600.zip*, *CL-01 -
+    Hexagon.zip*. Wood Classic's files are per size, so its zips name the
+    size.
+  - **Labels:** a group with no label of its own is named "Sets of 4" or
+    "Prints".
+  - **Greyed ranges** still download.
+- **The files are the full-size textures** the 3D view uses, from the asset
+  folder. They are not the 480 px previews.
+- **`lib/download.js`:**
+  - one file is saved as it is; two or more as a zip made in the browser;
+  - the zip is stored rather than compressed (the files are JPEGs), with
+    CRC-32, UTF-8 names, and a second of a name saved as "(2)";
+  - four fetches at a time;
+  - one failed fetch fails the lot and names the file, rather than saving a
+    short zip;
+  - no library and no server step, so it works the same when the assets
+    move to their own bucket (CORS is already needed for the textures).
+- **`ui/DownloadButton.jsx`:**
+  - two looks: bordered beside the ×, small by a title;
+  - while working it says "Zipping 3 / 8…", then "Saved", or
+    "Failed — retry";
+  - its tooltip gives what it saves and the weight ("7.9 MB");
+  - the click stops there, so the viewer's backdrop and the form behind
+    don't take it.
+
+**Not done, on purpose:** picking several separate textures to download
+together. A click in these viewers chooses the texture for the product, so a
+second kind of selection would fight it. "Multiple" here is a whole set,
+a veneer with its perforation, or a sub-category's Download all.
+
+**Verification:**
+- **`verify.mjs`,** a new section, DOWNLOADING TEXTURES, 12 checks:
+  - the CRC against the standard check value and Node's own;
+  - a zip read back the way an unzipper walks it: end record, directory,
+    each local header agreeing with its entry, every file whole, names UTF-8,
+    duplicates "(2)";
+  - `downloadFiles` with the fetch and save stood in for: one file saved
+    as itself (JPEG), three as one zip with a safe name and progress
+    `1/3,2/3,3/3`, and a 404 failing the lot by name;
+  - the weight text;
+  - the Cloud Series file and name;
+  - both viewers' buttons: where they sit, the full-size files, the set's
+    four, and every sub-category.
+
+  5637 passed, 9 failed (the known 9).
+- **Break test, 13 faults, all caught,** files on disk untouched:
+  - in `lib/download.js`: a wrong CRC table, the header offset lost, names
+    not flagged UTF-8, duplicates kept, one file zipped, a failed fetch
+    zipped anyway, an unsafe zip name;
+  - the Cloud Series file named by colour only, or the preview downloaded;
+  - the tile preview downloaded;
+  - a set giving one panel;
+  - no per-group Download all;
+  - the cloud Download gone.
+
+  "Names not UTF-8" was missed at first: the read-back checked only the
+  directory's flag. It now checks each file's own header, and the fault is
+  caught.
+- **In the browser** (`cap/textureDownload.mjs`, new), 14 checks, all
+  passing, by real clicks. The browser saved into a folder, and each file was
+  checked against the original on disk:
+  - **tiles:**
+    - nothing chosen, no Download;
+    - a veneer clicked: Download beside the ×, saving *WD-NC-21_595x595.jpg*
+      byte for byte;
+    - Wood Classic's Download all: a zip of its 8;
+    - the perforated range: a Download all on each of its two
+      sub-categories;
+    - a Floral set's Use all 4, then Download: a zip of its 4 panels;
+  - **clouds:**
+    - Download saves *CL-04_hexagon_Blue.jpg* byte for byte;
+    - CL-01's Download all: a zip of its 4 colourways;
+  - no page errors.
+
+  The three zips also open cleanly in Python (`testzip`, entries equal to
+  the files on disk) and in Windows' Expand-Archive.
+
+## View in detail: the chosen texture a little bigger
+
+**Asked:** "in view in detail modal, enlarge the selected textures a lil".
+
+**Built:** `CHOSEN_CARD` in `ui/viewerCards.js` (new), shared by both
+viewers.
+- **How:** `relative z-10 scale-[1.06]` on the chosen card, eased with the
+  card's own 200 ms transform transition. Scaled, not resized, so it grows
+  into the gap round it and the grid doesn't shift.
+- **The tiles' viewer** (`TileRangeViewer.jsx`):
+  - the chosen face;
+  - a set chosen whole, grid and label together;
+  - one panel picked out of a set, at 8% (`scale-[1.08]`) over its three
+    siblings.
+- **The Cloud Series viewer** (`CloudSeriesViewer.jsx`): the chosen
+  colourway.
+
+**Verification:**
+- **`verify.mjs`,** a new section, VIEW IN DETAIL: THE CHOSEN TEXTURE A
+  LITTLE BIGGER, 5 checks: the shared size, and where each viewer applies it.
+  5642 passed, 9 failed (the known 9).
+- **Break test, 5 faults, all caught:** the size taken out, and each of the
+  four places left unenlarged.
+- **In the browser** (`cap/chosenBigger.mjs`, new), 7 checks, all passing,
+  measured on screen:
+  - the chosen veneer 6% wider than its neighbour, and still clear of it;
+  - a real click on another veneer takes the size, and the first goes back
+    to its own;
+  - a Floral set chosen whole is 6% wider than the next set;
+  - the chosen Cloud Series colourway is 6% wider and still clear;
+  - no page errors.
+
+## The single fly hidden for now
+
+**Asked:** "hide the single fly option for now".
+
+**Built:**
+- **`lib/fly.js`:**
+  - `FLY_SIZES_HIDDEN = [1]`;
+  - `flySizesOffered()`, the sizes built less the hidden ones;
+  - `isHiddenFlySize(size)`.
+- **`FlyFields.jsx`:** the Size choice lists `flySizesOffered()`, so Fly 4
+  and Fly 8, two to a row. With no single-fly brush, the How many field
+  never shows.
+- **`buildPreview.js`:** the typical Fly is the smallest size offered, a
+  Fly 4, not a single fly.
+- **`store.js`:** `brushable(type, params)` drops a hidden size wherever a
+  brush is taken from something else:
+  - `openDoc`, which covers an opened ceiling, a draft and the session;
+  - `applyPreset`'s adopt;
+  - `applyLayout`'s adopt.
+
+**Hidden, not gone:**
+- **The guard is not in `setBrush`,** so the batch machinery underneath
+  (`flyBatch`, `placeAt`, `flyNext`) is whole, and its checks still run.
+- **`reconcileFly` still accepts size 1:** single flies already on a ceiling
+  open, draw, edit, schedule and delete as before.
+- **The three custom single-fly designs** (Zigzag, Two flowers, Ring) still
+  show in the Fly's bar and place their single flies. Hiding those too was
+  not asked for.
+- **To bring it back,** take `1` out of `FLY_SIZES_HIDDEN`.
+
+**Verification:**
+- **`verify.mjs`,** a new section, THE SINGLE FLY HIDDEN FOR NOW, 9 checks.
+  The build-preview check now expects the first size offered. Two lines in
+  older single-fly sections no longer crash when there are no single flies
+  to delete, so a fault there is reported as a failure.
+  5651 passed, 9 failed (the known 9).
+- **Break test, 9 faults, all caught:**
+  - the single fly offered again;
+  - nothing hidden;
+  - the hidden list ignored;
+  - the preview's typical Fly a single fly;
+  - `openDoc` not guarded;
+  - the guard dropping every size;
+  - the guard never firing;
+  - the layout adopt not guarded;
+  - placed single flies stripped of their size too.
+- **In the browser** (`cap/hideSingleFly.mjs`, new), 6 checks, all passing:
+  - Size offers Fly 4 and Fly 8 and no single fly, with no How many;
+  - Fly 4 picks;
+  - the Zigzag design still places six single flies and leaves the brush
+    on Fly 4;
+  - a placed single fly opens in its editor and says so;
+  - no page errors.
+- **Out of date while hidden:** `cap/singleFlyBatch.mjs` clicks the Single
+  fly button, so it fails until the option is back.
+
+## Ceiling tiles: no Place after the quantity was lowered
+
+**Reported** with a screenshot from another device on the network: "why no
+place button here". Every tile question was answered (600 × 600, Quantity
+8, Tiles X × Y 16, the grid, the range, the pattern), and there was no
+Place.
+
+**Cause:**
+- **The X × Y opens at 4 × 4, 16 tiles, and the Quantity at 16.** Stepping
+  the Quantity down to 8 left a block bigger than the order.
+- **A block past the quantity is not placeable** (`tileMissingFields`), so
+  the sidebar hid its Tool section, Place with it (nothing shows below an
+  unanswered question).
+- **The reason was out of sight.** "16 tiles can't be placed: only 8 more of
+  the quantity…" is inside the X × Y step, which was folded. The only other
+  sign was "Next: Tiles X × Y" in small type under the product view.
+- **Not the device:** the same steps do it on any screen.
+
+**Fixed:** `tileBlockFit(p, onCeiling, quantity)` in `lib/tiles.js`, and
+`fitTileBrush` in the store.
+- **What it does:** returns the block fitted to what is left of the
+  quantity: the most tiles the count rule allows, keeping X, then Y, as
+  near as it can. It returns null when the block fits already, when the
+  range's file is a block of its own, or when nothing fits (the quantity is
+  up).
+- **When it runs:**
+  - **on the brush's quantity or size changing,** so 8 makes the 4 × 4 a
+    4 × 2, and 12 makes it 4 × 3. Not when the same change types a block:
+    that is the user's, and the X × Y says why if it is too big;
+  - **after each tile block goes down,** so with 24 ordered and a 4 × 4
+    placed, the next block is the 4 × 2 that is left. Without this, Place
+    vanished the same way part-way through an order.
+
+**Verification:**
+- **`verify.mjs`,** a new section, CEILING TILES: THE BLOCK FITTED TO WHAT
+  IS LEFT OF THE QUANTITY, SO PLACE STAYS, 10 checks. They include the
+  picture's case through the store, and a case only the count rule decides
+  (3 up after deletions, 20 ordered: 13, not 4 × 4). 5661 passed, 9 failed
+  (the known 9).
+- **Break test, 8 faults, all caught.** One, the count rule ignored, was
+  missed at first and caught once the rule case was added.
+- **In the browser** (`cap/tileFitPlace.mjs`, new, at the picture's
+  1260 × 680), 8 checks, all passing:
+  - Quantity's − clicked twice: 12 with a 4 × 3, then 8 with a 4 × 2;
+  - Place in the sidebar, and nothing named next;
+  - a click lays the 8;
+  - 24 with a 4 × 4: 16 down, the next block 4 × 2 with Place still there,
+    and a second click makes it 24;
+  - no page errors.
+
+  `cap/tileQuantity.mjs` still passes 9/9.
+
+## One tile in another range, from the editor
+
+**Asked:** "in ceiling editing modal, we should be able to change the range
+too not just the textures of the tiles".
+
+**What was there:**
+- **The whole-block form had a Range** (the editor's "Whole block" panel and
+  a group's editor).
+- **A tile picked in the editor's map, or in Isolate, did not.** It offered
+  only the block's own textures, and a tile's own finish
+  (`tileOverrides`) can only be a face of the block's range: the range is
+  the model.
+
+**Built:**
+- **`TileEditor.jsx`:** a **Range** at the top of the one-tile panel
+  (`data-tile-range`). It is not shown for a file that is a block already
+  (`tileIsField`), whose tiles are one model.
+- **`TileFields.jsx`:** the Range list moved into `tileRangeOptions(p)`, used
+  by both forms, so the two lists cannot drift.
+- **`store.setTileRange(id, index, ttype)`:**
+  - **A 1 × 1 piece** takes the range. Its own edit goes with the old one.
+  - **A tile of a block** is split out first: the block goes down as its
+    tiles (`splitTileBlock`, as placing one does). The tiles stay in the
+    block's group if it has one, or land in a new one (`landAsGroup`). Then
+    that tile takes the range, centred where it was.
+  - **One undo step.** `editId`, `focusId`, the selection and the picked
+    tile follow the tile onto its piece.
+  - **Refused whole** (returns false, nothing changed): a range not made in
+    the tile's board, the range it is in already, a file that is a block,
+    or a tile that wouldn't fit beside its neighbours. The panel says "Not
+    changed: …".
+- **`tiles.tileFirstFace(p)`:** the new range's first print, veneer or
+  perforation for what the spec lacks, so the tile shows the range at once
+  rather than blank. A fabric's colour stays to pick.
+- **Thumbnails:** the editor warms its range's own thumbnails (`useThumbs`,
+  now exported from `TileFields.jsx`). A tile moved to a range nothing else
+  had asked for showed codes, not pictures.
+
+**Verification:**
+- **`verify.mjs`:**
+  - a new section, CEILING TILES: ONE TILE IN ANOTHER RANGE, FROM THE
+    EDITOR, 12 checks;
+  - two older source checks updated: the range list now lives in
+    `tileRangeOptions`, and `landAsGroup` has a sixth caller.
+
+  5673 passed, 9 failed (the known 9).
+- **Break test, 12 faults, all caught:**
+  - no Range in the editor;
+  - the block not split;
+  - no first face;
+  - the old edit kept;
+  - a misfit not refused;
+  - no undo step;
+  - the split not grouped;
+  - the editor not following;
+  - the tile not centred;
+  - the first face never found;
+  - the list not shared;
+  - the same range not refused.
+
+  Three of them first crashed verify instead of failing a check, so those
+  check lines now tolerate the fault.
+- **In the browser** (`cap/tileRangeOne.mjs`, new), 9 checks by real clicks,
+  all passing:
+  - the Wood ceiling preset's block, a tile picked in the editor's map,
+    Range → Arabic: the block went down as its 132 tiles in one group, that
+    one Arabic with a print, and the editor on it;
+  - another print picked under it;
+  - two undos brought the block back whole;
+  - a tile placed by hand changed to Floral, the same piece;
+  - no page errors.
+
+  The headless browser doesn't build tile thumbnails. Checked in the app's
+  own browser instead: Arabic's five prints showed as pictures within half
+  a second, and Isolate follows the tile onto its piece.
+
+## Embossed tiles in every board
+
+**Asked:** "embossed tiles are not only for 40mm its for every thickness".
+
+**Was:** `PATTERN_THICKNESSES = { CT6: [40] }` in `lib/tiles.js`, set to
+match the Embossed baffle, which is a moulded 40 mm board. At 25 mm the
+Range list greyed Embossed out ("40 mm only"), and `reconcileTile` dropped
+it from a 25 mm spec.
+
+**Now:**
+- **`PATTERN_THICKNESSES` is empty,** so Embossed tiles come in 25 and 40 mm
+  like every range: in the sidebar, the range viewer, the whole-block editor
+  and one tile's Range.
+- **The rule stays** for a family made in fewer boards.
+- **The Embossed baffle is unchanged** (40 mm). The request was about tiles.
+
+**Verification:**
+- **`verify.mjs`:**
+  - the Embossed board checks now expect every board, and Embossed kept at
+    25 mm as at 40;
+  - the board rule itself is still checked, on a family given one board for
+    the check;
+  - four checks that used Embossed at 25 mm as their example of a range not
+    made in a board use a size misfit now (Floral is 600 × 600 only): the
+    range list's grey, the paint tool's refusal on a 1200 × 600 block, the
+    range viewer's note, and one tile's Range;
+  - a new check: Embossed goes on a 25 mm tile from its editor.
+
+  5674 passed, 9 failed (the known 9).
+- **Break test, 4 faults, all caught:** Embossed 40 mm only again; Embossed
+  25 mm only; the board rule gone; the board map ignored.
+- **In the browser** (`cap/embossedBoards.mjs`, new), 7 checks by real
+  clicks, all passing:
+  - at 600 × 600 and at 1200 × 600, 25 mm: Embossed offered, not greyed, and
+    it stays at 25 mm when picked;
+  - a placed 25 mm tile's own Range offers it and takes it;
+  - no page errors.
+
+## Zoom where the arrow is — all the way, and a pinch too
+
+**Asked:** "zoom where the arrow is, not to the centre of the ceiling", after
+the wheel had been made to zoom to the pointer (`zoomToCursor`, earlier).
+
+**What was still wrong,** measured in the app on a 7.5 × 7 m ceiling:
+- **The wheel's step was a share of the distance to the orbit's centre**
+  (the middle of the ceiling), not to what the pointer was on.
+  - **Aimed at a far corner,** the camera moved toward it, the point staying
+    under the pointer, but the steps shrank toward the centre's distance, so
+    it stalled metres short.
+  - **Aimed nearer,** it went on through the ceiling: the camera's distance
+    to the point went 0.43 → 0.20 → 0.57 m, and the camera ended up above.
+- **A two-finger pinch on a touch screen zoomed to the orbit's centre.**
+  three-stdlib's controls (2.36, which drei's `<OrbitControls>` builds)
+  never call `updateMouseParameters` for a pinch.
+- **Ruled out:**
+  - a re-render resetting the orbit's centre (it doesn't);
+  - the user's 5190 lacking the change (it serves `zoomToCursor`);
+  - Ortho and shallow views, which held the point to the pixel.
+
+**Built:**
+- **`three/pointerOrbit.js`, `PointerOrbitControls`:** three.js's own
+  OrbitControls (r183), extended.
+  - **`depthUnder(scene, camera, x, y)`:** the distance to the first shown
+    thing the pointer's ray meets. Hidden things are skipped. Lines and points
+    count only where they really are: the raycaster's default reach for them
+    is a whole metre.
+  - **`_updateZoomParameters`,** run by the wheel, a pinch and a middle-button
+    zoom: when `zoomToCursor` is on and the pointer is over something, it
+    slides the orbit's centre to that depth along the view's centre line
+    (clamped to the min and max distance), so nothing on screen moves. Each
+    step is then a share of the way to the pointed spot, stopping
+    `minDistance` short.
+  - **A pinch** zooms toward the point between the fingers. three.js's own
+    controls do this.
+  - **`_handleMouseDownDolly`:** r183 passes `clientX` twice; fixed.
+- **`three/OrbitControls.jsx`:** drei's component, line for line where it
+  matters, around `PointerOrbitControls`, and giving it the canvas's scene
+  (`depthScene`). `Scene.jsx` and the four focus views import it in place of
+  drei's.
+
+**Verification:**
+- **`verify.mjs`:** the zoom section is now THE WHEEL ZOOMS TO THE POINTER —
+  AND A PINCH TO THE FINGERS, 15 checks, driving the real controls in Node on
+  a fake canvas:
+  - the wheel, perspective and Ortho;
+  - a two-finger pinch, perspective and Ortho, against the slide a centre
+    zoom gives;
+  - the middle-button coordinates;
+  - sixty notches at a far point: within `minDistance`, never above the
+    ceiling, the point held; the old step stalls over 1.5 m short;
+  - a hidden sheet in front is ignored;
+  - `depthUnder` ignores a line passed by 30 cm, and gives nothing over the
+    sky;
+  - with the pointer zoom off, the centre isn't moved;
+  - the five views use the new controls.
+
+  5684 passed, 9 failed (the known 9).
+- **Break test, 12 faults, all caught:**
+  - back to three-stdlib (the pinch point slid 3.9 screen-units);
+  - the middle-button fix undone;
+  - Scene or a focus view on drei again;
+  - the wrapper on another class;
+  - no `zoomToCursor`;
+  - no depth slide (the camera stalled 3.9 m short, and went above the
+    ceiling);
+  - hidden things counted;
+  - the line reach left at a metre;
+  - no clamp;
+  - no scene given;
+  - the depth slide with the pointer zoom off.
+- **In the browser,** real input:
+  - **`cap/pinchZoom.mjs`** (new), 5 checks, all passing:
+    - a two-finger pinch through Chrome's touch emulation: closer, the point
+      between the fingers held to the pixel;
+    - forty real wheel notches at the ceiling's far corner, from Home: 8.1 m
+      to 0.7 m, 0 px drift, never through the ceiling;
+    - Ortho;
+    - a tile's Isolate view;
+    - no page errors.
+  - **`cap/zoomCursor.mjs`** and **`cap/edgeResize.mjs`** still pass.
+  - **In the app's own browser:** the quarter-turn arrows, the wheel and Home
+    all drive the new controls.
+
+**Found, not changed:** a finger that lands on a placed set picks the set up,
+which switches the camera off for that touch. So a pinch that starts on sets
+(a ceiling covered in tiles) doesn't zoom at all. The mouse wheel is not
+affected. Left for a decision: touch users would need two fingers to always
+mean the camera.
+
+## The X × Y shuts as soon as it is set
+
+**Asked:** "The XY quantity option has to collapse immediately after
+selection".
+
+**Was:** the X × Y (every product's, and the tiles' Tiles X × Y) is pinned:
+open beside the first question as a form starts, and shut only when another
+section opened. Its counts are typed, so nothing in it counted as a choice.
+
+**Built,** in `StepField` (`ui/bits.jsx`), for a pinned section:
+- **Enter in the last box (Y)** calls `steps.chose`, as a click on an option
+  does: set, shut, and the next question open. The box commits first (its
+  own keydown).
+- **Enter in X** sets X and leaves the section open. A first version moved
+  the cursor to Y with its number selected, but a click into Y (as
+  `cap/tileCeilingTotal.mjs` did, and people do) then unselected it, so
+  typing "1" made "41", held to 16. 2 × 1 became 2 × 16.
+- **Focus leaving the section** (`onBlur` with somewhere outside it, or
+  nowhere) calls the new `steps.close`, which shuts it and opens nothing.
+- **Not leaving:**
+  - Tab from X to Y, or to Fill: the new focus is inside;
+  - the blur the box gives itself on Enter (`entering`, set in the
+    capture phase);
+  - a press inside the section, its header or Fill (`pressed`, held until
+    the press's click or 1.5 s). Safari doesn't focus a button it clicks, so
+    the blur names nowhere, and shutting then would hide the button under
+    the click.
+  - A first version held `pressed` for a fixed 600 ms. A click into X, a
+    quick count and a click on the ceiling inside that time was ignored.
+    The real-typing test caught it.
+- **Hooks:** the hooks sit above `StepField`'s `if (locked) return null`.
+
+**Verification:**
+- **`verify.mjs`:** 3 new checks in the X × Y part of the build-preview
+  section. 5687 passed, 9 failed (the known 9).
+- **Break test, 8 faults, all caught:**
+  - Enter never shuts it;
+  - Enter in X shuts it;
+  - leaving never shuts it;
+  - Tab to Y shuts it;
+  - Enter's own blur shuts it;
+  - a press inside shuts it;
+  - the handlers left off;
+  - `close` shutting every section.
+- **In the browser** (`cap/xyCollapse.mjs`, new), 8 checks by real typing,
+  all passing:
+  - Clouds X × Y open as the form starts;
+  - X, Tab: still open, on Y;
+  - Y, Enter: 3 × 2 set, shut, Shape open;
+  - reopened, X, Enter: still open; a click into Y, 1, Enter: 4 × 1 (not
+    41), shut;
+  - Tiles X × Y: 4, Tab, 3, then a click on the ceiling: 4 × 3 kept, shut;
+  - typed, then its own header: folded, not reopened;
+  - no page errors.
+- **Older tests:** `cap/tileQuantity.mjs` and `cap/tileCeilingTotal.mjs`
+  typed one count after another into a section that now shuts. They reopen
+  it first (`ensureOpen`), as a person would, and pass. So do
+  `tileFitPlace`, `placeGrouped` and `tileSplit`.
+
+## The Green hive: a fourth cloud preset from a picture, in hexagons
+
+**Asked:** "make this preset in clouds", with a picture of five hexagons,
+each labelled:
+- 600 × 600 and 1200 × 1200, "Green-CL-H-04" (Cloud Series CL-04, Green,
+  hexagon);
+- 600, 900 and 1200, Designer Textile Green 5, FB5 (`FB5_Green_5`).
+
+**Measured off the picture** (colour masks, a throwaway script):
+- **Scale:** the two 1200s are 178 and 176 px corner to corner, 155 px
+  across the flats. The file's "1200" hexagon is 1208 × 1046 mm, so a pixel
+  is 6.8 mm. The 900 (132 px) and 600 (86 px) are drawn to their nominal
+  sizes. The app's 900 is bigger than that (1020 mm corner to corner), so it
+  covers a little more of the print than drawn.
+- **Orientation:** drawn corners up and down. The hexagon files lie with
+  their corners along z, so none is turned.
+- **The 600 print's lower corner is hidden** under the 900. Its centre is
+  its top corner plus half the other 600's height.
+- **Centres** are taken from the middle of the five's outline, with x
+  negated, as for the others.
+
+**A real limit turned up: hexagons were measured as boxes.**
+- **The one real overlap** is the 900 over the print's lower corner. As a
+  box, the print's corner reached 140 mm from the 900's centre. It is really
+  274 mm off. The 900's wire legs then had to close in to 140 mm, which they
+  only do 1.85 m down.
+- **Two pairs overlapped only as boxes:** the 900 and the 1200 fabric below
+  it, and the 1200 print and the 600 fabric. In the picture both have air
+  between them. As boxes they would have needed heights 100 mm apart and
+  their wires checked.
+
+**Done:**
+- **`lib/layers.js`, hexagons measured as hexagons,** as circles already
+  were:
+  - `cloudLayer` marks a hexagon (`hex`). The files are regular, so the
+    footprint's box gives the outline (`hexOutline`), corners along its long
+    side.
+  - **Distance** from a point to the outline (`distanceToOutline`) feeds the
+    wire check.
+  - **Overlap** by separating axes (`outlinesOverlap`), hexagon against
+    hexagon or box. A circle against a hexagon goes through the distance.
+  - **Turned:** a quarter turn puts the corners across. At 45 degrees the
+    footprint is the box around it, and it is measured as that box.
+    `grid.js footprint` passes the turn in.
+  - **Squares and triangles** are still measured as their boxes.
+- **`fillPlacements` tests each place as the set it would be,** with its
+  footprint and so its outline.
+  - **Why:** the full suite caught this. Fill rest tested a bare box, so
+    beside a hexagon it skipped a place that placing by hand would now
+    allow.
+  - **Now:** it skips only what placing by hand would refuse.
+- **The preset:** `GREEN_HIVE` beside the others, `cloud-green-hive`, "Green
+  hive", ninth in the cloud carousel. Heights:
+  - the 600 print highest, at 250 mm;
+  - the 900 under it, at 650 mm (at 500 mm its legs would cut the print);
+  - the 600 fabric at 300 mm, the 1200 print at 450 mm and the 1200 fabric
+    at 550 mm, free since they touch nothing.
+
+**Verified:**
+- **verify:**
+  - **Hexagons as hexagons, 6 new checks:**
+    - a hexagon's layer and outline, and a square's is not one;
+    - honeycombed 50 mm apart, the boxes overlapping, they don't clash, but
+      50 mm into each other they do;
+    - a small circle under the middle overlaps it, and one clear of its flat
+      side does not;
+    - the quarter and 45 degree turns;
+    - the wire measured from the hexagon, clear where the box would cut it.
+  - **The Green hive, 8 new checks:**
+    - the five finishes and shapes;
+    - all placed unturned, as one group named for the preset;
+    - only the 900 and the print overlap, the print higher;
+    - the two nested pairs overlap only as boxes;
+    - every pair clear;
+    - the 900 at 500 mm cuts the print;
+    - centred;
+    - mirrored.
+  - **1 new check, Fill rest:** a place whose box overlaps a hexagon's,
+    but not the hexagon, is filled.
+  - **Counts:** three went from eight cloud presets to nine.
+  - **Result:** 5727 passed, 9 failed, the known 9.
+- **Break test:** 15 faults, caught 15 of 15, with the files on disk left
+  untouched:
+  - in `layers.js`:
+    - hexagons as boxes again;
+    - a 45 degree turn kept a hexagon;
+    - the corners along the short side;
+    - the distance or the overlap taken from the box;
+    - separating axes that never separate;
+    - a point inside read as outside;
+  - in `grid.js` and the store:
+    - the turn not passed in;
+    - Fill testing a bare box again;
+  - in the preset:
+    - the 900 at 500 mm;
+    - the print hung under the 900;
+    - the 1200 print in fabric;
+    - the 1200 print not mirrored;
+    - the 600 fabric round;
+    - the preset renamed.
+- **In the browser** (`cloudGreenHive.mjs`, on 5290), 9 checks, all
+  passing:
+  - the card is clicked by its dot, then the card;
+  - five hexagons land in one group named "Green hive";
+  - the 600 print hangs above the 900;
+  - all five faces have their pictures;
+  - no page errors.
+
+  From below it matches the drawing.
+
+## The Blue triangles: a fifth cloud preset from a picture, in triangles
+
+**Asked:** "now this", with a picture of four triangles, each labelled:
+- 1200 × 1200, "Blue-CL-T-05" (Cloud Series CL-05, Blue, triangle): one top
+  right and one bottom left, both pointing up;
+- 900 × 900, Designer Textile Blue 6, FB5 (`FB5_Blue_6`): one pointing DOWN
+  on the left, one pointing up at the bottom right.
+
+**Measured off the picture** (colour masks, a throwaway script):
+- **Scale:** the 1200s are 174 px across and 159 high, the files
+  1166 × 1040 mm; the 900s are 133 × 117, the files 901 × 804. That is
+  6.7 mm a pixel.
+- **Hidden corners** are found from the straight edges that show.
+- **Centres** are taken from the middle of the four's outline, with x
+  negated, as for the others.
+
+**Turned:** the two triangle files point opposite ways. The 1200's point is
+at +z and the 900's at -z, one exported through a mirrored transform (the
+note in `projectCloudUV`). Seen from below, the picture's up is -z, so:
+- both prints and the 900 that points down are turned 180°;
+- the other 900 is as its file is.
+
+`composition()` gained a `turn`, half turns only: a half turn leaves the
+footprint the box it was. `buildPreset` passes it on. No other preset turns
+anything.
+
+**It cannot be hung as drawn.** Measured off the files (the suspension's
+vertices, a throwaway probe):
+- **A triangle hangs from four legs** meeting over a point toward its flat
+  side: 189 mm from the box's centre on the 1200 and 46 mm on the 900.
+- **The legs spread** 36-39 mm where they meet, and 394-428 mm at the feet.
+- **Two pairs can only stack one way.** The bottom print must hang under
+  the down-pointing 900 and under the other 900. Otherwise their legs start
+  right over its point (11 mm off) or inside it, while its own legs meet
+  273 and 304 mm clear of them. The picture draws both 900s over it, so as
+  drawn it would hang higher.
+- **The top print and the down-pointing 900 can't stack at all** where
+  drawn. The print's legs meet 2 mm from the 900's corner, and the 900's
+  inside the print. Moving them 110 mm further apart each is the smallest
+  move that clears with margin; a search over moves found 180 mm in all the
+  least that clears at all.
+
+So:
+- the bottom print hangs lowest, at 850 mm;
+- the top print hangs under the 900 as drawn, at 800 mm, with the 900 at
+  250 mm;
+- the other 900 is at 350 mm;
+- the top print moves to the picture's right and the 900 to its left.
+
+**And the app could not have measured any of that.** It treated a triangle
+as its box, with a wire cone round its centre 213 mm wide even at the
+ceiling. That cone would have needed moves of 300 mm or more and left slivers
+of overlap. So, in `lib/layers.js`:
+- **`TRIANGLE_BRIDLE`:** where the legs meet (`toBase`), their spread there
+  and at the feet, and which way the file points.
+  - A triangle's layer carries the meeting point (`wx`, `wz`), turned with
+    the cloud, and the wire check measures from it.
+  - Every other cloud's is its centre, as before.
+- **`triOutline`:** the panel is an equilateral triangle rounded at its
+  corners, with a radius of 113 mm on the 1200 and 89 on the 900, worked out
+  from the box.
+  - The outline is the triangle its straight sides make, clipped by the box.
+    It holds the whole panel, and is no more than the rounding off it at a
+    corner.
+  - `tri` is the way it points. Turned 45° it is measured as its box.
+- **`distanceToOutline`** now knows inside with the points either way round;
+  a turned triangle's run the other way from a hexagon's.
+
+**Verified:**
+- **verify:**
+  - **Triangles, 6 new checks:**
+    - which way each file points, turned with the cloud, and the box at
+      45°;
+    - the outline holds every point of the rounded panel, with a straight
+      side's middle on it and 10 mm out off it;
+    - nested point to flat at 780 mm they don't clash, at 700 they do;
+    - the meeting point, 189 mm toward the flat side, turned with the
+      cloud;
+    - a cloud above, near the centre on the point side, clears the legs
+      that the old cone would have cut.
+  - **The Blue triangles, 10 new checks:**
+    - the four finishes, sizes and turns;
+    - all placed, turned, as one group named for the preset;
+    - three point up and one down;
+    - the three overlaps as drawn;
+    - every pair clear;
+    - the stacking;
+    - why the bottom print is lowest;
+    - why the two are moved apart;
+    - centred;
+    - mirrored.
+  - **Plus:** every other cloud preset lays unturned.
+  - **Counts:** three went from nine cloud presets to ten.
+  - **Result:** 5769 passed, 9 failed, the known 9.
+- **Break test:** 17 faults, caught 17 of 17, with the files on disk left
+  untouched:
+  - in `layers.js`:
+    - triangles as boxes again;
+    - the legs from the centre;
+    - the old cone kept;
+    - the 900 file read as pointing like the 1200;
+    - the legs meeting toward the point;
+    - the point not turned with the cloud;
+    - the outline sharp in its box, or pointing backwards;
+    - the wire checked from the centre;
+    - inside known one way round only;
+  - in the presets:
+    - no turns;
+    - `buildPreset` ignoring them;
+    - any turn let through;
+    - the bottom print hung highest;
+    - the top print back where drawn;
+    - a 900 in Blue 5;
+    - the preset renamed.
+
+  One fault first crashed the run (a check called `triOutline` on a layer
+  with no triangle). The check is guarded now, and the fault is caught.
+- **In the browser** (`cloudBlueTriangles.mjs`, on 5290), 10 checks, all
+  passing:
+  - the card is clicked by its dot, then the card;
+  - four triangles land in one group named "Blue triangles";
+  - three are turned half round;
+  - the bottom print is lowest and the down-pointing 900 highest;
+  - all four faces have their pictures;
+  - no page errors.
+
+  From below, three point up and the left 900 points down, laid out as in
+  the picture. The bottom print is in front of both 900s, as it must be.
+
+## Three more cloud presets from pictures: the Rust pinwheel, the Amber trio, the Blue cascade
+
+**Asked:** "the previous one and these two", with three pictures:
+- five triangles around a centre;
+- three hexagons;
+- seven squares.
+
+**Codes:** Colour Core is keyed by structure. Straw is "FB-CC-02", so
+`FB-GY-28_CC-04`. Coral Haze, Mushroom and Smoke Blue are FB-CC-01, so
+`FB-NE-06_CC-06`, `_CC-19` and `_CC-11`. Rust 4 FB2 is `FB2_Rust_4`. The
+prints are CL-04 Red (triangle), CL-05 Yellow (hexagon) and CL-04 Blue
+(square).
+
+**Measured** (colour masks, throwaway scripts), centres from the middle of
+each outline, x negated. **Heights** come from a throwaway solver: it places
+each design through the app's own `footprint` and layers, tries every
+combination of 200-850 mm, and keeps the drawn front-to-back order where it
+can.
+
+**Rust pinwheel** (5.75 mm a pixel):
+- **The pieces:**
+  - a 1200 CL-04 Red print pointing right, top;
+  - a 900 Rust 4 pointing left, top left;
+  - a 900 Coral Haze pointing left, right;
+  - a 1200 print pointing down, bottom left;
+  - a 900 Rust 4, bottom right, **drawn turned**.
+- **Turns:** `rot` 270, 270, 270, 0 and 225. The files point +z (1200) and
+  -z (900), and the picture's right is -x on the plan.
+- **The drawn-turned one** has its corners at 105°, 225° and 345° from the
+  picture's up: a triangle pointing at 225°, exactly one of a cloud's eight
+  turns. Its box centre is its area's centroid plus 20 px toward its point,
+  as the two straight 900s measure (20.3 and 19.5 px).
+- **Nothing overlaps,** so the heights are free, 300-500 mm.
+
+**Amber trio** (6.3 mm a pixel; the 900s are 140 px across the flats):
+- **The pieces:** Straw 600, the CL-05 Yellow 900 print, Coral Haze 900.
+- **The print is drawn over Coral Haze.** Inside both, the pixels are the
+  print's. So it hangs under it, at 700 mm to Coral Haze's 300. At 550 mm
+  its wire would cut Coral Haze.
+- **Straw** is about 100 mm clear, at 350 mm.
+
+**Blue cascade** (7.5 mm a pixel):
+- **The pieces:** Mushroom 600s top, right of middle and far left; the 1200
+  and 900 CL-04 Blue prints; Smoke Blue at 900 and 600.
+- **Two labels disagree with the drawing; built as drawn,** confirmed with
+  the user ("go with the drawing"):
+  - the top Smoke Blue is labelled 600 but drawn 115 px, where the 600s are
+    76 and the 900 print 117;
+  - the 900 labelled "Color Core - Mushroom" is drawn as the blue print.
+- **Stacking read from what each square has hidden:**
+  - the 1200 print over the top Mushroom;
+  - the Smoke Blue over the print and over the middle Mushroom;
+  - the 900 print over that Mushroom;
+  - the bottom Smoke Blue over the 900 print.
+- **The solver found no heights at all as drawn.** Checking each pair both
+  ways round:
+  - **The Smoke Blue 900 can never hang under the 1200 print.** Its centre
+    is 75 mm from the print's edge, inside its own wire's spread at the
+    ceiling. Moves up to 150 mm don't change that.
+  - **The bottom Smoke Blue can never hang under the 900 print** where
+    drawn: its centre is 86 mm from the print's edge.
+- **So:**
+  - **The 1200 print hangs under the Smoke Blue 900,** at 800 mm to its
+    350, the one pair the other way round. The Smoke Blue is 100 mm further
+    left, or the print would need about 900 mm.
+  - **The bottom Smoke Blue is 100 mm lower** and hangs under the 900 print
+    as drawn, at 850 mm to its 400.
+  - **The rest are as drawn:** Mushrooms 200-300 mm, the 900 print under
+    the middle Mushroom.
+  - **Everything is 50 mm up** from where measured, to keep it centred.
+
+**Changes to the app:**
+- **Hexagons and triangles measured as themselves at any turn**
+  (`layers.js`). At 45° they were the box around the turned box, 1.2 m
+  square for a 900: the pinwheel's turned 900 overlapped the bottom print,
+  where the picture has air.
+  - `cloudLayer` takes the cloud's own extent (`base`, from `grid.js
+    footprint`), keeps `bx`, `bz` and `turn`, and `hexOutline`/`triOutline`
+    draw it turned with the mesh (`placed`). `triOutline` turns its outline
+    to point along `tri`.
+  - A layer with no own extent (a hand-built one) keeps the old reading of
+    its box.
+- **`composition()` turns a cloud as drawn,** in the 45° steps a cloud has
+  (`cloudTurn`; it was half turns only). It centres each by its footprint
+  as turned, the box around its turned box (the arithmetic of `footprint`),
+  which is what the cloud is drawn in the middle of.
+
+**Verified:**
+- **verify:**
+  - **New, 22 checks:**
+    - for each preset: placed, finished, sized and turned as listed in one
+      named group, every pair clear, and centred by its outline;
+    - the pinwheel: each points as drawn, its outlines point that way, none
+      touch though the turned one's footprint box reaches the bottom print,
+      and mirrored;
+    - the Amber trio: one overlap as drawn, and the print at 550 mm cutting
+      Coral Haze;
+    - the Blue cascade: the five overlaps, the stacking with its one flip,
+      why the flip (where drawn, no height works), why the bottom square
+      moved, and mirrored;
+    - the five layouts lay unturned.
+  - **Updated:** the 45° hexagon and triangle checks (now measured
+    turned), and the cloud preset counts (ten to thirteen).
+  - **Result:** 5867 passed, 9 failed, the known 9.
+- **Break test:** 15 faults, caught 15 of 15, with the files on disk left
+  untouched:
+  - in `layers.js` and `grid.js`:
+    - a 45° triangle, or hexagon, as its box again;
+    - outlines turned the wrong way;
+    - own extents not passed in;
+    - a triangle's outline mirrored;
+  - in `composition()`:
+    - centred by the unturned box;
+    - half turns only;
+  - in the presets:
+    - the pinwheel's last at 180°;
+    - the Amber print above Coral Haze;
+    - Straw in FB-CC-01;
+    - the cascade's 900 print as labelled;
+    - the Smoke Blue 900 as labelled 600;
+    - either moved square back where drawn;
+    - the pinwheel renamed.
+- **In the browser** (`cloudThree.mjs`, on 5290), 13 checks, all passing.
+  Each card, clicked by its dot then the card, places its clouds:
+  - as one named group;
+  - turned as listed;
+  - every face with its picture;
+  - no page errors.
+
+  From below:
+  - the pinwheel matches its picture, the 45° triangle included;
+  - the Amber trio matches, the print in front of Coral Haze;
+  - the cascade matches but for the planned flip.
+
+## The Blue rings and the Rose hexagons; the Sunburst's picture again
+
+**Asked:** "now these", with three pictures.
+
+**The first is the Sunburst cluster's own picture.** Re-measured (7.06 mm a
+pixel, x negated), its five centres land within 2-11 mm of `SUNBURST`'s. It
+was not added a second time.
+
+**Blue rings** (6.1 mm a pixel; the 1200 196 px across, the 900s 147-149):
+- **The pieces:**
+  - a 1200 CL-04 Blue print, top right;
+  - a 900 Designer Textile Blue 6, FB2, left;
+  - a 900 CL-04 Blue print, bottom right.
+- **The fabric is drawn over the 1200 print.** Inside both, the pixels are
+  the fabric's. So it hangs under it, at 650 mm to the print's 300. It
+  clears the print's wire from about 500 mm down, not at 450.
+- **The 900 print** touches neither, and hangs at 450 mm.
+
+**Rose hexagons** (6.25 mm a pixel, off the 1200s: 169 px across the flats,
+191 corner to corner):
+- **The pieces:**
+  - a 600 Designer Textile Brown 4, FB4, top;
+  - a 1200 CL-01 Red print, upper right;
+  - a 600 Brown 4, middle;
+  - a 1200 CL-01 Red print, lower left.
+- **Corners up and down,** as the files lie, so none is turned.
+- **The 600s are drawn at half the 1200s.** The files' 600 is 56% of their
+  1200, so they come out a little bigger than drawn.
+- **The lower print is drawn over the middle Brown,** so it hangs under it,
+  at 800 mm to the Brown's 250. It clears the Brown's wire from about
+  720 mm, not at 600.
+- **The other pairs don't touch:** the top Brown and the upper print nest
+  about 50 mm apart, and the middle Brown sits about 80 mm under the upper
+  print's corner.
+
+Both are built exactly as drawn: no pair the other way round, nothing
+moved. The heights were checked with the same throwaway solver as the last
+three.
+
+**Verified:**
+- **verify, 9 new checks:**
+  - the Sunburst's picture is not a second preset (the re-measured centres
+    are within 11 mm);
+  - for each: the finishes; placed, finished, sized and turned as listed in
+    one named group; every pair clear; centred by its outline; the one
+    overlap as drawn, with the height it needs; mirrored.
+
+  The cloud preset counts went from thirteen to fifteen. The first run
+  failed two checks of my own: a 10 mm bound for a centre 10.6 mm off, and
+  "from 600 mm" for a fabric that clears the wire from about 480. Both
+  checks were corrected, not the presets. Result: 5930 passed, 9 failed, the
+  known 9.
+- **Break test:** 10 faults, caught 10 of 10, with the files on disk left
+  untouched:
+  - the rings' fabric hung above the print, in Blue 5, or not mirrored;
+  - the rings' 900 print in CL-05;
+  - the rings drawn as squares;
+  - the Rose lower print hung above the Brown;
+  - a Brown in Brown 5 (a colour FB4 doesn't have);
+  - the upper print moved onto the Brown;
+  - the preset renamed;
+  - the Sunburst's picture added a second time.
+- **In the browser** (`cloudTwo.mjs`, on 5290), 9 checks, all passing:
+  - each card, clicked by its dot then the card, places its clouds as one
+    named group, unturned;
+  - every face has its picture;
+  - no page errors.
+
+  From below:
+  - the Blue rings match, the fabric in front of the 1200 print;
+  - the Rose hexagons match, the lower print in front of the middle Brown.
+    The top Brown seems to tuck under the upper print, but that is the
+    camera's perspective: the print hangs 150 mm lower, and in plan they are
+    about 50 mm apart.
+
+## The Blue arrows, the Teal sunburst and the Moss circles
+
+**Asked:** three pictures, sent with no words. Built as the others; where a
+label and the drawing disagree, the drawing (the user's rule, "go with the
+drawing").
+
+**Blue arrows** (6.4 mm a pixel; the 900s 141 × 125 px, the files 901 × 804):
+- **The pieces:**
+  - a 900 Colour Core Smoke Blue (`FB-NE-06_CC-11`), top, pointing down
+    (`rot` 180);
+  - a 1200 CL-01 Blue print, pointing right (270);
+  - a 900 Smoke Blue, middle, pointing left (270);
+  - a 1200 print, bottom, pointing right (270).
+- **Each Smoke Blue is drawn over a print** (the overlap pixels are Smoke
+  Blue's), so it hangs under it.
+  - **The top one** clears its print's wire hung low: 650 mm to 200.
+  - **The middle one and the bottom print can't stack at all** where
+    drawn: each one's legs meet within about 60 mm of the other's edge. A
+    search over moves found 100 mm apart in all the least that clears. They
+    are 75 mm apart each, the Smoke Blue to the picture's left and the print
+    to its right, with the Smoke Blue at 800 mm to the print's 200.
+
+**Teal sunburst** (7.1 mm a pixel; the print 164 px, the files 1166 mm):
+- **The pieces:** a 1200 CL-05 Blue square print, with Designer Textile
+  Blue 6, FB2: a 600 left, a 900 right, a 600 below.
+- **The print is drawn over the left and right squares,** so it hangs under
+  them: 400 mm to 200 and 250.
+- **The bottom 600 is drawn over the print** and hangs under it, at 800 mm.
+  Where drawn, its centre is 129 mm from the print's edge, and it would have
+  had to hang about a metre down. It is 75 mm lower instead.
+- **Everything is 39 mm up** from where measured, to stay centred.
+
+**Moss circles** (7.3 mm a pixel, nominal, as the Sunburst):
+- **The pieces:**
+  - a 600 Designer Textile Green 5 FB2, top right;
+  - a 900 CL-01 Green print;
+  - a 600 Green 5 FB1, left;
+  - **a 900 Green 5 FB2, bottom right, labelled 600 but drawn 123 px** (as
+    the print's 124; the 600s are 81). It is built as a 900, as drawn.
+- **The left 600 is drawn over the print,** so it hangs under it, at 500 mm
+  to the print's 250. Nothing else touches.
+
+**A write to `presets.js` failed once** with a Windows "Invalid argument" at
+open, before anything was written. The file was checked intact and the
+same edits applied again from a saved script.
+
+**Verified:**
+- **verify, 15 new checks:** for each preset:
+  - the finishes;
+  - placed, finished, sized and turned as listed in one named group;
+  - every pair clear, centred by its outline;
+  - the overlaps and stacking as drawn;
+  - why each move (where drawn, no height works);
+  - mirrored.
+
+  Also: the Blue arrows point as drawn, and the Moss circles' bottom circle
+  is a 900. The cloud preset counts went from fifteen to eighteen, and the
+  Sunburst-duplicate check now counts Sunburst presets, not all of them.
+  Result: 6025 passed, 9 failed, the known 9.
+- **Break test:** 12 faults, caught 12 of 12, with the files on disk left
+  untouched:
+  - the Blue arrows: the middle Smoke Blue back where drawn; the top one
+    hung above its print, or unturned; a print in CL-05; not mirrored;
+  - the Teal sunburst: the bottom 600 back where drawn; the print hung above
+    the fabrics; the 900 as a 600;
+  - the Moss circles: the bottom one as labelled (600); the left 600 in FB2,
+    or hung above the print; renamed.
+- **In the browser** (`cloudBatch4.mjs`, on 5290), 13 checks, all passing:
+  - each card, clicked by its dot then the card, places its clouds as one
+    named group, turned as listed;
+  - every face has its picture;
+  - no page errors.
+
+  From below, all three match their pictures, each fabric in front of the
+  print it is drawn over.
+- **Seen in passing, not fixed here:** applying a tile preset makes the
+  brush that preset's first block (Wood ceiling: 12 × 11, 132 tiles) while
+  the quantity stays 16. Placing by hand afterwards, or after Clear all,
+  shows no Place ("132 tiles can't be placed"). `fitTileBrush` runs on a
+  quantity or size change and after a block is placed, not when a preset's
+  block is adopted.
+
+## Clouds: no white border, only the white edge
+
+**Asked:** "the clouds product(all of them) wont have a white border, only
+white edge".
+
+**What the border was** (`cloudEdgeProbe.mjs`, cap folder, all eleven files):
+- **Hexagons and triangles:** the flat lip at the top of the panel, facing
+  down, 8-15 mm wide on the hexagons and about 23-30 mm on the triangles. It
+  was soft white since "c should be white" (see *the panel's rim printed*,
+  above), so from below it was a white ring round the print.
+- **Circles and squares:** the backing disc's underside, where the disc
+  overhangs the panel by 9-19 mm.
+- **The edge proper** is the sides: the cap's sides on the hexagons and
+  triangles (2-6 mm, vertical), the disc's side (3-6 mm), and the triangle's
+  roll down over its lip's outer edge.
+
+**Done:**
+- **`splitCloudEdge`** gives the edge in three parts now: `rim`, `lip` (the
+  lips themselves) and `past` (what is past a lip). The old `top` was the lip
+  and what is past it together.
+- **The loader** puts the lip on the panel's own material, role `lip`, tagged
+  `cloudPanel` and not `cloudEdge`. Only `past` stays `EDGE_MAT`.
+- **The backing disc** (`splitUnderside`):
+  - **Its underside** is its top, turned over (winding and normals reversed)
+    and laid at the disc's bottom. The square files' own underside is a frame
+    with square inner corners round a panel with rounded ones. Printed, that
+    showed a white notch at each corner where the ceiling came through.
+  - **Mapped by the panel's plan,** kept from the panel as `cloudUVFrame`, so
+    a print runs on to it. `projectCloudUV` takes the frame as an optional
+    second argument.
+  - **On a circle, pulled in** to the panel's outline (`pullUVIntoCircle`,
+    `CIRCLE_UV_REACH` 0.5). A Cloud Series circle is a disc of artwork on a
+    paler square with a light ring at its edge, so the ring round the panel
+    came out pale with a dotted light line. The square's pictures are full
+    bleed, so a square is left alone, and a cloth on it carries on past the
+    outline.
+  - **Tagged `cloudFinish`,** role `underside`, not `cloudPanel`: the DXF
+    outline and the parts list still read the panel, not its backing. Its side
+    and top stay soft white, role `lining`.
+- **`useCloudParts`** paints `cloudPanel` or `cloudFinish`, not `cloudEdge`.
+  **The build preview** greys the same.
+- **The Cloud Series pictures are cropped 1.5% at every edge**
+  (`SERIES_EDGE_CROP`, the texture's repeat and offset):
+  - **Why:** every hexagon picture has a light one-pixel line at its edge
+    (measured on all 16, 0-4 px in), the triangles the same along their
+    sides with a pale blurred band outside, and the circles a light ring.
+    With the lip printed the panel runs to its outline, and that line showed
+    as a thin light border.
+  - **How far it keeps clear:** about 8 px on a triangle's slanted side and
+    18-21 px elsewhere. A full-bleed square loses about 18 mm of a 1200's
+    edge.
+
+**Checked in the browser** (`cloudNoBorder.mjs`, `squareLine.mjs`, cap
+folder, on 5290):
+- **The parts check, 29 of 29:** each shape at 1200, plus a circle and a
+  square at 600, in CL-05 Red:
+  - the rim and the lip, or the disc's underside, are on the face's material
+    with the print;
+  - the disc's side and top are `#f1eee8`;
+  - every white part is edge;
+  - no page errors.
+- **With a fabric and with Colour Core,** 19 of 19 each: Designer Textile
+  Rust 4 at 1200 and Colour Core Smoke Blue at 900.
+- **The pictures:**
+  - **From straight below,** no white ring round any shape.
+  - **From the side,** a thin white edge.
+  - **Close up:**
+    - the square's corner notch is gone;
+    - the circle's ring carries the print's radial lines out to its edge;
+    - the hexagon's flat sides (CL-01 Blue, CL-03 Green) have no light line;
+    - the fabric and the Colour Core run to the edge.
+
+**`verify.mjs`** (SOFT WHITE EDGES):
+- **The hand-built cushion** now gives rim 4, lip 2, past none. The rolled
+  one gives rim 2, lip 2, past 2; the sliver gives rim 4, nothing else. A cap
+  has no lip and nothing past.
+- **A hand-built disc** with a frame underside gives a full underside of 2
+  triangles: facing down, at its bottom, the board's whole area. A disc with
+  no top keeps its own underside.
+- **The underside's mapping:** mapped by a panel's frame, it reads past 0..1
+  by its overhang. Pulled into the circle it stops at 0.5 and leaves what is
+  inside alone. `cloudUVFrame` refuses a flat geometry.
+- **The code:** the loader's lip, `past` and disc; `useCloudParts` and the
+  build preview taking `cloudFinish`; the print crop.
+- **The eleven real files,** loaded as the app loads them, with `fetch`
+  served from the assets folder:
+  - **White seen from straight below:** none on a circle, square or hexagon;
+    0.62% and 0.41% on the triangles, their roll past the lip. With the lip
+    white again it is 6% on every hexagon and 20% on the triangles (the
+    first fault of the break test, below).
+  - **Every hexagon and triangle** has its lip.
+  - **Every circle's and square's** underside is the whole board, within 1%.
+  - **A circle's underside** reads no further out than 0.5.
+- **The older check** on the build preview's grey now expects `cloudFinish`.
+
+The result is 6033 passed and 9 failed, the 9 known.
+
+**Break test:** 14 faults, all 14 caught, with the files on disk left
+untouched:
+- the lip white again;
+- the lip folded in with what is past it;
+- the disc's underside white again;
+- the underside left as the file's frame;
+- the underside mapped by its own plan;
+- the circle's underside not pulled in;
+- the underside wound facing up;
+- the underside left at the top;
+- `useCloudParts` skipping `cloudFinish`;
+- the build preview leaving the underside coloured;
+- no print crop;
+- the crop too small (0.2%);
+- the pull-in reaching past the outline;
+- the underside tagged as panel, which would grow the DXF outline.
+
+**Not changed:**
+- The Pebble's edge band, still soft white.
+- The disc's top and the cap's sides, which can't be seen from below.
+
+## The camera stays put when the ceiling zone changes
+
+**Asked:** "when we are changing ceiling parameters at top , height width or
+length , dont let the camera move from wherever it is , cause i changed the
+height and camera moved to some other angle".
+
+**Why it moved:**
+- **The camera rig re-framed on every new ceiling.** It flies to Home whenever
+  the room's views change, and a new zone is a new room object. Only dragging
+  an edge asked it not to (`viewHeld`).
+- **The orbit's centre followed the height.** The orbit controls took
+  `target={[0, room.ceiling.y * 0.8, 0]}` as a live prop, so a new height put
+  the point the camera turns about back on the middle of the room.
+
+**Done:**
+- **`_applyZone`** (Width, Length, Ceiling height, and "reset to room") sets
+  `viewHeld: true`, as `resizeCeilingEdge` does.
+- **`roomFor`** (undo and redo) sets it when the same room comes back with
+  another zone. Another room coming back still frames the view, as choosing a
+  room does.
+- **`three/Scene.jsx`:** the orbit's starting centre is taken once
+  (`orbitStart`, in `useState`). The rig sets it from then on, and the Ortho
+  swap carries it across itself.
+- **Home** frames the ceiling as before.
+
+**Checked in the browser** (`viewHold.mjs`, cap folder, on 5290), 8 of 8:
+- The camera was set at an odd angle off to one side.
+- The Width box typed to 8000, Length to 3500, and Ceiling height (with
+  Walls on) to 3600: the ceiling changed each time and the camera's position
+  and target moved 0.
+- Undo, Redo and "reset to room": the camera moved 0 each time.
+- Home: it still moved, 6.6 m, to frame the ceiling.
+- No page errors.
+
+**`verify.mjs`** (UNDO AND REDO IN THE BAR): the old check that an undone
+zone change frames the view is now that it holds. New checks:
+- The view holds for Width, Length and Height typed, reset to the room,
+  undone and redone.
+- Another room coming back on undo still frames the view.
+- The orbit's centre is taken once, not as a live prop.
+
+The result is 6036 passed and 9 failed, the 9 known.
+
+**Break test:** 4 faults, all 4 caught, with the files on disk left
+untouched:
+- the boxes re-framing again;
+- an undone zone re-framing again;
+- an undone room held too;
+- the orbit's centre following the height again.
+
+**Not changed:**
+- **The shared Cloudflare link** serves a build made before this. It shows
+  the change only after `npm run share` is run again, which gives a new link.
+
+## Measure in a group: from the model clicked
+
+**Asked:** "suppose there are some models in a group and i click on a model
+among them , the distance shown is still from the first one".
+
+**Why:**
+- **A click on a member selects the whole group** (`select` in
+  `lib/store.js`), in the group's own order.
+- **The anchor is the last of the selection.** `selectedId` is "the last
+  thing clicked" (`sel`), so it was whichever member came last in that order,
+  not the one clicked.
+- **Measure measures from the anchor** (`three/Dimensions.jsx`), so the
+  distances stayed on that one member whichever was clicked.
+
+**Done:**
+- **`select`** puts the clicked member last, so it is the anchor. This holds
+  for a plain click and a shift-click.
+- **Unchanged:** the whole group is still selected, alt-click still takes the
+  one member alone, and a marquee has no clicked member, so it keeps the
+  group's order.
+- **The README's Measure section:**
+  - says so;
+  - no longer says Measure is for baffles only (it covers every product, as
+    the README says elsewhere).
+
+**Checked in the browser** (`groupMeasure.mjs`, cap folder, on 5290), 8 of 8:
+- **Setup:** three 900 circles in a row, placed as one group, seen from
+  below.
+- **Each one clicked on screen in turn:** each became the anchor with all
+  three still selected. The distances followed:
+  - the first showed its gap to the second;
+  - the middle one showed both gaps;
+  - the last showed its gap to the middle one.
+- **No page errors.**
+
+**`verify.mjs`:**
+- **GROUPS:**
+  - the member clicked is the anchor, by click or shift-click, with the group
+    still selected;
+  - the distances from two members differ;
+  - Measure draws from the anchor.
+- **Two older checks** expected the group in its placed order. They now
+  compare the members in any order and check that the one clicked is the
+  anchor.
+- **Result:** 6039 passed and 9 failed, the 9 known.
+
+**Break test:** 3 faults, all 3 caught, with the files on disk left
+untouched:
+- the group back in its own order;
+- the clicked member put first instead of last;
+- Measure drawing from the first selected.
+
+## An info button in the X × Y
+
+**Asked:** "add info button in X Y section".
+
+**Before:** the X × Y's explanation was the label's tooltip (`help`). It shows
+only to a mouse resting on the label: not on a tablet, and not to anyone who
+doesn't think to hover.
+
+**Done:**
+- **`InfoToggle`** (`ui/bits.jsx`): a small round ⓘ at the end of the row of
+  boxes. Pressed, it shows a short list under the row; pressed again it shuts
+  it.
+  - It's a real button, named "About Clouds X × Y" and so on, with
+    `aria-expanded` and `aria-controls`.
+  - `isChoice` skips `data-info-button`, so pressing it doesn't count as
+    choosing, and the X × Y stays open.
+- **In every X × Y:**
+  - `ui/XYField.jsx`, for clouds, baffles, Fly and Pebble;
+  - `ui/TileFields.jsx`, the tiles' own.
+- **The words, `xyInfo(type)` in `lib/xy.js`,** one short sentence a line:
+  - what X and Y are, with an example (4 × 2 for tiles, the first block a
+    600 × 600 may be), and the limits (1 to 12, or 16 for tiles);
+  - how the pieces sit: edge to edge, a baffle run's fin spacing, or a tile
+    block's true module;
+  - that they land as one group, which Ungroup frees;
+  - that Enter in Y sets the count and moves on;
+  - what the two Fill buttons do;
+  - for tiles, the count rules, read from `TILE_COUNT_RULES` and
+    `TILE_SIZES`, and the Quantity.
+- **The tooltip** on the label stays as it was.
+
+**Checked in the browser** (`xyInfo.mjs`, cap folder, on 5290, 1400 × 900),
+13 of 13:
+- **Each product** (clouds, baffles, Fly, Pebble, tiles; the baffles' form
+  answered from a preset, as it shows one question at a time): a real click
+  opens 5 lines (6 for tiles), the X × Y stays open, and a second click
+  shuts it.
+- **Keyboard:** Tab from Y reaches the ⓘ and Enter opens it. Enter in Y still
+  sets the count and shuts the section.
+- **No page errors.**
+- **The pictures:** the list reads cleanly in the 320 px sidebar, between the
+  boxes and the Fill buttons. "3 × 2" and "1 to 12" are kept on one line
+  (non-breaking spaces).
+
+**`verify.mjs`** (THE X × Y: AN INFO BUTTON), 5 checks:
+- **The words, per product:** each type's explanation; the baffles' fin
+  spacing and not "edge to edge"; the tile rules matching the tiles' own
+  table; an unknown type gets none.
+- **The code:** the ⓘ wraps the boxes in both fields; the button's name,
+  `aria-expanded` and `aria-controls`; the Steps form not taking it as a
+  choice.
+
+The result is 6044 passed and 9 failed, the 9 known.
+
+**Break test:** 7 faults, all 7 caught, with the files on disk left untouched:
+- no explanation in the products' X × Y;
+- the clouds' explanation on the tiles;
+- the button shutting its section;
+- no `aria-expanded`;
+- baffles said to sit edge to edge;
+- a wrong tile minimum typed in;
+- the Fill line dropped.
+
+**Seen in passing, not changed:** Space doesn't press a focused button
+anywhere in the configurator: the hold-Space-to-pan shortcut (`App.jsx`)
+takes the key and prevents its default for every element but a text field.
+Enter works. This isn't from this change, and changing it would make Space
+over a focused toolbar button press the button rather than pan.
+
+## The presets scaled to the screen, and a note on the hardware
+
+**Asked:**
+- From the testers' notes, formalised: "Add an information note explaining
+  how the real suspension hardware will differ from what is shown on
+  screen". Then: "it will be on the right bottom", on a screenshot with that
+  corner marked.
+- "can you scale the preset layout thing based on screen size . for example
+  - it should not appear very small on big screeen sizes , it should scale
+  according to screen sizes".
+
+**The presets, before:** drawn at one size on any screen, 92 px cards in a
+490 px strip. On the screenshot's 1430 px canvas that's a third of its width.
+
+**Done, the presets:**
+- **`presetScale(w, h)`** (`lib/dial.js`) works out the scale:
+  - 1 up to a 1060 × 600 canvas;
+  - above that, the canvas's tighter side over that base;
+  - at most 1.8, and never below 1.
+- **`PresetCarousel` applies it:**
+  - it measures the canvas with a ResizeObserver;
+  - it scales a box of its own inside the strip (`data-preset-drawn`), from
+    its foot, with no transition. On the strip itself, the slide's
+    transition eased every resize in, a grow on each load, and the strip was
+    measured mid-way.
+  - **The strip:**
+    - it is laid out `(100% − 24px) / k` wide, so drawn it still fits;
+    - it is sent away in Preview by `100% × k + 24px`;
+    - it is reported to `presetStrip` as drawn, and again on a change of
+      scale (a transform is not layout, so a ResizeObserver misses it).
+- **A drag** turns the dial by the card spacing as drawn, measured at the
+  drag's start, so the card stays under the pointer.
+- **Fixed heights that assumed the strip's old size:** the tiles' minimum
+  (`bottom-[150px]`) and the single-Fly notes (`bottom-28`) now sit just
+  above the strip as drawn (`aboveStrip` in `lib/bom.js`), or at those
+  heights while it isn't drawn.
+
+**Done, the hardware note (`ui/HardwareNote.jsx`):**
+- **Where:** over the bottom-right of the canvas, once something is placed.
+  It shows in Preview too.
+- **Folded:** a chip, "ⓘ Hardware shown is indicative".
+- **Pressed:** "About the hardware" opens above it, in three lines:
+  - the suspension drawn is a guide, not the exact hardware supplied;
+  - the real hardware's type, length, finish and fixing points depend on the
+    product, the ceiling and the site;
+  - confirm the specification with UniVicoustic before ordering or
+    installing.
+- **Placement:** in the corner beside the presets where they leave it 200 px
+  (`NOTE_W`), else lifted above them (`notePlace`). The bill of materials
+  works the same way in the other corner.
+- **The wording** is mine, from what the configurator draws. Change it in
+  `HARDWARE_NOTE` if the real specification process says otherwise.
+
+**Checked in the browser** (`presetScale.mjs`, cap folder, on 5290), 22 of
+22, at 1280 × 720, 1920 × 1080 and 2560 × 1440:
+- **Scale:**
+
+  | Window | Scale | Middle card |
+  |---|---|---|
+  | 1280 × 720 | 1 | 105 px |
+  | 1920 × 1080 | 1.51 | 158 px |
+  | 2560 × 1440 | 1.8 | 189 px |
+
+  That's 104.9 px per unit of scale each time.
+- **The strip:** it fits the canvas 12 px clear a side, stands on its foot,
+  and is reported as drawn.
+- **The note:** none before anything is placed. Then it's in the
+  bottom-right corner, clear of the strip at every size. Pressed it opens
+  its three lines inside the canvas; pressed again it shuts.
+- **A drag** of one card's width as drawn (110, 166 and 198 px) turns the
+  dial exactly one card.
+- **In Preview** the strip goes wholly below the canvas.
+- **No page errors.**
+
+**`verify.mjs`:**
+- **New section** (THE PRESETS SCALED TO THE CANVAS, AND A NOTE ON THE
+  HARDWARE), 8 checks:
+  - the scale at known sizes and its limits;
+  - the measuring, the inner box, the width and the slide away;
+  - the drag;
+  - the two notices above the strip;
+  - the note's place, its rule, and its words and button.
+- **Four older checks** read the strip's old classes and measuring. They now
+  read the new ones and still guard the same things.
+
+The result is 6052 passed and 9 failed, the 9 known.
+
+**Break test:** 12 faults, all 12 caught, with the files on disk left
+untouched:
+- never scaled;
+- scaled below 1 too;
+- the drawn box not scaled;
+- the width not divided by the scale;
+- sent away by its unscaled height;
+- the drag by the unscaled spacing;
+- the strip measured unscaled;
+- the tiles' minimum at a fixed height again;
+- the note on an empty ceiling;
+- the note bottom-left;
+- the note never lifted;
+- its open state not announced.
+
+## The logo, a home button with a house
+
+**Asked:** "make the univicoustic logo a home button". The logo already opened
+the product screen (decided earlier as the way back to it), but testers
+hadn't known it could be pressed ("UniVicoustic should have home button").
+Asked where Home should go, the answer was "ok incorporate a home icon
+besides the logo too then". So it goes where it went, and now looks like a
+home button.
+
+**Done** (`ui/TopBar.jsx`, `ui/bits.jsx`):
+- **`HomeIcon`**, a house drawn like the pencil and undo icons, in a 32 px
+  outlined square left of the wordmark. It's inside the same button, so the
+  house and the wordmark are one control.
+- **The button** is titled "Home — choose a product", and its accessible
+  name begins "Home:".
+- **On hover** the house turns the accent colour on a light fill, and the
+  wordmark fades a little.
+- **On keyboard focus** the ring is as before.
+- **Unchanged:** it opens the product screen (`openLanding('logo')`), and
+  the ceiling is kept.
+
+**Worth knowing:** the house under the view cube on the right is the camera's
+Home (it frames the ceiling). Two houses now mean two different homes; they
+sit at opposite ends of the screen.
+
+**Checked in the browser** (`logoHome.mjs`, cap folder, on 5290), 5 of 5:
+- the house is left of the wordmark, inside the button, 32 px square;
+- on hover it takes the accent colour;
+- a real click on the house, and one on the wordmark, each open the product
+  screen with the ceiling kept;
+- no page errors.
+
+The pictures show it in the light theme, hovered, and in the dark theme.
+
+**`verify.mjs`** (THE LOGO, A HOME BUTTON), 2 checks: the house in the
+button, which still opens the product screen, with its title and name; and
+the hover and focus styles.
+
+The result is 6054 passed and 9 failed, the 9 known.
+
+**Break test:** 4 faults, all 4 caught, with the files on disk left
+untouched:
+- no house;
+- the logo doing nothing;
+- no hover highlight;
+- not called Home.
+
+## Reset settings: the form back to blank, the ceiling kept
+
+**Asked:** "Add an option to reset settings. , like reset to nothing , but
+DOESNOT clears up the ceiling" (from the testers' notes: "Reset settings").
+
+**Done:**
+- **The store:**
+  - **`resetBrush()`** sets the brush back to `emptyParamsFor(type)`, as the
+    product starts. It bumps `brushResets` and returns the answers it took
+    away. On a blank form it does nothing and returns null.
+  - **A part-placed batch of single flies** goes through `_batchGuard` first,
+    as changing product does.
+  - **`restoreBrush(type, params)`** is its Undo, on the same product only.
+- **The sidebar** (`ui/LeftPanel.jsx`):
+  - **The link:** "Reset settings" at the right of the product panel's
+    header, styled like the zone's "reset to room". It's off while nothing is
+    chosen.
+  - **The note:** pressed, it leaves "Settings reset. The ceiling is
+    unchanged. Undo" over the form. The form's answers aren't in the undo
+    history, so this is the only way back. It goes after ten seconds, on
+    another product, or once an answer is given (Undo would overwrite it).
+  - **The form** starts again from its first question: `Steps`' `resetKey`
+    is now the product and `brushResets`.
+- **Left as it is:** everything placed, the ceiling zone, the selection, the
+  undo history and the view. Clear all still empties the ceiling.
+
+**Checked in the browser** (`resetSettings.mjs`, cap folder, on 5290), 6 of 6:
+- **Before:** 4 clouds placed from a 2 × 2 of CL-05 Red 900 circles, and the
+  link on.
+- **Pressed:**
+  - the form went blank (Shape "Choose…", the X × Y 1 × 1);
+  - the 4 clouds and the 6000 × 5000 zone were untouched;
+  - the note showed and the link went off.
+- **Undo** put every answer back.
+- **After a fresh reset,** a new answer took the note away.
+- **No page errors.**
+
+**`verify.mjs`:**
+- **New section** (RESET SETTINGS), 8 checks:
+  - the blank, the answers handed back, and the counter;
+  - the ceiling, zone, selection and undo history untouched;
+  - nothing to reset on a blank form;
+  - Undo, on the same product only;
+  - every product's own blank;
+  - the single-Fly batch asking first;
+  - the sidebar's link and its note.
+- **Two older checks** read `<Panel title={` and `resetKey={brush.type}`. They
+  now read the panel with its new `right` slot, and the new key.
+
+The result is 6062 passed and 9 failed, the 9 known.
+
+**Break test:** 7 faults, all 7 caught, with the files on disk left untouched:
+- the ceiling cleared too;
+- the answers left;
+- the fly batch ignored;
+- Undo onto another product;
+- the form not started again;
+- the link on with nothing chosen;
+- Undo offered after a new answer.
+
+## The house beside the logo, removed
+
+**Asked:** "remove the home button", the turn after the house went in beside
+the logo (*The logo, a home button with a house*, above).
+
+**Done:**
+- **The house is gone:**
+  - `HomeIcon` is gone from `ui/bits.jsx`.
+  - Its square is gone from the logo button in `ui/TopBar.jsx`.
+- **The logo button is as it was before:**
+  - title "Choose a product", and its old accessible name;
+  - its hover fade;
+  - it opens the product screen, with the ceiling kept.
+- **Not touched:** the camera's Home under the view cube (it frames the
+  ceiling).
+
+**Checked in the browser** (`logoPlain.mjs`, cap folder, on 5290), 3 of 3: no
+house, the logo's title as before, a click on it opening the product screen
+with the ceiling kept, and no page errors.
+
+**`verify.mjs`:** the section THE LOGO, A HOME BUTTON is now THE LOGO: NO
+HOUSE BESIDE IT, 1 check (no house, the logo as it was). The older "the logo
+opens it again" still passes. The result is 6061 passed and 9 failed, the 9
+known.
+
+**Break test:** 2 faults, both caught, with the files on disk left untouched:
+- the house's marker back on the logo;
+- the logo doing nothing.
+
+## Several selected move together
+
+**Asked:** "if multiple are selected ,they will move together" (from the
+testers' notes: "When a group (not an actual group) is selected, it should
+all move together").
+
+**Before:**
+- A press on a set called `select`, which replaced the selection with that
+  set (or its group) before the drag began. So grabbing one of several
+  selected dropped the rest.
+- The drag itself moved a whole selected group, but never a loose selection.
+
+**Done** (`lib/store.js`):
+- **`select(id, { press })`:** a press on one of several selected keeps them
+  all, the one pressed the anchor, and marks `pressHeld`. Every product's
+  set passes `press: true` on pointer-down (`BaffleSet`, `CloudSet`,
+  `FlySet`, `PebbleSet`, `TileSet`).
+  - **Unchanged:** Shift (toggling), Alt (singling one out), a press on a set
+    not selected, and every other caller of `select`.
+- **`dragSet(id)`** is one rule for what a drag moves: everything selected
+  when several are and this one is among them (a whole group selected is
+  that case), else the set alone.
+  - `beginDrag` remembers that lot.
+  - `dragTo` moves it by one delta on the coarsest snap step among them,
+    through `moveItems`.
+- **`moveItems(ids, di, dj)`** is `moveGroup`'s body for any list of sets:
+  all or none, the ceiling edge holding even under `force`. `moveGroup` now
+  calls it.
+- **`endDrag`:**
+  - A press kept for a drag that moved nothing was a click, so it narrows to
+    the set pressed.
+  - A lot let go over a set not selected goes back together, as a group's
+    did.
+
+**Checked in the browser** (`multiDrag.mjs`, cap folder, on 5290), 6 of 6:
+- **Setup:** three clouds placed one by one, not grouped. A click on the
+  first and a Shift-click on the second selected both.
+- **The drag:** a real mouse drag on the first moved both by the same
+  1000, −600 mm; the third stayed, and both stayed selected.
+- **A plain click** on the second then narrowed to it, nothing moving.
+- **Ctrl+Z** put both back in one step.
+- **No page errors.**
+
+**`verify.mjs`** (GROUPS), 9 new checks:
+- the press keeping the selection;
+- one delta for the lot, and nothing else moving;
+- one undo step;
+- a click narrowing;
+- a press on an unselected set, alt-press, and plain `select` all as before;
+- a group and a loose set together;
+- snapped back off a set not selected;
+- every product passing `press`.
+
+The result is 6071 passed and 9 failed, the 9 known.
+
+**Break test:** 7 faults, all 7 caught, with the files on disk left untouched:
+- a press narrowing as before;
+- the drag moving only the one pressed;
+- a click not narrowing;
+- alt-press keeping the many;
+- the lot carried off the ceiling;
+- the clouds' press without `press`;
+- the tiles' press without `press`.
+
+## No overflow: the page is the window, and the top bar fits it
+
+**Asked:** on a screenshot of Preview with white under the view, "see this ,
+overflowing , check the horizontal and vertical overflow and fix".
+
+**Found** (`overflowProbe.mjs` and `headerProbe.mjs`, cap folder, on 5290):
+- **Vertical:** in Preview the layout presets slide down out of the canvas,
+  and nothing between them and the page clipped them. So the page grew below
+  the window: 1314 px in a 1080 window, 935 in 768, 842 in 700. It scrolled,
+  white under the view.
+  - It grew more once the presets were scaled to the screen, since they're
+    sent down by their height as drawn. Before that it was still about
+    150 px.
+- **Horizontal:** the top bar's buttons needed about 1400 px. The bar scrolls
+  rather than reflows, so below that it scrolled sideways, its last buttons
+  cut off:
+
+  | Window | Bar over by |
+  |---|---|
+  | 1366 | 31 px |
+  | 1280 | 44 px |
+  | 1024 | 300 px |
+
+  That matches the earlier screenshot, where "Wall" and "Sign in" were cut
+  and a scrollbar showed under the bar.
+- **Fine already:** the sidebar's own content scrolls inside it.
+
+**Done:**
+- **`App.jsx`:** the row under the top bar (the sidebar and the canvas) is
+  `overflow-hidden`. What slides out of view stays out of the page.
+- **`ui/TopBar.jsx`:** the bar's labels fold.
+  - **Below 1440 px** (`WIDE_LABEL`): Spin, Measure, Preview and Walls show
+    their icons alone, each with an `aria-label` and its tooltip as before.
+  - **Below 1200 px** (`MID_LABEL`, `MID_ONLY`): the "N placed" count goes
+    (the bill of materials shows Units). The theme button is a moon or sun,
+    with its name, Save draft is "Save", and Copy link is "Link".
+  - **"Wall configurator"** still folds to "Wall" below 1320 px, as before.
+
+**Measured after:**
+- **The page:** it is exactly the window at 1920 × 1080, 1366 × 768,
+  1280 × 720 and 1024 × 700, in Preview and out. In Preview at 1920 it
+  scrolls by 0.
+- **The top bar** fits at 1024, 1280, 1366, 1440, 1600, 1920 and 2560 px.
+- **The pictures:** the bar at 1920 (all words), 1366 (view buttons as
+  icons) and 1024 (short words too), and Preview at 1920 filling to the
+  window's bottom.
+- **No page errors.**
+
+**`verify.mjs`:**
+- **New section** (NO OVERFLOW), 3 checks: the clip; the four view buttons'
+  folding and their names; the 1200 px folds.
+- **Two older checks** read the Walls label and the row's classes. They now
+  read the new markup.
+
+The result is 6074 passed and 9 failed, the 9 known.
+
+**Break test:** 5 faults, all 5 caught, with the files on disk left untouched:
+- the row unclipped;
+- Spin's word always shown;
+- Preview icon-only with no name;
+- the labels folding at the wrong width;
+- Copy link never shortened.
+
+**Worth knowing:**
+- **Popups:** a popup inside the sidebar or the canvas that reached past the
+  window's edge is now cut there rather than growing the page. The bar's own
+  menus (Download, Save draft, the account) are portalled or in the bar, so
+  they're not affected.
+- **Narrower than 1024 px,** the bar would still scroll sideways.
+
+## The Silhouette grid's reveal, black
+
+**Asked:** on a close-up of a tile's white border, "The border has a thin
+line running in middle of it, its slightly dark, we have to make it darker,
+make it black. let me know if u can see it".
+
+**What the line is** (`gridProbe.mjs`, `revealPick.mjs`, cap folder, on 5290):
+- **It's Silhouette's reveal.** The rails' shapes, measured from below:
+  - Tegular 24 and 15 mm: a flat flange, with no line in it.
+  - Silhouette: a 3 mm slot down the middle of its 14.7 mm rail.
+- **What fills the slot:** a raycast across a white Silhouette rail hits
+  `Rail5`, a strip of its own (24 vertices, about 3 mm wide) lying in the
+  slot. The file has 8 grid meshes: 4 rails and 4 strips.
+- **The fault:** the strips were tagged grid like the rails, so
+  `useTileBlock` drew them in the grid's colour. On a white grid that was
+  white, seen only as a faint grey line where the strip sits a hair proud.
+  The README already called them "thin black reveal strips", so black is
+  what they were meant to be.
+- **A first attempt** split the slot's walls and floor off each rail and drew
+  those black. It changed nothing on screen: the strip hides them. It was
+  replaced.
+
+**Done** (`lib/tiles.js`):
+- **`revealStrips(rails)`** finds them by shape, not by name: a grid piece no
+  wider across than 6 mm (`REVEAL_MAX_M`), inside a wider rail on the same
+  edge.
+- **The loader, once each rail knows its edge,** gives the strips
+  `REVEAL_MAT` (#050505), sets `tileGrid` false (so the grid's colour leaves
+  them alone) and `tileGridReveal` true. They keep `railSide`, so a field
+  drops each with its rail.
+- **It reports** `reveals` on the built model.
+
+**Checked in the browser** (`revealCheck.mjs`, cap folder), 5 of 5 on screen:
+- **Silhouette on a white grid:** rails `#f2f2ee`, reveals `#050505`.
+- **Silhouette on a black grid:** rails `#0b0b0b`, reveals `#050505`.
+- **Tegular 15 and 24 on white:** no reveal.
+- **No page errors.**
+- **Not done in the browser:** a sixth check, counting per model through a
+  module imported afresh in the page, found no models there. It's done in
+  verify on the real files instead.
+- **The pictures:** close, at a slant and from further, the white
+  Silhouette rail shows a thin black line down its middle. The black grid and
+  the Tegular grids are as they were.
+
+**`verify.mjs`** (THE SILHOUETTE GRID'S REVEAL, BLACK), 4 checks:
+- **Hand-built:** the strip inside a wider rail on its edge is found. A plain
+  rail, and a narrow piece on another edge, are not.
+- **The colour:** black, every channel under 0x10.
+- **On the six real files, loaded as the app loads them:**
+  - each Silhouette model (600 × 600 and 1200 × 600) has its 4 strips black,
+    untagged as grid, on their rail's edge;
+  - no Tegular model has any;
+  - each keeps its 4 grid rails.
+- **The code:** marked after the rails know their edges.
+
+The result is 6078 passed and 9 failed, the 9 known.
+
+**Break test:** 5 faults, all 5 caught (after tightening two checks), with
+the files on disk left untouched:
+- the strip left in the grid's colour;
+- any narrow piece taken for a reveal;
+- the width limit so wide the Tegular rails were taken;
+- the reveal grey;
+- none marked.
+
+The first run missed two. The hand-built stray piece wasn't narrow across
+its own edge, and the colour was checked against the module's own constant.
+Both checks were tightened.
+
+## The reveal strips stop at the corner
+
+**Asked:** on a screenshot of a block's corner, "the corners dont overextend
+, , get it?".
+
+**Why they did:**
+- **The strips are full length.** Each reveal strip runs the whole length of
+  its rail, and a rail runs out to the far edge of the rail across it. So at
+  a block's outer corner, and along its edges where an inner line meets the
+  edge, each strip stood past the strip it meets: a black stub out to the
+  white rail's edge.
+- **Per tile:** a placed block is laid as its tiles, each its own piece
+  drawing its whole frame, so a tile can't tell an outer corner from an inner
+  one on its own.
+- **Inside a block** the next tile's strip carries the line on, so there's
+  no stub there.
+
+**Done:**
+- **`revealTrim(strips)`** (`lib/tiles.js`) measures, at load, how far each
+  strip runs past the outer edge of the strip across it at each end. It's
+  about 6 mm (3–10 mm on both Silhouette files) and is kept on the model as
+  `revealTrim`. A Tegular model has none.
+- **`revealEnds(item, items, g)`** (new `lib/tileReveal.js`) says which of a
+  tile's own sides another tile carries the line on past:
+  - the other tile must be on the same grid and abut that side;
+  - the sides are read in the tile's own frame, turned by its rot;
+  - `revealEndsKey` gives the answer as a short key for a store selector.
+- **`useRevealTrim(block, model, key)`** (`three/useTileBlock.js`):
+  - **What it cuts:** on each copy at the field's edge (copies now carry
+    `fieldAt`, and the block its `field` size), the strips' outward ends are
+    cut back by `revealTrim`, wherever nothing carries the line on.
+  - **How:** each strip mesh is scaled and moved along its length. The
+    geometry stays shared.
+  - **When:** `TileSet` asks only for a grid that has a reveal, and the cut is
+    redone when a neighbour comes or goes.
+
+**Checked in the browser** (`revealCorners.mjs`, cap folder, on 5290), 3 of
+3 on a white Silhouette 4 × 2 block (eight tiles):
+- **No overhang:** no strip runs past the strip across it at the block's edge
+  (0.00 mm either way).
+- **The centre:** the inner lines still overlap across the crossing.
+- **No page errors.**
+- **The pictures** (1× and 6×): the outer corner is a clean L, the edge a
+  clean T, the centre a +.
+- **The tiny light specks** at the inside of each junction aren't holes. A
+  raycast from below finds only black strip inside the line, and white rail
+  just beyond its inner edge. They're a sub-millimetre lip in the white rail
+  where its slots meet, in the model, and left as they are.
+
+**`verify.mjs`** (THE SILHOUETTE GRID'S REVEAL, BLACK), 4 more checks:
+- **The trims on the real files:** 3–10 mm on Silhouette, none on Tegular.
+- **A 4 × 2 block as eight tiles:**
+  - a corner tile carries on only inward ('0101', '1010');
+  - an edge tile on three sides.
+- **Another grid and a turn:** a neighbour on another grid doesn't count, and
+  a turned tile reads its own sides.
+- **The code:** the cut only at the field's edge where nothing carries on,
+  scaled along the strip's length, and `TileSet` asking.
+
+The result is 6082 passed and 9 failed, the 9 known.
+
+**Break test:** 7 faults, all 7 caught, with the files on disk left untouched:
+- no trim measured;
+- a trim of nothing;
+- every side said to carry on;
+- a tile on any grid counted;
+- the turn ignored;
+- every copy cut, not only the field's edge;
+- the tile never asking.
+
+## The Silhouette reveal: white on a black grid
+
+**Asked:** "now if the grid color is black , it will be white lines ,
+silhoutte only ok". The reveal had just been made black on either colour.
+
+**Done:**
+- **`revealColourFor(gridColour)`** (`lib/tiles.js`): `REVEAL_COLOUR`
+  (#050505) on a white grid, and the white grid's own white (#f2f2ee) on a
+  black one. An unanswered grid colour is the default, black, so its reveal
+  is white.
+- **`useTileBlock`:**
+  - Each field has its own `revealMat`, put on the copies' reveal strips
+    (the loader's shared black stays the model's default).
+  - The grid colour effect in `useTileFinishes` sets it with the rails'
+    colour, so changing a block's grid colour repaints both. It's freed with
+    the block.
+  - **Where it shows:** the ceiling, the focus editor and the build preview
+    all go through `useTileFinishes`.
+- **Silhouette only,** as asked: only Silhouette has reveal strips.
+
+**Checked in the browser** (`revealCheck.mjs`, cap folder, on 5290):
+- **Silhouette on a white grid:** rails `#f2f2ee`, reveals `#050505`.
+- **Silhouette on a black grid:** rails `#0b0b0b`, reveals `#f2f2ee`.
+- **Tegular 15 and 24:** no reveals.
+- **A placed block switched from a white grid to a black one:** its eight
+  tiles' reveals went from black to white.
+- **No page errors.**
+- **The picture:** a black rail with a white line down its middle.
+- **Not working in the browser:** the per-model count through a freshly
+  imported module still reads no models there. It's covered by verify on the
+  real files.
+
+**`verify.mjs`:**
+- **2 new checks:**
+  - the colour rule, both ways and unanswered;
+  - the block's own reveal material, on the strips, set with the grid
+    colour, and freed.
+- **1 older check** ("a field draws every rail in its one grid material")
+  now allows `revealMat` beside `railMat`.
+
+The result is 6084 passed and 9 failed, the 9 known.
+
+**Break test:** 4 faults, all 4 caught, with the files on disk left untouched:
+- black on a black grid too;
+- the reveal not repainted with the grid colour;
+- the strips left on the loader's black;
+- an unanswered grid giving a black reveal.
+
+## 600 × 600 tiles in multiples of 8
+
+**Asked:** "600x600 ceiling tiles will have tiles in multiples of 8 and 1200
+ones in multiples of 4".
+
+**Before:** the ceiling's total of 600 × 600 tiles was 8 at least, in fours
+(8, 12, 16 …). 600 × 1200 was already 4 at least, in fours.
+
+**Done:**
+- **`TILE_COUNT_RULES['600x600']`** is `{ min: 8, step: 8 }` (`lib/tiles.js`).
+  `TILE_COUNT_STEP` follows. 600 × 1200 is unchanged.
+- **Everything built on the rule follows from it:**
+  - **The checks** (`tileCountAllowed`, `tileTotalOk`, `tileFirstBlock`), so
+    with 8 up the next 600 × 600 block is 8 or 16 (a 2 × 4, not a 2 × 2). With
+    7 up (one deleted), one tile brings it back to 8.
+  - **The quantity** (`tileQuantity`): steps of 8, a typed 10 becomes 16; of
+    600 × 1200 it's 12.
+  - **The block fitted to what's left** (`tileBlockFit`).
+  - **The reminder after a delete** (`tileShortfall` and `TileMinimum`).
+- **The words name the size's step** rather than "in fours":
+  - `tileCountRuleText`, e.g. "the ceiling's tiles of 600 × 600 go in
+    multiples of 8 — with 8 up, a block of 8, 16, 24 …";
+  - the reminder: "(8 at least, in multiples of 8)", with `tileShortfall`
+    now giving each size's `step`;
+  - the Quantity's and the Tiles X × Y's help;
+  - the X × Y ⓘ's tiles line (`xyInfo`).
+- **Still exempt:** a range whose file is already a block, the Fill buttons
+  and the tile layout presets. They lay their own blocks, as before.
+
+**Worth knowing:** a ceiling saved with, say, 12 tiles of 600 × 600 now shows
+the reminder "place 4 more to continue", since 12 isn't a multiple of 8.
+
+**Checked in the browser** (`tileEights.mjs`, cap folder, on 5290), 5 of 5:
+- **The Quantity's +:** 16 → 24 for 600 × 600, and 16 → 20 for 600 × 1200.
+- **A typed 10:** 16 for 600 × 600 and 12 for 600 × 1200.
+- **Placing 600 × 600:**
+  - a 2 × 4 placed;
+  - then a 2 × 2 refused, the X × Y saying "4 tiles can't be placed: the
+    ceiling's tiles of 600 × 600 go in multiples of 8 — with 8 up, a block
+    of 8, 16, 24 …";
+  - then a 2 × 4 placed, 16 up.
+- **Four deleted:** "Ceiling tiles: 12 of 600 × 600 on the ceiling — place 4
+  more to continue (8 at least, in multiples of 8)".
+- **No page errors.**
+
+**`verify.mjs`:** 19 checks wrote out the old "in fours" for 600 × 600. Each
+was rewritten for multiples of 8, keeping what it guards:
+- the counts allowed from 0, 4, 7, 8 and 13 up;
+- the words;
+- the reminder, with its step;
+- the store flow: with 8 up a 2 × 2 is refused and a 2 × 4 goes up; a
+  printed 2 × 4; the deletes down to the reminder and back;
+- the quantity's steps;
+- the block fit (the 4 × 3 example is now a 600 × 1200 one);
+- a "no room to duplicate" block of 16, not 20.
+
+Two checks pinned that the rule also gives 600 × 1200 "4 at least, in
+multiples of 4". The result is 6084 passed and 9 failed, the 9 known.
+
+**Break test:** 5 faults, all 5 caught, with the files on disk left untouched:
+- 600 × 600 back in fours;
+- 600 × 1200 in eights too;
+- the words still saying fours;
+- the reminder without its step;
+- the X × Y ⓘ saying one step.
+
+## Statement Solution: View in detail, each design seen from below
+
+**Asked:** "Stattement solutions need a view in detail where each has a
+pictoral reference of it shown of what the statement solution would look like
+in the bottom view".
+
+**Before:** the Preset field showed each design as a swatch split into its
+textures, with no way to see how they fall on the wings or pebbles.
+
+**Done:**
+- **`ui/StatementViewer.jsx`**, opened by "View in detail" under the Preset
+  field (`StatementDetailButton`), for the Fly and the Pebble:
+  - **Every design a card:** its picture from below, its name, "Fly 8" or
+    "8 pebbles", and how many textures.
+  - **Choosing:** a click chooses it (the same `onChange({ preset })` the
+    swatches make), and the viewer stays open until Done, the ×, Escape or a
+    click outside. Tab stays inside it.
+  - **Modelled on the Cloud Series viewer.**
+- **`lib/statementShots.js`, the pictures:**
+  - **`statementScene(type, params, room)`:** the room's ceiling cut to the
+    one assembly, with 120 mm round it in whole grid steps, and the assembly
+    centred in it. A design longer than it is wide (a Fly 8) is turned a
+    quarter for its picture.
+  - **`statementShot`:** shot through `shootOnce` (`lib/presetShots`,
+    `three/PresetShooter` untouched):
+    - 480 px, taken at 0.6, 2.2 and 5 s, so the prints and cloth have loaded;
+    - three at a time, with one more try for a shot that comes back empty or
+      takes over 30 s;
+    - kept for the session by product and preset.
+- **Each design as the product would wear it:** `reconcileFly` or
+  `reconcilePebble` of the brush with that preset.
+
+**Found on the way:** asked for all fourteen of the Fly's at once, the shooter
+returned thirteen. "Botanical Rhythm" never came, though alone it takes seven
+seconds. Shooting three at a time, with one retry, fixed it.
+
+**Checked in the browser** (`statementViewer.mjs`, cap folder, on 5290), 11
+of 11:
+- **For the Fly and the Pebble:**
+  - the Preset field has View in detail;
+  - the viewer shows every design (14 for the Fly, 13 for the Pebble), each
+    with its picture from below, all within 26 s;
+  - a picture shows the design, not a blank;
+  - a click chooses that design, the card marked, the viewer staying open;
+  - Done closes it; opened again, the pictures are there at once; Escape
+    closes it.
+- **No page errors.**
+- **The pictures:** the Fly's eight wings and the Pebble's eight pebbles,
+  each in its own texture, from below.
+
+**`verify.mjs`** (STATEMENT SOLUTION: VIEW IN DETAIL), 6 checks:
+- **The scene:** centred, the ceiling cut with its margin, the height kept.
+- **The quarter turn:** a Fly 8 lies long ways, and a Pebble isn't turned.
+- **Nothing to shoot** without a spec or a room.
+- **The pace:** three at a time, a retry, 480 px.
+- **The viewer:** its picture and swatch, the pick, the closing.
+- **The two fields:** both offer it, with the product's own reconcile.
+
+An older check that only four components may name a raw colour caught the
+picture's white background; it's on the theme's surface now. The result is
+6090 passed and 9 failed, the 9 known.
+
+**Brighter, asked after:** "can u please brighten the thumbnails". The
+shooter lights softly, and the Statement prints and cloths are deep colours,
+so small they read dark.
+- **The change:** `brighten(url)` redraws each picture through a gamma curve
+  as it comes back (`STATEMENT_GAMMA` 0.72, `liftChannel`):
+  - 20 becomes 41, 128 becomes 155, 200 becomes 214;
+  - black and white are kept.
+- **Left alone:** the shooter's lights, shared with the layout cards.
+- **Where it can't run** (no `Image`, or the picture won't decode), the
+  picture is kept as taken.
+- **In the browser, 11 of 11 again:** the cards' mean went from 210 to 218
+  (Fly) and 208 to 216 (Pebble). The navy now reads blue and the oxbloods
+  red.
+- **verify:** one more check (the curve, the hook, the fallback), 6091
+  passed / 9 known.
+- **Break test:** both faults caught, the curve left off and a gamma over 1.
+
+**Break test:** 6 faults, all 6 caught, with the files on disk left untouched:
+- not centred;
+- a whole ceiling;
+- tall designs left standing;
+- no retry;
+- not offered for the Pebble;
+- a card that doesn't pick.
+
+## Statement viewer: pictures drawn black, and a wait that looked like old thumbnails
+
+**Asked:** "why these are black, and when i open the view in detail modal,
+for some time it shows the previous thumbnails and only after sometime or
+after i click on them, does it show the new updated ones" (a screenshot of
+the Pebble's viewer: Soft Slate and Garnet Check with all eight pebbles flat
+black).
+
+**Why black:** a pebble waiting for its texture shows its swatch colour,
+never black. A flat black pebble is a texture that arrived but couldn't be
+drawn when the picture was taken. The textures were exposed two ways:
+- **Freed mid-picture.** `retainStatement` (main.jsx) frees every Statement
+  texture the ceiling doesn't wear, closing its image, whenever what the
+  ceiling wears changes. A click on a design in the viewer is such a change,
+  and the textures of the designs being drawn went with it.
+- **Never let go.** One look at the Pebble's designs left 19 sheets loaded,
+  22 MB each decoded. That memory pressure can fail an upload or lose the
+  graphics context, and a closed image can't be uploaded again.
+
+Not reproduced here: a click every 300 ms through a whole shoot, on the old
+code, gave no black picture. The race needs a click within the 2.8 s between
+a texture landing and the next take, and this machine had the memory.
+
+**Done (`lib/statementShots.js`, `lib/pebbleStatement.js`):**
+- **Held** (`holdStatement`): a design's textures are kept through
+  `retainStatement` until its picture is taken, then let go unless the ceiling
+  wears them. After a full look, only the chosen design's 3 or 4 textures
+  stay loaded.
+- **Loaded first:** a picture is set up only once its textures are loaded.
+  So the takes come sooner (0.4, 1.4 and 2.6 s), and all 13 or 14 designs
+  take 17 to 19 s, down from 26 to 27.
+- **Checked:** a picture more than 3% pure black (`blackShare`,
+  `STATEMENT_BLACK_MAX`) is not kept but retaken. Lit cloth is never pure
+  black; the darkest navy is near 30. A dark ceiling behind is let be.
+
+**Why the wait looked like old thumbnails:** a card being drawn showed the
+design's swatch, the same squares as the Preset field's. Nothing waits on a
+click: the canvas draws throughout, and the pictures come in threes.
+
+**Done (`ui/StatementViewer.jsx`, `lib/statementShots.js`):**
+- **While a card is drawn:** a pulsing tile with a spinner, "Drawing it from
+  below…". The footer reads "Drawing the designs from below — N of M ready"
+  until all are.
+- **Kept in the browser:** pictures are stored in IndexedDB
+  (`univicoustic-statement-shots`, its own database, so `fabrics.js`'s isn't
+  upgraded under it).
+  - **The key:** the product, the preset and a hash of all that shapes the
+    picture. That's the scene, each texture's file size, the ceiling colour
+    and `STATEMENT_SHOT_VERSION`; the ceiling height is left out.
+  - After a reload, all of them show in under 0.6 s.
+- **A design with no picture after its tries:** its swatch, "Picture not
+  available — its textures shown", and it's tried again at the next opening.
+
+**Checked in the browser** (`statementBlack.mjs`, cap folder, on 5290), 15
+of 15:
+- **For the Pebble and the Fly:**
+  - while drawn, the cards wait with a spinner and the footer counts them;
+  - the first picture comes within 4.4 s, with no click;
+  - all come within 19 s;
+  - none is black, with designs clicked through the shoot, worst 0.8% near
+    black;
+  - only the chosen design's textures stay loaded;
+  - the count goes when all are drawn.
+- **After a reload:** every picture shows at once (Pebble 13 in 594 ms, Fly
+  14 in 348 ms).
+- **No page errors.**
+- **In a real browser,** the black check refuses black pebbles, keeps navy
+  ones, and allows black on a dark ceiling.
+- **The original viewer test** (`statementViewer.mjs`) still passes 11 of 11.
+
+**`verify.mjs`** (STATEMENT SOLUTION: VIEW IN DETAIL), 6 more checks:
+- the key (what changes it, and that the height doesn't);
+- the textures a design wears;
+- hold, load and let go;
+- the black test;
+- the browser store and the retry;
+- the wait's look and count.
+
+The result is 6096 passed, 9 failed, the 9 known.
+
+**Break test:** 8 faults, all 8 caught, with the files on disk left
+untouched:
+- retain ignoring what is held;
+- not held;
+- not let go;
+- black kept;
+- not stored;
+- a key blind to the texture files;
+- the swatch back as the wait;
+- no count.
+
+## Four changes: presets leave the sidebar, the run's direction shows, the product view comes out, no centre to centre
+
+Asked for together:
+1. "when we click on some layout preset, the fields get filled right, we dont
+   want that."
+2. "vertical horizontal direction needs to be visually represented in the
+   product view, right now, either its horizontal or vertical, it looks the
+   same."
+3. "the product view is not opening automatically in many scenarios, fix
+   that."
+4. "Remove centre to centre spacing input field in baffles."
+
+**1. A layout preset no longer fills the sidebar.**
+- **Cause:** `applyPreset` handed the first placed set's answers to the brush
+  (`adopt`), so placing more by hand would continue the preset's look.
+  `applyLayout` did the same for a saved layout.
+- **Fix:** neither touches the brush now. The sidebar's fields stay as the
+  user left them, blank or half answered. The preset's sets are changed in
+  the editor like any others. A saved layout is a card in the same bar, so it
+  behaves the same. Opening a saved ceiling (`openDoc`) still gives its brush
+  back, since that is the user's own work.
+- The presets' `adopts: false` (the designs) is now true of all of them. The
+  flag is left in `lib/presets.js`, where it does nothing.
+
+**2. A baffle run in the product view lies the way it will on the ceiling.**
+- **Cause:** the product view drew the run unturned, on the reasoning that
+  Direction is about the ceiling rather than the product. Vertical and
+  Horizontal drew the same picture.
+- **Fix:** `BuildPreviewView` turns the run by its `rot`, as `BaffleSet` turns
+  a placed one. The camera stays put, so choosing Horizontal swings the run a
+  quarter round in front of you, and from the opening angle (the view cube's
+  Front, turned toward its Right) it looks as it does on the ceiling. A note
+  on the view, *Vertical run* or *Horizontal run*, names it once Direction is
+  answered.
+- **The ruler** is measured in the run's own frame (the box taken back
+  through the turn), so it stays at the front fin's end. Measured in the
+  world, it would have landed at the wrong end once the run was turned.
+
+**3. The product view comes back out by itself.** Walked with a real mouse
+(`productViewProbe.mjs`, cap folder, on 5290). Before, it stayed in:
+- after a product was picked on the start screen (the 3 s rest had run out
+  while the start screen was up, and picking the product the brush was
+  already on changed nothing);
+- after the editor closed;
+- after Preview;
+- for good once folded by hand. The fold was written to `localStorage` per
+  viewer, so it survived product switches, field changes and reloads.
+
+**Fix,** in `ui/BuildPreview.jsx`:
+- it wakes on the way back to the ceiling: the editor closed, Preview left,
+  the start screen or the sign-in box gone (`wasAway`). Going away is not a
+  reason to come out;
+- any change to the set (an answer, a key, another product, Reset) unfolds
+  it, a hand fold included;
+- the fold isn't remembered: every visit starts with it out, and a fold left
+  over from the old version is ignored.
+
+After the fix, every one of those brings it out. It still rests three seconds
+later if the pointer is on the ceiling, as asked earlier ("Product View should
+fade out naturally when not in use"). Placing a preset no longer wakes it,
+because the set the sidebar is building no longer changes.
+
+**4. The baffle spacing field asks edge to edge only.**
+- The centre-to-centre stepper is gone, with its "Worked out once the
+  thickness is chosen" note.
+- The ceiling-limit warning no longer adds a centre-to-centre figure.
+- The help now reads "The clear gap between fins, edge to edge."
+- Only the gap was ever stored, so no saved ceiling changes. `pitchOf`,
+  `gapOf` and `acrossUnitMm` stay in `lib/catalog.js` for the geometry, and
+  their sums are still checked.
+
+**Checked in the browser** (on 5290, 0 page errors):
+- **`presetLeavesFields.mjs`:** the first preset card clicked with the mouse
+  for all five products. Each placed its sets and left the sidebar's answers
+  exactly as they were (Clouds half answered: Circle, Size still to choose).
+  Baffle spacing shows *Edge to edge* and no centre to centre. 12 of 12.
+- **`productViewProbe.mjs`:** the product view came out after:
+  - the start screen;
+  - the editor closing;
+  - Preview ending;
+  - Reset settings;
+  - a field, and a product switch, after a hand fold;
+  - a reload after a fold. With an old stored fold (`FOLDED=1`), it is ignored.
+- **`directionLook.mjs`:** Vertical and Horizontal now draw differently in the
+  product view, each matching the run on the ceiling. The ruler is at the
+  front fin's end in both.
+
+**`verify.mjs`:**
+- **Rewritten** to the new behaviour:
+  - the preset checks (the brush left as it was, for every product, and the
+    guard: a saved ceiling is the one place a brush is taken from);
+  - EDGE TO EDGE ONLY (was "one gap under two names");
+  - the product view's fold checks.
+- **New:**
+  - it comes out on the way back to the ceiling;
+  - the run turned to its direction, as `BaffleSet` turns it;
+  - the ruler in the run's own frame;
+  - `previewSpec` carrying `rot`;
+  - the *Vertical run* / *Horizontal run* note.
+
+The result is 6101 passed, 9 failed, the 9 known.
+
+**Break test:** 13 faults, all 13 caught, with the files on disk left
+untouched:
+- a preset filling the fields again;
+- a saved layout filling them;
+- the centre-to-centre box back;
+- the limit note speaking of centre to centre;
+- the fold remembered per viewer;
+- a change to the set leaving a hand fold in;
+- the editor closing leaving it in;
+- the start screen not watched;
+- the run drawn unturned;
+- the ruler measured in the world;
+- `previewSpec` dropping the direction;
+- no note;
+- the note the wrong way round.
+
+## The edit window: folded fields, Edit or BOM plain, a new type hangs afresh
+
+Asked for together:
+1. "remove box baffle suspension height."
+2. "collapse the fields in edit modal by default for better UI."
+3. "improve UI so as to users can determine better if they are in edit mode
+   or BOM (in edit modal)."
+4. "reset suspension height for all the fins in the baffle when the type of
+   baffle is changed."
+
+**1. Box's suspension height: removed, then brought back.**
+- **Removed first.** A `fixedDrop` flag on Box, read through `asksDrop`,
+  took away:
+  - the set's field;
+  - a single fin's slider (a note in its place);
+  - the product view's ruler.
+- **Then:** "bring back box baffle suspension height", before any of it was
+  committed. All of it was taken out again. A Box asks its suspension height
+  in the sidebar, the editor, a fin's panel and Isolate, and the product view
+  measures it, as every baffle does and as before.
+- **One check** in `verify.mjs` says so: no `fixedDrop` anywhere, the field
+  always shown, a fin's slider, the ruler.
+
+**2. The editor's fields are folded.**
+- **Before:** every field in the editor was laid open, a long column of
+  dropdowns.
+- **Now:** they are the sidebar's sections (`Steps`), through `Folds`. Each is
+  a header with its value (*Thickness · 25 mm*), all closed as the editor
+  opens. A click opens one, one at a time.
+- **Two things differ from the sidebar,** each a prop on `Steps` with the
+  sidebar's default:
+  - `chain={false}`: a choice closes its own section and opens nothing. A
+    placed set has answered every question, so walking on to the next would
+    open sections nobody asked for.
+  - `cut={false}`: nothing is hidden below an unanswered one.
+- **And `pinnedOpen={false}`:** the tile block's *Tiles X × Y*, which the
+  sidebar holds open as a form starts, starts closed here. Found in the
+  browser: it was the one section open.
+- **What isn't folded:** Isolate, Rotate, Duplicate and Delete, and the Pebble
+  and Fly plans at the top.
+- **A group's shared fields** are folded too.
+- **Every product checked:** each closed header shows its value, and none
+  says *Choose…*.
+- **A single fin's Suspension height** is folded too. Its closed header said
+  *the set's* (its hint) and not the height, seen in a picture of the
+  editor. It now gives a summary: *400 mm · the set's*, or *· this fin*.
+
+**3. Edit or BOM, plain to see.**
+- **Before:** the tabs were small grey labels, the chosen one a shade darker,
+  under a header that named the set on both tabs.
+- **The switch:** now a two-part switch across the editor. The chosen half is
+  in the accent with its icon (a pencil, a list).
+- **The header** says which: *Editing* (*Editing 2 together*) over the set's
+  name, or *Bill of materials* over *This ceiling · Counted for ordering*.
+- **A line under the switch** says what the tab does: "Changes show on the
+  ceiling as you make them.", or "Read only: the whole ceiling, counted.
+  Switch to Edit to change a set."
+
+**4. A new baffle type hangs afresh.**
+- **Before:** `update` reconciled a new `btype` onto the old params, so the
+  run's height and every fin's own height came across to the new type. The
+  sidebar already starts a new type's spec afresh.
+- **Now,** when a placed run's type changes:
+  - the run goes back to the standard height (`drop: null` → 450 mm);
+  - every fin loses its own height (`withoutFinDrops`). A fin keeps anything
+    else it has, such as a colour from an older ceiling, and one left with
+    nothing is cleared.
+- **What doesn't reset:**
+  - the same type again;
+  - a change that names a height itself (it has the last word).
+- **One undo step.**
+
+**Checked in the browser** (`editFolds.mjs`, cap folder, on 5290), 0 page
+errors:
+- **For all five products** (baffles, clouds, tiles, Fly, Pebble): the fields
+  are folded sections, all closed on opening, each header showing its value.
+- **Opening and choosing:** a header opens its section alone. Picking
+  *Horizontal* from Direction's dropdown with the mouse turns the run and
+  closes the section, opening nothing.
+  - **A false alarm on the way:** the first try ran on a run in a preset
+    field, where the store rightly refused a turn that would overlap its
+    neighbours. Rerun on a run on its own.
+- **The BOM tab:** the header and line say so, and its half of the switch is
+  lit. Back on Edit, *Editing* over the set's name.
+- **Two selected:** the shared fields are folded, under *Editing 2 together*.
+- **A new type:** a run at 800 mm with fins at 600 and 900 (one also with a
+  colour) came back at 450 mm with no fin heights, the colour kept.
+- **Box, after it was brought back:**
+  - Suspension height in the sidebar and the editor;
+  - the ruler in the product view;
+  - a picked fin's slider.
+
+**`verify.mjs`:**
+- **New section** (THE EDIT WINDOW), 17 checks:
+  - `Folds`, the editor and the group using it, and the sidebar unchanged;
+  - a fin's folded field saying its height;
+  - the switch, the header and the line;
+  - a Box asking its suspension height as every baffle does;
+  - a new type through the store: the run's height, the fins' heights, a
+    fin's colour kept, the same type, a named height, one undo step;
+  - `withoutFinDrops`.
+- **Widened** to the new props: four older Steps checks (the chain, the
+  cut-off, the scroll target and the pinned X × Y).
+
+The result is 6118 passed, 9 failed, the 9 known.
+
+**Break test:** run once with the next change's faults (see there), 16 of
+them for this one, and all caught in the end:
+- the editor's fields not folded;
+- a choice walking on;
+- the X × Y open to start;
+- `chain` and `cut` ignored. Both of these were MISSED at first: the older
+  Steps checks had been widened to take either form. A check now reads
+  that Steps honours each prop, and both are caught;
+- the group's fields not folded;
+- the tabs back to grey;
+- the header naming the set on the BOM tab;
+- no line under the switch;
+- a new type keeping the fins' heights;
+- a new type keeping the run's height;
+- the reset beating a named height;
+- every change counted as a new type;
+- a fin's colour lost with its height;
+- Box losing its height;
+- the Box ruler gone;
+- a fin's folded header without the height.
+
+The files on disk were left untouched.
+
+## No single fin, no Spin, no room settings, no Dark button, and "x models placed"
+
+Asked for together:
+1. "remove single fin edit functionality altogether in baffles."
+2. "remove spin button."
+3. "remove wall EDITING functionality(keep walls button)."
+4. "remove dark mode button."
+5. "enhance 'x' placed text on the top bar, maybe do 'x models placed'."
+
+**1. No single fin.**
+- **Removed:**
+  - **On the ceiling:** a click on a fin used to pick it
+    (`selectFin(finIndex)` in `BaffleSet`). It selects the run now, and no fin
+    is marked.
+  - **In the editor:** `SetEditor` shows the set's finish and its
+    "Dimensions & run", always. The fin picker (All, 1, 2 …) and the fin panel
+    (`FinEditor`, a fin's own suspension height and Reset to set) are gone.
+  - **In Isolate:** a run opens whole. The chooser no longer asks *Whole
+    baffle / Single fin* (`hasParts` is tiles only). The header has no
+    Whole set / Single fin switch (`isRun` is a tile block only). A click in
+    the view picks no fin: `pickFin`, its pointer cursor, its marker and the
+    miss that cleared it are gone.
+- **What stays:**
+  - **Tiles** keep everything: *Single tile*, picking a tile, Isolate's
+    Paint. `selectedFin` and `selectFinOf` are the tiles' still.
+  - **The white fin marker** (`FinHighlight`) stays for the BOM's lit lines.
+  - **Fins with heights of their own**, from older ceilings or presets, still
+    hang that way. Changing the run's type clears them (the previous change).
+- **`FinEditor.jsx` is kept, unimported**, with a note at its top. It holds
+  uncommitted work, and the Box height was asked back straight after it was
+  removed. A check makes sure nothing imports it.
+- **The paint panel's hint** said "open a set in Isolate to paint one fin or
+  tile". It now says "a tile block … one tile", which was already the case.
+
+**2. No Spin.**
+- **Gone:**
+  - the button;
+  - the `spin` state in `App`;
+  - the prop through `Scene`, `Contents` and `CameraRig`.
+- `CameraRig` holds `autoRotate` off, so the camera turns only when somebody
+  turns it.
+
+**3. No room settings behind Walls.**
+- **Gone:** the pencil on Walls and its **Room** panel. That was Outline and
+  the TEMPORARY floor and wall colour pickers.
+- **Walls is a plain toggle,** as it was before the pencil.
+- **The room:**
+  - always outlined (`roomOutline: true`, with no button to change it);
+  - always the default colours. `readColour`/`keepColour`, the storage keys
+    and the setters are gone, so a colour a viewer picked earlier and kept in
+    the browser is no longer read. Checked in the browser with
+    `univ.floorColour` and `univ.wallColour` set beforehand: the room came up
+    in light oak and light grey.
+
+**4. No Dark button.**
+- It was TEMPORARY, for comparing the old dark theme with the house theme.
+- The theme was never remembered, so the app always opens in the house
+  theme, and nothing in the bar switches it now.
+- The dark theme's CSS and the wordmark's reversed version are left in
+  place, unused by any control.
+
+**5. "x models placed".**
+- **Before:** "3 placed" in small grey.
+- **Now:** a pill with the number in bold: *1 model placed*, *6 models
+  placed*, *No models placed yet* (`data-placed-count`). A model is one placed
+  set, as the editor and the selection count them.
+- **Below 1200 px** it still goes, as the count did (the BOM's Units says the
+  same).
+
+**Checked in the browser** (`topBarFin.mjs`, cap folder, on 5290), 13 of 13,
+0 page errors:
+- **The bar:** no Spin, no Dark or Light, Walls there.
+- **The count:** *No models placed yet*, *1 model placed*, *6 models
+  placed*. Gone below 1200 px.
+- **Walls:** on with no pencil, the room in the default colours despite the
+  stored ones.
+- **A real click** on a fin (a fin mesh's centre, projected) selects the run
+  and no fin.
+- **The editor:** no fin picker, nothing about a single fin. The whole set
+  and its run are there.
+- **Isolate:** opens straight in, whole, with no chooser and no Single fin.
+  A click in its view picks nothing.
+- **`editFolds.mjs`** (the previous change) rerun with its Box fin step taken
+  out, since there is no fin panel now: all pass.
+
+**`verify.mjs`:**
+- **New section** (NO SINGLE FIN, NO SPIN …), 9 checks:
+  - the editor, `FinEditor` unimported, the ceiling's click, Isolate, a
+    baffle opening whole through the store;
+  - Spin;
+  - Dark;
+  - the count.
+- **The pencil's section** became WALLS, AND NOTHING TO EDIT BEHIND IT, 3
+  checks.
+- **Rewritten to the new state:**
+  - the floor and wall colour checks (the defaults, no setters, nothing
+    stored);
+  - the Outline check;
+  - Isolate's switch and chooser (four checks);
+  - the set editor's fin panel;
+  - FocusView's fin picking (two loops now tiles only, plus a check it picks
+    nothing);
+  - the fin marker;
+  - the bar's folding labels (no Spin, no theme word, the pill).
+
+The result is 6114 passed, 9 failed, the 9 known.
+
+**Break test:** 29 faults, this change's and the previous one's together,
+with the files on disk left untouched. 28 were caught; the one missed is
+covered there. This change's 13, all caught:
+- a fin click picking the fin;
+- the fin picker back in the editor;
+- Isolate asking about baffles;
+- the Single fin switch back;
+- Isolate picking a fin;
+- the Spin button back;
+- the camera spinning itself;
+- the pencil back on Walls;
+- a stored floor colour read;
+- the Dark button back;
+- the count back to "N placed";
+- "1 models";
+- the count shown below 1200 px.
+
+With the added Steps check: 6114 passed, 9 failed, the 9 known.
+
+## Ctrl/Cmd+C places copies, vivid Cloud Series chips, cloud textiles by family, no Line up
+
+Asked for together:
+1. "ctrl/command C copies the current selection and start the placing
+   functionlity for them. so they dont have to ctrl/command V"
+2. "make the thumbnails' colors not-faded in color section. they look very
+   faded"
+3. "the flow in designer textiles in clouds= designer textiels->color->
+   family->choose fabric … only those color thumnails will be shown and then
+   on selecting those thumbnails the fabric options appear , also make the
+   fabric options thumb larger."
+4. "remove alignment from edit modal when grouped together"
+
+**1. Copy and place.**
+- **Ctrl/Cmd+C** (`App.jsx`) runs `copySelected`. It takes the selection as
+  it is laid out and switches the tool to `paste`.
+- **On the ceiling:** a ghost of the copy follows the pointer (`PasteGhost`),
+  green where all of it fits and red where it doesn't.
+- **Each click** lays a copy there (`pasteAt`), as one undo step. Esc ends
+  it, and Ctrl/Cmd+V starts placing the same copy again.
+- **The ghost and the click** both come from `pastedItems`, so what is shown
+  is what lands.
+- **Where a copy goes:** centred on the pointer and moved in whole snap steps
+  (`pasteDelta`, the group's coarsest step), so every set stays on its
+  lattice as Duplicate keeps it. It is kept on the ceiling where it fits.
+- **Duplicate's rules:** a group copied whole becomes a group of its own
+  (*… copy*), with fresh ids each paste. Single flies are refused with
+  Duplicate's message.
+- **What it leaves alone:** text chosen on the page is still copied as text;
+  Isolate is left out; an open editor closes first.
+- **A notice** over the view: *Placing a copy (of N sets) — click the ceiling
+  to put it down. Esc or [Stop]*.
+- **The sidebar's Shortcuts list** names it: *Ctrl+C copy, then click to
+  place it*. Somebody who has never been told can find it there.
+
+**2. The Cloud Series chips.**
+- **Before:** each chip was the average of its print, and a print is mostly
+  white cloth. Blue was `#bccdd8` and Red `#dec0b5`, a pink.
+- **Now:** the chip is the print's **ink**: the quarter of its pixels with the
+  most colour (saturated, neither near white nor black), averaged.
+- **Measured** off the built images by `build-cloud-series.py` (`ink_hex`),
+  into each panel's `ink`.
+  - **`--ink-only`** measured all 64 existing panels without rebuilding or
+    re-encoding anything. A compare showed only the `ink` field added.
+  - **A full build** writes it too.
+- **Which ink** (`seriesChip`): the design in hand's; before one is chosen,
+  the most saturated ink of that colour across the designs. CL-04 Red is
+  `#9e4123`.
+- **Where the average still applies:** a panel's placeholder while its image
+  loads, and the plan pictures.
+- **The catalogue swatch** (the BOM chips, the paint picker) takes the ink
+  too.
+- **The other colour sections** (Colour Core, Designer Textile) were already
+  their real colours. Their pale ones, like Oat, are pale panels.
+- **Deploying:** the manifest lives in the assets folder, which is not in
+  git. A server serving its own copy needs the updated
+  `textures/clouds/cloud-series/manifest.json`.
+
+**3. Cloud Designer Textiles by family** (`TextileColourPicker`, `byFamily`,
+clouds only):
+- **Colour family:** a dropdown with the map's groups (Blue, Green, Grey,
+  Neutral, Yellow, Rust, Brown, Pink).
+- **Colour:** that family's shades alone, with no heading.
+- **Fabric:** the picked shade's five weaves, three to a row, about 90 px each
+  against about 50 before.
+- **In the sidebar's steps:** picking a family opens Colour, and picking a
+  colour opens Fabric.
+- **The family is the picker's own state**, taken from the chosen colour, so
+  a placed cloud opens on its family. Nothing new is saved.
+- **Baffles and tiles** keep all 55 colours on screen.
+
+**4. No Line up in the group editor.**
+- The *Line up* panel (Auto align and the six edges) is gone from
+  `GroupPanel`.
+- Auto align stays on the selection bar.
+
+**Checked in the browser** (`copyPaste.mjs`, cap folder, on 5290), 16 of 16,
+0 page errors, with a real keyboard and mouse:
+- **One cloud:** Ctrl+C started placing with the notice, and a green ghost
+  followed the pointer. Two clicks laid two copies and one undo took one
+  back. Esc stopped it, and Ctrl+V started it again.
+- **A whole group of two runs:** copied as a group and laid as a new group
+  named a copy.
+- **The group editor:** no Line up.
+- **Cloud Series chips:** all four now strongly coloured (saturation over
+  0.4).
+- **Designer Textile (clouds):** Colour family first and no colours until it
+  is chosen. Picking Blue showed only the blues and opened Colour, and
+  picking one showed five fabrics three to a row, at least 75 px each.
+- **VMT baffles in Designer Textile:** all the colours, no dropdown.
+- **A false alarm on the way:** the test's second click first landed
+  off-screen at that camera angle. The test now picks a spot that is over
+  the 3D view and shows a green ghost.
+
+**`verify.mjs`:**
+- **New section** (CTRL/CMD+C PLACES COPIES …), 18 checks:
+  - the keys, and the sidebar's Shortcuts list naming them;
+  - the ghost and the click;
+  - the notice;
+  - `copySelected` and `pasteAt` through the store: on top of a set,
+    somewhere free, whole snap steps, one undo step (the copy and only the
+    copy), a group copied as a group;
+  - `pasteDelta` in the middle of a ceiling and at its edge;
+  - `seriesInk` and `seriesChip` on a small manifest, and the fallback to
+    the average;
+  - the build script;
+  - every built panel's ink;
+  - the family picker, and baffles and tiles without it.
+- **Rewritten:**
+  - the Line up check (now: not in the group editor);
+  - the place ghost's colour check (now sliced up to the paste ghost);
+  - two notice checks (the paste notice after Place's);
+  - the weaves' grid (five, or three by family).
+
+The result is 6132 passed, 9 failed, the 9 known.
+
+**Break test:** 19 faults, all 19 caught, with the files on disk left untouched:
+- Ctrl+C, Ctrl+V and the text guard;
+- no ghost; a click not laying the copy;
+- a copy on top of a set, off the snap, or joining the original's group;
+- a paste not an undo step; copying not starting placing; no notice;
+- the chips' pale average back; the ink ignored; no strongest ink;
+- the family dropdown gone; every colour shown; the fabrics small again;
+- Line up back; the build forgetting the ink.
+
+Two were MISSED at first:
+- **Off the snap:** the check only pasted at the ceiling's edge, where keeping
+  it on the ceiling hides the error. A check of `pasteDelta` in the middle of
+  a ceiling now catches it.
+- **Not an undo step:** the undo then took the original's own step, and the
+  check crashed rather than failing. It now says which set must go and which
+  must stay.
+
+Both are caught now.
+
+## One cloud of a preset by a second click; the sidebar's form turns Place on
+
+Asked for together:
+1. "make users be able to edit individual clouds in presets too(or move them
+   too)"
+2. "ON the place mode automatically whenever u change something on the
+   sidebar"
+
+**1. One of a preset, by a second click.**
+- **Before:** a preset lands as one group, and a click on any of it took the
+  whole group. One alone was reachable only by Alt-click, which nobody would
+  find. The pencil on a member edited the whole group whenever the group was
+  selected.
+- **Now,** as groups work in a drawing program (`select` in `lib/store.js`,
+  for a press on the ceiling only):
+  - **The whole group selected:** a press on one of it keeps the group, so a
+    drag still moves the whole preset (`pressHeld: 'one'`). If it ends as a
+    click, `endDrag` selects that one alone (`only`).
+  - **One of a group selected on its own:** a press on another of the same
+    group takes that one alone, so going from cloud to cloud does not jump
+    back out to the group.
+  - **Clicking off, or another group,** starts from the whole group again.
+- **Once it's alone:** the pencil edits it alone, with *One of [preset]*
+  from the editor, and it drags on its own.
+- **The hint:** while a whole group is selected, a line under the selection
+  bar says *Click one again to edit or move it on its own*.
+- **Not only clouds:** this is the same for every group, so one tile of a
+  block, or one run of an X × Y, is reached the same way.
+
+**2. The sidebar's form turns Place on.**
+- **`answer`** in `LeftPanel` is what the form's fields call now, for every
+  product and the X × Y: the brush, then Place on.
+- **Place lets the selection go,** as it always did.
+- **An editor left open** on a placed set closes, since the sidebar is not
+  what it edits.
+- **Opening a section** is not a change, and leaves the tool as it is.
+- **The baffles' two limit checks** (count and spacing pulled back to what
+  fits) go through it too. They only fire right after the run or the ceiling
+  is changed, when Place is what comes next.
+
+**Checked in the browser** (`presetPieces.mjs`, cap folder, on 5290), 14 of
+14, 0 page errors, with a real mouse:
+- **On a Centre cluster preset:**
+  - a first click took all 5, with the hint shown;
+  - a second click took that cloud alone;
+  - dragged, it moved alone and the other 4 stayed;
+  - its editor edited it alone (*One of …*);
+  - a click on another cloud took that one alone;
+  - after clicking off, a click took the group again, and a drag moved all 5.
+- **The sidebar:**
+  - opening the Shape section left the tool on Select;
+  - choosing Circle turned Place on, let the selection go and showed the
+    Place notice;
+  - with an editor open, a Size answer closed it and turned Place on.
+
+**`verify.mjs`:**
+- **New section** (ONE OF A PRESET …), 11 checks:
+  - through the store on a real preset: the first click, the press that keeps
+    the group for a drag, the click that narrows to one, a drag of one,
+    another of the group, starting again after clicking off, and a non-press
+    select still taking the group;
+  - the code;
+  - the hint;
+  - `answer` on all seven fields.
+- **Six older checks** now expect `onChange={answer}` where they read
+  `onChange={setBrush}`.
+
+The result is 6143 passed, 9 failed, the 9 known.
+
+**Break test:** 9 faults, all 9 caught, with the files on disk left untouched:
+- the second click keeping the group;
+- a press narrowing at once (so a drag would move one);
+- the click's end not reaching past the group;
+- another of the group jumping back to the whole;
+- the drill-in for any select;
+- no hint;
+- an answer not turning Place on;
+- an answer leaving the editor open;
+- one product's form skipping `answer`.
+
+## A click on the space round the ceiling lets the selection go
+
+Asked for: "if model selected, deselect it even if click outside on the
+space around ceiling grid". Also raised in the 14 Dec meeting: "Anywhere
+outside on the screen I click, it should unclick."
+
+**Before:** a click on bare ceiling deselected and closed an open editor
+(`CeilingGrid`'s plane). Past the ceiling's edge nothing took the click, so
+the selection stayed.
+
+**Now** (`onPointerMissed` on the view's Canvas, `three/Scene.jsx`):
+- **A click that hit nothing at all:** the editor closes if it's open, the
+  turn handles come off, and the selection goes, as on bare ceiling. That
+  covers the background, and the floor and walls (which take no clicks).
+- **What's left alone:**
+  - a drag there still just turns the camera. r3f calls the miss only for a
+    click that moved 2 px or less (checked against the library);
+  - a right-click;
+  - a click while Space is held to pan.
+
+**Checked in the browser** (`clickOff.mjs`, cap folder, on 5290), 7 of 7, 0
+page errors, with a real mouse on a point past the ceiling's edge:
+- a click there let the selection go;
+- a drag there kept it, and so did a right-click;
+- with the editor open, a click there closed it and let the selection go;
+- a click on a set still selected it.
+
+A false alarm on the way: after the drag turned the camera, the fixed screen
+spot had moved onto a cloud. The test now finds the spot again after each
+camera move.
+
+**`verify.mjs`:**
+- **New section,** 2 checks:
+  - the handler: the left button only, not while Space pans, then the
+    editor, the turn handles and the selection;
+  - r3f's 2 px rule, read off the library so an upgrade that changed it is
+    seen.
+- **Also:** CT2's tile prints were replaced by PNGs in the assets folder
+  today, with `patterns.json` rebuilt to match. That was not part of this
+  change. Two API checks (a JPEG served with its type, then a 304) and a
+  path check asked for CT2's old JPEG and failed with a 404. They now use
+  CT1's, which is still a JPEG, and pass.
+
+The result is 6145 passed, 9 failed, the 9 known.
+
+**Break test:** 5 faults, all 5 caught, with the files on disk left
+untouched:
+- no handler;
+- a right-click deselecting;
+- a click while Space pans deselecting;
+- the editor left open;
+- the selection kept.
+
+## Placed sets land ungrouped; a Silhouette grid is white only
+
+Asked for together:
+1. "when placing models, make them ungrouped by default."
+2. "in ceiling tiles, there should only be white grid option when
+   silhoutte"
+
+**1. Placed ungrouped.**
+- **Before:** everything one click put down landed as one group
+  (`landAsGroup`): an X × Y, a tile block's tiles, both Fill buttons and
+  every preset. That was asked for earlier ("they should be grouped on
+  placing").
+- **Now** they land as separate sets (`landLoose` in `lib/store.js`):
+  - an X × Y of any product;
+  - a tile block's tiles;
+  - Fill rest and Fill whole ceiling;
+  - a tile split out of an older block when it changes range.
+- **They are all selected once down,** so a drag straight away still moves
+  them together, and one undo takes the lot back. A click afterwards takes one
+  alone, and Group makes several one.
+- **Presets stay grouped,** named for the preset, with nothing selected. The
+  ask was about placing, and a preset's cloud is reached by a second click
+  (the previous change). That was my call; it's a one-line change if presets
+  should land ungrouped too.
+- **Wording:** every X × Y's help and its ⓘ lines now say each lands as a set
+  of its own and Group makes them one. The tile X × Y help lost "the block's
+  tiles land as one group".
+
+**2. A Silhouette grid is white only.**
+- **`gridColoursFor(grid)`** in `lib/tiles.js`: `['white']` for
+  `silhouette`, black and white for the Tegular grids.
+- **The Grid colour field** offers what the grid comes in, so White alone on
+  a Silhouette.
+- **`reconcileTile` sets white** for a Silhouette, whatever was asked,
+  including no colour yet (the one answer). A Silhouette saved black opens
+  white.
+- **The Silhouette preset** ("Perforated", WD-NC-21) was black, and is white
+  now.
+- **The reveal** on a white grid is black (`revealColourFor`), so a
+  Silhouette's strip now always draws black.
+
+**Checked in the browser** (`looseSil.mjs`, cap folder, on 5290), 5 of 5, 0
+page errors:
+- a real click with Place on laid a 2 × 2 of clouds as four separate sets,
+  no group, all four selected;
+- a click on one took it alone, and a drag moved it alone;
+- the tile form on Silhouette showed White alone, with the grid set white;
+- Tegular 15 showed both.
+
+**`verify.mjs`:**
+- **Rewritten to the new behaviour:**
+  - the grouping section, now X × Y AND FILL LAND UNGROUPED; PRESETS
+    GROUPED: a 2 × 2 ungrouped and all selected; one undo; dragging the four
+    while all are selected; one alone; Group making them one; a second X × Y;
+    Fill whole, Fill rest and tile fill ungrouped; the help text; the two
+    helpers counted;
+  - the tile set's 8 tiles, the clouds' and the baffles' X × Y, the tile
+    block's tiles (two checks), the tile changing range;
+  - the X × Y ⓘ lines;
+  - the edge-to-edge rotate test, which now groups its three clouds itself;
+  - the Fly 8 X × Y test, which now reads what the click selected.
+- **New:** A SILHOUETTE GRID IS WHITE ONLY, 4 checks: the colours per grid;
+  `reconcileTile` on a Silhouette set black, one with no colour yet, and a
+  Tegular kept black; the field; the preset.
+- **A check that crashed** (a block's module, when nothing placed was
+  selected) now fails cleanly instead.
+
+The result is 6149 passed, 9 failed, the 9 known.
+
+**Break test:** 10 faults, all 10 caught, with the files on disk left
+untouched:
+- an X × Y, a tile block or Fill grouped again;
+- what is placed not selected (MISSED at first, because a check crashed; now
+  caught);
+- presets ungrouped;
+- the help text back;
+- Silhouette offered black;
+- a black Silhouette not put right;
+- the field offering both;
+- the Silhouette preset black.
+
+## The X × Y is a table picker, like Word's
+
+Asked for: "instead of X Y thing, can we have something like a table
+selector? like in word? the number of rows and columns in that table selector
+will be like if the quantity is 20, it will show 30 rows and columns to select
+from … make the UI bearable".
+
+**What changed.** The two typed boxes in every product's X × Y (clouds,
+baffle runs, Fly, Pebble and the tiles' block) are one grid of squares,
+`ui/TablePicker.jsx`.
+- **Moved over,** the block from the top-left corner to the square under the
+  pointer lights up, and the line above reads "4 × 3 · 12 clouds" with "Click
+  to set". A click sets it, and the section shuts and opens the next question,
+  as Enter in Y did.
+- **How big:** half as many again as the count it's on, each way, so at 20 it
+  shows 30 (`pickerSpan` in `lib/xy.js`). It never shows fewer than 6 and never
+  goes past the limit: 12 for clouds, runs, Flys and Pebbles; 16 for a tile
+  block. That's how I read "quantity 20 → 30": headroom ahead of the count,
+  growing as you go, as Word's does.
+- **The limits are unchanged,** so the grid tops out at 12 (16 for tiles), not
+  30. Raising them is a separate call (bigger one-click blocks).
+- **Bearable:**
+  - while the pointer is on it, the grid only grows, so moving back over it
+    doesn't make it jump; it settles to what's set when the pointer leaves;
+  - the squares are sized so the full grid fits beside the ⓘ;
+  - the ⓘ sits by the count line (`InfoToggle top`).
+- **Tiles:** on the brush, the squares past what's left of the Quantity are
+  dimmed. Lit over them, the block turns amber and the line says "16 left to
+  place".
+- **Touch and keys:** a tap sets the square tapped, using the click's own
+  position, so no hover is needed. The arrows, Home, Enter or Space, and Escape
+  work on the focused grid.
+- **Also:** the grouping comment in `lib/store.js` sat above the wrong function
+  and still said everything placed lands grouped. It now sits on
+  `landAsGroup` and says only presets do.
+
+**Checked in the browser** (`tablePick.mjs`, cap folder, on 5290), 16 of 16, 0
+page errors:
+- clouds: 1 × 1 shows a 6 × 6 grid; hovering 4 × 3 lights 12 and reads "4 ×
+  3 · 12 clouds"; at column 6 it grows to 9, then stops at 12, and the 12 fit
+  beside the ⓘ;
+- moving back, it stays grown; with the pointer gone, it's back to 6 × 6;
+- a click set 3 × 2 on the brush and shut the section; opened again, it
+  showed 3 × 2;
+- → → ↓ lit 5 × 3 ("Enter to set"), and Enter set it;
+- Pebble and Fly have the picker, with no boxes;
+- tiles with 16 to place: squares dimmed past 16; 5 × 4 is amber with "16
+  left to place"; 4 × 4 isn't; a click set 4 × 4.
+
+**`verify.mjs`:**
+- **Rewritten:** the tiles' and the clouds' field checks, the typed-boxes
+  check, the ⓘ placement, the `InfoToggle` signature, and the ⓘ text's line
+  on Enter (now the grid).
+- **New:** THE X × Y AS A TABLE PICKER, 11 checks: the half-again rule (20 →
+  30), the least and the limits, growing only while on it, the lit block,
+  one button, a click from its own position, the keys, the count line, the
+  tiles' dimming and amber, and the square sizes.
+- The result is 6159 passed, 9 failed, the 9 known.
+
+**Break test:** 11 faults, all 11 caught, with the files on disk left
+untouched:
+- no headroom;
+- the least grid 3;
+- the reach kept after leaving;
+- a click setting the hovered square;
+- only a column lit;
+- rows set from the columns;
+- the quantity ignored;
+- the clouds capped at 6;
+- the info still saying Enter in Y;
+- the ⓘ halfway down;
+- squares too big.
+
+## Fly: a turn tip, and the series in the editor; the editor at the far right; the pencil says Edit
+
+Asked for:
+- in Fly: "1. add a disclaimer saying u can double click on individual fly
+  and rotate it 2. add options to change series in edit modal";
+- in general: "1. when opening the edit modal, the edit modal will open on
+  the far right by default. 2. the pencil icon button on hovering will also
+  have edit label now".
+
+**Fly, the tip.** "Tip: double-click any single fly of a placed Fly to rotate
+it on its own. Handles appear on it to turn it." It shows in the sidebar and in
+the editor (presets too), on a grey panel with a turn icon (`TurnTip`). That is
+what a double-click on a wing already did.
+- **Moved to the top:** "i cannot see the tip". It first sat at the end of the
+  form, and the sidebar hides everything after the first unanswered question
+  (the Steps cut-off in `index.css`). So it showed only once Size and Fabric
+  were answered, which my first test happened to do. Now it heads the Fly
+  form, above the X × Y in the sidebar (LeftPanel) and above the fields in the
+  editor. The browser test now checks it on a fresh form with Size
+  unanswered, on screen without scrolling (14 of 14, 0 page errors). Two
+  checks were rewritten for it, verify is back to the 9 known failures, and
+  3 more faults were all caught (either tip removed, the editor's moved back
+  to the end).
+- **Then moved onto the view:** "the tip is on sidebar, very few people could
+  see it, put it somewhere else".
+  - It's now a pill under the selection bar, top right over the ceiling,
+    whenever a Fly is selected. That includes straight after one is placed,
+    since what's placed is selected.
+  - It reads "Tip: double-click any single fly to rotate it on its own", with
+    the turn handles' own icon (`TurnIcon` from PieceTurnFields), and is gone
+    while a wing has the handles on it.
+  - The sidebar no longer has it; the editor keeps its copy at the head of the
+    Fly's fields.
+  - **Checked:** browser 16 of 16, 0 page errors (the sidebar without it;
+    shown after placing, under the bar; gone with the handles on and with
+    nothing selected).
+  - **verify:** 2 checks rewritten for the new place; 6170 passed, 9 failed,
+    the 9 known.
+  - **Break test:** 4 more faults, all caught: never shown, kept with the
+    handles on, shown for any selection, the editor's gone.
+- **On the share link** it won't show at all: that serves an older build,
+  until the link is restarted with a new one.
+
+**Fly, the series in the editor.**
+- **Before:** a placed Fly couldn't change series. An ordinary one wasn't
+  offered Statement Solution, so it had no Series row; a preset showed its
+  design and the height only.
+- **Now** the editor has the Series row for both: Designer Textiles or
+  Statement Solution, then that series' fabrics or presets. Size and height are
+  there as before.
+- **A view until something is picked:** choosing a series changes nothing
+  yet, and a line says to pick a preset or fabric. Changing on the spot would
+  have left a placed Fly with no finish (Statement Solution with no preset, or
+  Designer Textiles with no fabric).
+- **A fabric** takes a preset Fly out of its design, its wings' textures
+  cleared. **A preset** replaces what it wore and sets the preset's size.
+- **Still locked:** a preset's single wings can't be recoloured (FlyPicker,
+  the paint tool). A placed single fly gets no presets, so it keeps its
+  batch's size.
+- My call: the preset lock is now per wing, not the whole design. The note
+  under the presets says it can be "swapped for another design or series
+  here".
+
+**The editor at the far right.** `placement` puts it 16 px in from the
+workspace's right edge, centred top to bottom, wherever the set or the click
+is. Dragged, it goes anywhere until the next opening. Zoom into view frames
+the set in the part left free, to the left now; it already measured the
+editor.
+
+**The pencil says Edit.** The red pencil button is still a 20 px circle. Hovered
+or keyboard-focused, "Edit" slides out to its right inside the same button.
+The pencil itself stays on the set's middle. The old grow-on-hover is gone,
+since it would have blurred the word.
+
+**Checked in the browser** (`flyEdit.mjs`, cap folder, on 5290), 13 of 13, 0
+page errors:
+- the tip in the sidebar and in the editor;
+- a Fly 8 placed by a click;
+- the pencil a 20 px circle that, hovered, read "Edit", the pencil not moving;
+- the editor 16 px from the right edge, opened by the pencil and from a click
+  at the far left;
+- the Series row in the editor: Statement Solution chosen left the Fly
+  unchanged and said to pick a preset; a preset picked was worn; Designer
+  Textiles chosen kept the preset until a fabric was picked; then it was in
+  Designer Textiles, with no wings of its own.
+
+**`verify.mjs`:**
+- **Rewritten:** the editor's placement (far right, not beside the set), the
+  chip's type sizes (the 10 px "Edit" added), the Fly's series checks (the
+  editor offers Statement Solution, except for a placed single fly; a placed
+  preset no longer stops at its design).
+- **New:**
+  - THE FLY'S SERIES IN THE EDITOR, AND ITS TURN TIP, 7 checks, including two
+    through the store: a placed Fly 8 given a preset wears it, and back to a
+    fabric it leaves the preset with no wing textures kept;
+  - THE EDIT MODAL AT THE FAR RIGHT; THE PENCIL SAYS EDIT, 2 checks, plus
+    "each opening starts there again" in the modal's section.
+- The result is 6169 passed, 9 failed, the 9 known.
+
+**Break test:** 9 faults, all 9 caught, with the files on disk left
+untouched:
+- the tip gone;
+- the tip not saying rotate;
+- no presets in the editor;
+- the editor's series changing the Fly at once;
+- a fabric leaving it a preset;
+- the modal centred;
+- a drag kept for the next opening;
+- the Edit word never showing;
+- the pencil scaling on hover.
+
+## The pencil says Edit all the time
+
+Asked for: "the edit pencil when hovering, it should hav the edit text
+always". The pencil button used to show only the pencil and slide "Edit" out
+when it was hovered or focused. Now "Edit" is always in the button, to the
+right of the pencil, as soon as the chip appears. The pencil keeps its 20 px
+square first, so it is still on the middle of the set. The chip's 200 px cap
+is unchanged, so a long name is cut off about 25 px sooner.
+
+**`verify.mjs`:** the Edit-word check was rewritten. The word must be shown at
+rest, with no `max-w-0`, `opacity-0` or `group-hover:` / `group-focus-visible:`
+left to hide it.
+
+## The X × Y picker in a modal: a fixed grid, green or red
+
+Asked for: "in the X Y thingy, make it a modal, the rows and columns are
+expanding right now as user hover it, make the default ones fixed, the rows
+and columns would be the same as the quantity. Also, lets say the user is
+hovering over it, if the combination is eligible, it will show green cells,
+and red cells if not in real time".
+
+**In the form**, the X × Y is now a button: a small 4 × 4 grid with the count
+lit, the count ("3 × 2 · 6 clouds") and Change…. A click on it opens the grid
+in a modal. Opening it is not an answer, so its section stays open behind.
+
+**The grid is fixed.** It no longer grows as the pointer moves.
+- **Tiles:** as many squares each way as the Quantity (8 gives 8 × 8, 16 gives
+  16 × 16), held to a block's limit of 16. A quantity of 40 still shows 16 × 16:
+  columns 17 and up could never be picked.
+- **Clouds, baffles, Fly, Pebble:** they have no quantity, so their grid is
+  their limit, 12 × 12.
+
+**Green or red, as the pointer moves.** The block from the top-left corner to
+the square under the pointer is green when that count can be placed and red
+when it can't. The line above it says "Click to set", or "Can't be placed"
+and why. With the pointer off the grid, the count that is set is lit the same
+way.
+- **Tiles on the brush:** green means no more than is left of the Quantity,
+  and the ceiling's total of the size stays at its minimum or more, in its
+  multiples. At a quantity of 16, 600 × 600, none up:
+  - 4 × 2, 2 × 4 and 4 × 4 are green;
+  - 3 × 3 is red, because 9 is not in eights;
+  - 5 × 4 is red, because 20 is past the 16.
+
+  Before, only "past the quantity" was marked (dimmed squares, an amber
+  block), and a block that broke the multiples only showed a warning after it
+  was set.
+- **A placed tile block:** the multiples alone, as `setCount` already refused.
+- **The other products:** every square is green.
+
+**A click on green** sets the count, closes the modal and moves the form on.
+**A click on red** sets nothing; the modal stays open with the reason showing.
+Before, an ineligible count could be set, and the note under the field then
+said why it couldn't go down.
+
+**The modal behaves like the Range and Series viewers:**
+- it is a portal, and stops every press, click and focus change at its edge, so
+  the form's section doesn't take a click in it as its answer or focus moving
+  into it as leaving;
+- Escape closes it first, before the app's own Escape;
+- Tab stays inside it;
+- a click on the dimmed page or the × closes it without setting anything.
+
+The dialog, not the grid, takes focus when it opens, so the grid has no focus
+ring until Tab reaches it. The arrows, Home and Enter work from the start.
+
+**Checked in the browser** (`xyModal.mjs`, cap folder, on 5290), 23 of 23, 0
+page errors:
+- **Clouds:**
+  - the form shows the button and no grid;
+  - the modal opens with a fixed 12 × 12 grid and the section open behind it;
+  - hovering 4 × 3 lights 12 green squares;
+  - at the far corner the grid is still 12 × 12;
+  - a click sets 3 × 2, closes the modal and shuts the section;
+  - the keys light 5 × 3;
+  - Escape sets nothing and leaves the product and section as they were;
+  - Enter sets the keyed block;
+  - a click on the dimmed page sets nothing.
+- **Pebble, Fly and baffles:** the same button and modal.
+- **Tiles:**
+  - the grid is 8 × 8 at a quantity of 8, 16 × 16 at 16, and 16 × 16 at 40;
+  - 3 × 3 is red with the multiples reason;
+  - 5 × 4 is red with the quantity reason;
+  - 4 × 2 is green;
+  - a click on red sets nothing and the modal stays open;
+  - a click on green 2 × 4 sets it and shuts the section;
+  - nothing was placed on the ceiling by any click in the modal.
+
+`looseSil.mjs` passed 5 of 5 again. The older `tablePick.mjs` tested the
+growing inline grid, which is gone.
+
+**`verify.mjs`:**
+- **Rewritten:** the section is now THE X × Y AS A TABLE PICKER, IN A MODAL, 11
+  checks:
+  - the fixed span;
+  - no growing;
+  - the button and modal;
+  - the portal stopping events;
+  - Escape, Tab and the scrim;
+  - green and red;
+  - the reason;
+  - green picks, red refused;
+  - the keys;
+  - the tiles' rule, including checks through `tileCountAllowed` and
+    `tileCountRuleText`;
+  - the other products all green.
+- **Updated:** the tiles' and clouds' picker checks (`span=` for `max=`), the
+  ⓘ words (open the grid, green and red, no "grows") and the ⓘ placement.
+- **Result:** 6172 passed, 9 failed, the 9 known.
+
+**Break test:** 14 faults, all 14 caught, with the files on disk left
+untouched:
+- the grid growing again;
+- the span not held to the limit;
+- the opener's click taken as a choice;
+- the modal not a portal;
+- focus leaking to the form;
+- red picks allowed;
+- no moving on after a pick;
+- one colour for both;
+- no reason shown;
+- the tiles ignoring the multiples;
+- the tiles' span always 16;
+- Escape not heard first;
+- the ⓘ still saying it grows;
+- the clouds' grid cut to 6.
+
+## The X × Y modal: steady, Custom and Presets tabs, Confirm
+
+Asked for:
+1. "when i hover over cells, the modal is kinda shaking, please fix";
+2. "the modal will have two tabs, one is like custom and the other will have
+   options for presets. so lets say the quantity is 16 so it will have
+   options like 1x16, 16x1, 8x2 .. etc. and when we select it, it will also
+   be visually represented in the cells";
+3. "there should be a confirm button, like we can select cells and they
+   remain at that orientation and then we press confirm and then the modal
+   closes".
+
+**1. The shaking.** The modal is centred on the screen, so any change in its
+height moved all of it. The reason under a red count came and went as the
+pointer moved, one or two lines of it, and the line above the grid had only a
+minimum height. The width could change too, since a reason was allowed to be
+wider than a small grid. Fixed:
+- the inside of the dialog is one width, 360 px (less on a narrow screen),
+  whatever the grid;
+- the tab's tools are 92 px high;
+- the count line and its reason are 50 px together, the reason cut to two
+  lines;
+- the squares no longer fade between colours.
+
+The browser test hovered six far-apart squares on the clouds' grid and six
+green and red blocks on the tiles'. The dialog's box and the grid's position
+were identical every time.
+
+**2. Tabs.** Both tabs share one grid.
+- **Custom:** the hover-and-click grid.
+- **Presets:** a count, then a button for every block of exactly that many
+  that fits the grid (`blocksOf`).
+  - **Tiles:** the count starts at what is left of the Quantity, so 16 gives
+    1 × 16, 2 × 8, 4 × 4, 8 × 2 and 16 × 1. − and + step only through counts
+    that may go down: the first block the rule allows, then its multiples, up
+    to what is left. For 600 × 600, 16 steps down to 8.
+  - **Other products:** they have no quantity, so the count starts at the count
+    set and runs 1 to 144.
+  - **Preview:** moving over a preset shows it on the grid; clicking selects it.
+    In this tab the grid only shows the selection.
+
+**3. Select, then Confirm.**
+- A click on a green square (or a preset) now selects it and the modal stays
+  open. The selection stays, tinted green under whatever else is lit, until
+  another is made. Switching tabs keeps it.
+- Confirm sets the count, closes the modal and moves the form on. Before,
+  that happened on the click itself.
+- Confirm is off while the selection is red. It can start red: the count set
+  before may no longer be placeable.
+- Cancel, the ×, Escape or a click on the dimmed page close the modal and set
+  nothing. Enter confirms. Space selects the block the arrow keys lit.
+
+**Checked in the browser** (`xyModal.mjs`, rewritten, cap folder, on 5290), 30
+of 30, 0 page errors:
+- **Clouds:**
+  - the button;
+  - the modal on Custom, 12 × 12, 1 × 1 selected;
+  - the modal not moving;
+  - a click selecting 3 × 2 without setting it, and the selection kept when the
+    pointer leaves or lights 5 × 5;
+  - Confirm setting it and shutting the section;
+  - Presets for 6 and then 12, a preset previewing and then selecting 4 × 3;
+  - the selection kept back on Custom;
+  - → ↓ then Enter confirming 5 × 4;
+  - Cancel and Escape setting nothing.
+- **Pebble, Fly and baffles:** the same button.
+- **Tiles:**
+  - 16 × 16 with "16 of the Quantity, 16, left to place";
+  - the modal not moving;
+  - 3 × 3 red and not selectable;
+  - Presets for 16, then 8 with −;
+  - 16 × 1 shown as a row and confirmed;
+  - nothing placed on the ceiling.
+
+**`verify.mjs`:**
+- **New checks** in THE X × Y AS A TABLE PICKER, IN A MODAL:
+  - select vs confirm;
+  - the selection marked;
+  - the keys with Enter confirming;
+  - nothing changing size;
+  - the two tabs;
+  - the presets' preview and select;
+  - `blocksOf` run as written: 16 on 16; 40 without 1 × 40; 13 on 12, none;
+  - the tiles' Presets count.
+- **Updated:** the ⓘ words now mention the Presets tab and Confirm. A preset
+  button's text uses the `on-accent` token, not a raw white.
+- **Result:** 6178 passed, 9 failed, the 9 known.
+
+**Break test:** 15 faults, all 15 caught, with the files on disk left
+untouched:
+- a click setting at once;
+- red selectable;
+- Confirm not setting;
+- Confirm always on;
+- the reason growing the modal;
+- the width following the grid;
+- the tools' height free;
+- no Presets tab;
+- a preset click or hover doing nothing;
+- `blocksOf` past the grid;
+- the selection unmarked;
+- the tiles' count not held to the rule;
+- Enter only selecting;
+- the ⓘ not mentioning the presets.
+
+**Follow-up: Presets first, buttons at the top.** Asked for: "default mode is
+preset in this", and "have the confirm cancel button on top of modal".
+- **Presets first:** the modal opens on Presets, for every product, each time
+  it opens. For the tiles that is the blocks of what's left of the Quantity
+  at once (1 × 16 … 16 × 1 at 16). For the others it is the blocks of the
+  count set, which is just 1 × 1 for a new brush until the count is raised.
+- **Buttons at the top:** Cancel and Confirm sit on the title's row, where the
+  × was. Cancel does what the × did, so the × is gone. The note ("16 of the
+  Quantity, 16, left to place") moved to its own line under the title, so
+  the buttons don't cut it short. "Selected: 4 × 4 · 16 tiles" stays under
+  the grid, and the footer of buttons is gone.
+
+**Checked:**
+- `xyModal.mjs`, updated: 31 of 31, 0 page errors. It now checks that both
+  products open on Presets (and again on reopening), that Cancel and Confirm
+  are above the tabs with Confirm on the right, and that there is no ×.
+- `verify.mjs`: 2 new checks (opens on Presets; the buttons in the header,
+  before the tabs, no footer, no ×). The result is 6180 passed, 9 failed, the
+  9 known.
+- **Break test:** 3 faults, all 3 caught, with the files on disk left
+  untouched: opening on Custom, the buttons back in a footer, the × back.
+
+**Follow-up: tab order, and no suggested cells on Custom.** Asked for: "keep
+presets tab on the left and custom on right", and "remove the suggestion
+cells from custom".
+- **Order:** Presets is the left tab and Custom the right. Presets is still
+  the one the modal opens on.
+- **Custom starts empty.** Custom used to light the block already selected:
+  the count set before the modal opened, or a preset picked on the other tab.
+  So it opened with cells filled in that nobody had chosen there. While the
+  pointer lit another block, the selection was also left tinted light green
+  under it. Now:
+  - Custom lights only the block under the pointer (or the keys) and, once a
+    block is clicked there, that pick. Before anything is done in it, no cell
+    is lit and the line above the grid says "Move over the squares".
+  - Picking a preset clears Custom's pick, so Custom is empty again.
+  - The tint is gone everywhere. Only one block is ever lit, and the legend's
+    "Selected" swatch went with it.
+  - The selection itself is unchanged: Confirm still sets it, and it is named
+    under the grid. On Presets the grid shows it lit, as before.
+  - The arrow keys start from 1 × 1 when Custom is empty.
+
+**Checked:**
+- `xyModal.mjs`, updated: 32 of 32, 0 page errors. It checks the tab order,
+  Custom empty on opening, a pick staying lit with no tint left around a
+  hovered block, a preset not shown on Custom, and the keys from an empty
+  Custom.
+- `verify.mjs`: the tab-order and selection checks were rewritten to "Custom
+  shows only what is done in it". The result is 6180 passed, 9 failed, the 9
+  known.
+- **Break test:** 4 faults, all 4 caught, with the files on disk left
+  untouched: Custom first again, Custom showing the selection, a preset kept
+  on Custom, the tint back.
+
+**Follow-up: the grid is the Quantity each way, with no cap.** Asked: "will
+this table only show 16x16?", then "the rows and columns will be the same as
+the quantity i told u". The grid had been held to 16 each way, the limit on a
+tile block's side. So a quantity of 24 still showed 16 × 16, and 1 × 24 and
+24 × 1 were missing from Presets.
+
+- **The block limit is the Quantity's own.** `TILE_FIELD.max` went from 16 to
+  2,000, the same as `TILE_QUANTITY_MAX`; verify holds the two equal.
+  - The brush's block is held to what is left of the Quantity anyway.
+  - A block too big for the ceiling is not placed, as before (`canPlace`).
+  - A placed block in the editor has no quantity, so its grid is 16 each
+    way, or its own size if that is bigger.
+- **Fill and the layout presets keep 16.** They cut the ceiling into blocks of
+  at most 16 a side, split evenly, through `TILE_FILL_MAX` (16). Their
+  results are unchanged.
+- **Fitting the brush's block to what is left** (`tileBlockFit`) now walks
+  only the sizes that could fit what is left. Before, it walked every
+  combination up to the limit, which at 2,000 would be four million.
+- **The grid is drawn as a pattern.** It used to be one element per square, so
+  a quantity of 200 would have been 40,000 elements, redrawn on every pointer
+  move. Now it is one SVG:
+  - the squares are a repeating pattern;
+  - the lit block is one more rect over its corner, in a green or red
+    pattern;
+  - a 200 × 200 grid has fewer than 20 nodes.
+
+  The squares look the same as before: rounded, outlined, the same colours.
+- **Big grids scroll.**
+  - The squares are as big as fit the modal, down to 15 px. Past about 20
+    each way, the grid sits in a fixed 360 × 360 window that scrolls.
+  - The line under it says "24 × 24 · scroll for the rest".
+  - Scrolling under a still pointer moves the lit block along with it, and the
+    arrow keys scroll their block into view.
+  - The modal is no taller than it was.
+- **Presets area:** 100 px high (was 92), so two rows of preset buttons fit:
+  24 has eight, from 1 × 24 to 24 × 1.
+- **The ⓘ now says** "Each can be 1 up to the Quantity" and "so 24 gives
+  24 × 24, scrolling when they don't all fit".
+
+**Checked:**
+- **Browser** (`xyModal.mjs`, updated, now reading the pattern's lit rect
+  instead of single squares): 40 of 40, 0 page errors. The new checks:
+  - **Quantity 24:**
+    - a 24 × 24 grid in a scrolling window that says so;
+    - all 8 presets in view, including 1 × 24 and 24 × 1;
+    - 24 × 1 shown as a row;
+    - on Custom, square 20 of row 1 (scrolled to) red, and square 24 green;
+    - Confirm setting 24 × 1, no longer cut to 16.
+  - **Quantity 200:** a 200 × 200 grid with fewer than 20 nodes, opened in
+    under 2 s, and 150 × 2 lit red.
+- **`verify.mjs`:** checks rewritten or added for:
+  - the grid as the Quantity at 24, 104 and 2,000;
+  - the block limit equal to the Quantity's, with Fill and the presets on
+    16;
+  - the bounded fitting (2,000 at a quantity of 2,000, in under 200 ms, its
+    loops bounded);
+  - the pattern-drawn grid;
+  - `pitchFor` run as written (39, 30, 22, 18, 18 at 8, 12, 16, 20 and 24);
+  - the scrolling window and its hint;
+  - the ⓘ's new words.
+
+  The fill tests now hold blocks to `TILE_FILL_MAX`. The result is 6184
+  passed, 9 failed, the 9 known.
+- **Break test:** 9 faults, all 9 caught, with the files on disk left
+  untouched:
+  - the block limit back to 16;
+  - Fill unbounded;
+  - the presets unbounded;
+  - the fitting walking everything;
+  - the picker capped at 16;
+  - no scroll window;
+  - squares shrinking to fit;
+  - no scroll hint;
+  - the ⓘ saying 16.
+
+  Two of these first went uncaught because of how I wrote the faults: one
+  crashed the script instead of failing it, and one could not be seen by its
+  speed alone. Both are caught now, the second by also checking the loop
+  bounds.
+
+**Follow-up: the modal grows with the grid.** Asked for: "make the modal
+expand if the rows are more". A grid past about 20 × 20 had sat in a fixed
+360 × 360 window that scrolled, so at a quantity of 24 most of the grid was
+out of sight.
+- **How big the modal gets:**
+  - It is as wide as the grid (360 px at the least) and the grid's window as
+    high as the grid, as far as the screen goes.
+  - At 24 the modal is about 470 px wide and shows the whole 24 × 24, with
+    nothing scrolling.
+- **When it still scrolls:**
+  - Only a grid bigger than the screen scrolls, in what the screen leaves of
+    the modal once the rest is drawn.
+  - At 40 (717 px each way on a 920 px-high screen), the modal is as wide as
+    the grid and as high as the screen, and scrolls down only.
+  - At 200 it is as big as the screen and scrolls both ways.
+- **How it is laid out:**
+  - The dialog is a column capped at the screen's height.
+  - Everything in it keeps its height (`shrink-0`) except the grid's window,
+    which gives way and scrolls.
+  - Whether it scrolls is measured, with a ResizeObserver, so a window resize
+    is followed. "scroll for the rest" shows only when it really does
+    scroll.
+  - A grid only too tall would also have scrolled sideways, by the width of
+    its own scrollbar. The window is widened by that width (measured), so it
+    doesn't.
+- **Unchanged:** the squares (as big as fit 360 px, down to 15 px), and
+  nothing changing size as the pointer moves.
+
+**Checked:**
+- **Browser** (`xyModal.mjs`, updated): 41 of 41, 0 page errors.
+  - **24:** the whole grid in view and nothing scrolling, in a modal wider than
+    360.
+  - **40:** the window scrolling down but not sideways, the modal inside the
+    screen, the hint showing.
+  - **200:** the modal no bigger than the screen, scrolling both ways.
+- **`verify.mjs`:** the window check was rewritten:
+  - no fixed 360 window;
+  - the modal's width from the grid's;
+  - the window's own size;
+  - the dialog capped at the screen;
+  - measured scrolling and gutter.
+
+  There is also a new check that everything but the window keeps its height.
+  The result is 6185 passed, 9 failed, the 9 known.
+- **Break test:** 5 faults, all 5 caught, with the files on disk left
+  untouched: the fixed 360 window back, the modal held to 360 wide, the modal
+  past the screen, the tools squashed, no gutter.
+
+**Follow-up: Presets only, with a picture of the block.** Asked for: "dont
+show custom for now", and "in presets, we dont have to show all cells, just
+show a visual representation of what it might look like".
+
+- **Custom is off,** not removed. `CUSTOM_TAB = false` in
+  `ui/TablePicker.jsx` hides the tab bar, and the modal opens on Presets as
+  before. Custom's grid, its hover and click, its keys and the growing modal
+  are all still in the code, behind the flag, and come back by setting it to
+  true.
+- **The picture (`BlockPreview`):** Presets used to light the block on the
+  full grid, so a quantity of 24 showed 576 squares to light 24. Now the
+  modal draws the block alone.
+  - It draws its c × r squares in a 220 px-high frame. The squares are as big
+    as lets the whole block fit, up to 36 px with 3 px gaps. The gaps narrow
+    as the squares shrink, and below 4 px apart the block is drawn solid. So
+    1 × 24 is a column of small squares, 40 × 50 a solid 4:5 block, and
+    2000 × 1 a line.
+  - It is green, or red when the block can't be placed. It shows the preset
+    under the pointer, or else the one selected.
+  - Under it: "4 across · 4 down". For the tiles it adds what the block
+    measures off their module, as the note under the field does ("2400 ×
+    2400 mm").
+  - It is still one SVG with a pattern, so 2000 × 1 costs no more than 2 × 2.
+- **The modal is one size again,** about 400 px wide, whatever the Quantity.
+  Only Custom's grid made it grow.
+- **The ⓘ now says:** "Click the X × Y to choose it: how many … and every
+  block of that many … with a picture of the one picked (and what it
+  measures). Confirm sets it." The green-and-red grid wording is gone.
+
+**Checked:**
+- **Browser** (`xyModal.mjs`, rewritten for the Presets-only modal): 31 of 31,
+  0 page errors.
+  - **No Custom:** no tab bar, no tabs, no grid of squares.
+  - **Clouds:**
+    - the picture of 1 × 1;
+    - count 6 and its four blocks;
+    - a preset drawn when hovered and kept when selected;
+    - the modal not moving or resizing across six blocks and two counts;
+    - Confirm, reopening, Enter, Cancel and Escape.
+  - **Tiles:**
+    - 16 with its five blocks and the measure in mm;
+    - 16 × 1 a row and 4 × 4 square;
+    - − to 8;
+    - Confirm 2 × 4.
+  - **Quantity 24:** the same modal width as at 16, all 8 presets in view,
+    1 × 24 drawn as a column and confirmed.
+  - **Quantity 2,000:** the same width, under 120 nodes, its 20 blocks.
+    2000 × 1 is a solid line, 40 × 50 a solid 4:5 block, and 50 × 40 small
+    squares.
+  - **A 3 × 3 set:** drawn red with the reason and Confirm off; 4 × 4 picked
+    turns it green.
+- **`verify.mjs`:**
+  - **New checks:** Custom off (the flag, no tab bar, the grid only for
+    Custom); the Presets showing the block; `previewPitch` run as written
+    (4 × 4 at 39, 1 × 24 at 7¼, 2000 × 1 under 1); the tiles' measure.
+  - **Updated:** the width and tab checks, and the ⓘ words.
+  - **Result:** 6189 passed, 9 failed, the 9 known.
+- **Break test:** 7 faults, all 7 caught, with the files on disk left
+  untouched:
+  - Custom shown again;
+  - the Presets back on the grid;
+  - the picture ignoring the preset hovered;
+  - the picture sized only by width;
+  - dots that never merge;
+  - no measure;
+  - the modal growing on Presets.
+
+## No X × Y on the baffles
+
+Asked for: "remove x y thing from baffle altogether". A click on the ceiling
+with a baffle brush now lays one run.
+
+- **The field is gone:**
+  - no Runs X × Y section under Direction;
+  - no `XYField type="baffles"`;
+  - no baffles entry in `XY_WORDS`;
+  - no ⓘ text for baffles (`xyInfo('baffles')` is empty).
+- **Placing reads no count for baffles.** `xyOffered` in `lib/xy.js` (the
+  clouds, Fly and Pebble) now decides whether a brush's cols and rows are a
+  count. `brushBlock` and the build preview card use it. So a baffle brush
+  that still holds a count from before, such as a saved draft with 3 × 2,
+  lays one run, and the card says nothing about "One of 3 × 2". `xyCounted`
+  still strips any such count from a placed set, so none is carried over.
+- **The two Fill buttons stay.** "Fill rest of the ceiling" and "Fill whole
+  ceiling" sat inside the X × Y section, but they are their own feature. They
+  stay where the section was: under Direction, above Fins in the baffle.
+  `LeftPanel` hands them to `BaffleFields` as `fill`; the prop was `xy`. They
+  are faded until the run is fully chosen, as before.
+  - A fill still lays runs end to end along the fins and a fin's spacing apart
+    side by side (`xyStep`).
+  - Their tooltip says "keeping the run's fin spacing between them" instead of
+    "as the X × Y lays them".
+- **The clouds, Fly, Pebble and tiles are unchanged.**
+
+**Checked:**
+- **Browser** (`noBaffXY.mjs`, cap folder, on 5290): 3 of 3, 0 page errors.
+  - The baffle form has no X × Y, no picker and no "Runs X × Y" anywhere.
+  - With the type, shape, sizes and Direction answered, the Fill buttons sit
+    under Direction and above the fins.
+  - The clouds still have their X × Y.
+- **`verify.mjs`:** the checks that used baffles as the X × Y's example were
+  rewritten.
+  - **Now about baffles placing one run:** the 3 × 2 brush lays one run; one
+    click places one run with no count on it.
+  - **Moved to the fill's `xyStep`:** the spacing and turning checks.
+  - **Moved to a clouds brush:** the ungrouped-placing checks (2 × 2, a
+    second block beside it, Fill).
+  - **Two runs placed one click each:** the turn-refusal test.
+  - **Updated counts:** fields through `answer` (6, was 7) and the ⓘ
+    products.
+  - **New:** `xyOffered`, and the baffles having no X × Y with the Fill
+    buttons under Direction.
+  - **Result:** 6189 passed, 9 failed, the 9 known.
+- **Break test:** 5 faults, all 5 caught, with the files on disk left
+  untouched:
+  - the baffles offered the count again;
+  - the field back on baffles;
+  - the Fill buttons dropped;
+  - the preview card counting baffles;
+  - the ⓘ for baffles back.
+
+## The presets in pairs, each over its turned twin
+
+Asked for: "place the 1x80, and 80x1 under or over each other, same for
+others". The Presets had been one flowing list in order of how many across
+(1 × 16, 2 × 8, 4 × 4, 8 × 2, 16 × 1). So a block and its turned twin sat
+far apart, and at large counts they wrapped onto different rows.
+
+- **Laid in columns of two (`pairsOf` in `ui/TablePicker.jsx`):**
+  - each block over its turned twin, the one fewer across on top: 1 × 80 over
+    80 × 1, 2 × 40 over 40 × 2;
+  - a square one, 4 × 4, alone;
+  - the columns in order of the shorter side;
+  - the two buttons of a pair the same width, one under the other.
+- **The rows of pairs are 12 px apart against 4 px inside a pair,** so at 120
+  (eight pairs, two rows) the pairs read as pairs and not as four rows of
+  buttons.
+- **The presets area is 168 px high (was 100),** for the count and two rows of
+  pairs. Past two rows it scrolls in place: 2000's ten pairs with their wider
+  labels ("1000 × 2") take three rows. The modal stays one size whatever the
+  count.
+
+**Checked:**
+- **Browser** (`xyModal.mjs`, updated, plus checks that each preset sits
+  directly over its twin, in the same column, the same width): 34 of 34, 0
+  page errors.
+  - 16 gives 1 × 16 / 16 × 1, 2 × 8 / 8 × 2 and 4 × 4 alone.
+  - 24 gives four pairs.
+  - 80 gives five pairs, all in view.
+  - 120 gives eight pairs in two rows, all in view, the rows further apart
+    than a pair's two.
+  - 2000 gives ten pairs, each over its twin.
+  - The baffles' line of the test was corrected now that they have no X × Y.
+- **`verify.mjs`:**
+  - **New:** `pairsOf` run as written (16, 80 and 6), with the column layout
+    and the row gap.
+  - **Updated:** the presets area's height. The `blocksOf` extraction now
+    takes `pairsOf` too.
+  - **Result:** 6190 passed, 9 failed, the 9 known.
+- **Break test:** 4 faults, all 4 caught, with the files on disk left
+  untouched: a flat list again, twins not paired, pairs side by side instead
+  of stacked, the rows run together.
+
+## Baffles mapped to the collection sheet
+
+Asked for, on a picture of the baffle collection sheet: "map baffle fields
+according to it. any questions?". Asked and answered first:
+- **Box and Embossed**, which the sheet doesn't list: keep them as they are.
+- **Finishes:** the sheet's, but keep the extras.
+- **Heights:** only the listed ones; Flow keeps its range.
+- **"With edge band":** just a rename.
+
+What changed (the full table is in the README, *Baffles mapped to the
+collection sheet*):
+- **Names:** "VMT Baffles (with edge band)" and "Coloured PET Blade", with short
+  button names, "VMT" and "PET Blade". The type buttons had shown the first
+  word of the name, which made the Blade's "Coloured".
+- **VMT:**
+  - thicknesses 25 mm HD and 40 mm PET Wool, shown by those names (were 25,
+    50 and 80 mm);
+  - Standard's heights 100/150/200 at 25 mm and 150/200/250 at 40 mm.
+- **Coloured PET Blade:** Standard heights 100, 150, 200, 250 (were 75, 100,
+  150, 175, 200).
+- **Standard and Tapered:** the listed heights only, with no typed height.
+  Their `depthRange` is gone; Flow keeps its 75–300.
+- **Lengths:** 1200, 2400, 2780 for both (1800 dropped). `OPENING_LENGTH`, the
+  length a new set and an imported model open at, is 2400 (was 1800), so a
+  model still opens at a length a catalogue run comes in.
+- **Saved sets open at what's still offered:** the nearest listed height, by
+  the deepest end (a typed 175 becomes 150; it used to fall to the list's
+  first), and the nearest length.
+- **VMT's Wood Classic:** the sheet's eight codes in its order. Designer
+  Textiles and Concrete stay.
+  - **Saved sets:** a VMT in another wood opens in the first of the eight
+    (reconcile).
+  - **Paint:** refuses another wood on a VMT, with "WD-NC-15 isn't offered in
+    Wood Classic on VMT Baffles (with edge band)".
+  - **Presets:** "Perimeter band" now wears WD-NC-21 instead of WD-NC-15.
+- **Coloured HD PET:** the Blade's Solid Coloured PET reads "Coloured HD PET"
+  on the Blade alone. Box and Pebble keep "Solid Coloured PET". Colour Core
+  stays.
+- **Box and Embossed:** unchanged.
+
+**Checked:**
+- **Browser** (`baffleSheet.mjs`, cap folder, on 5290): 8 of 8, 0 page
+  errors.
+  - The type buttons and their titles.
+  - VMT's thickness names.
+  - Lengths without 1800.
+  - VMT 40 mm's heights 150/200/250, with no "Other".
+  - VMT's eight woods in order.
+  - The Blade's heights 100–250, with nothing typed.
+  - Flow's typed range.
+  - The Blade's Series reading "Coloured HD PET", with Colour Core kept.
+- **`verify.mjs`:**
+  - **New section,** BAFFLES MAPPED TO THE COLLECTION SHEET, 12 checks:
+    names, sizes by type, lengths, saved-set fallbacks, the eight woods, the
+    Coloured HD PET name, Paint's refusal, the presets' woods, the form, the
+    short names.
+  - **About 30 older checks** were written against the old catalogue and
+    were updated:
+    - 1800 mm runs and 1800-based footprints and areas;
+    - VMT at 50/80 mm and WD-NC-05;
+    - typed heights on Standard and Tapered;
+    - "Blade" in Paint's messages;
+    - placements near a wall that a 2400 mm run now reaches.
+  - **Result:** 6197 passed, 9 failed, the 9 known.
+- **Break test:** 14 faults, all 14 caught, with the files on disk left
+  untouched:
+  - either old name;
+  - the old VMT thicknesses;
+  - no thickness names;
+  - 1800 back;
+  - Standard typed again;
+  - the old Blade heights;
+  - all 37 woods;
+  - "Coloured HD PET" everywhere;
+  - reconcile or Paint allowing any wood;
+  - the nearest height lost;
+  - the form ignoring the type;
+  - the preset off the sheet.
+
+**Follow-up: only the sheet's two types, in their own finishes.** Asked for:
+"remove box and embossed bafffles option. also the colored blade will have
+only colored pet panels and vmt will only have the woord finished in the
+serires like in the excel". This reverses two of the answers above: Box and
+Embossed had been kept, and so had the finishes' extras.
+
+- **Box and Embossed are withdrawn, not deleted.** `withdrawn: true` in
+  `BAFFLE_TYPES` keeps every part of them (sizes, finishes, Box's model and
+  rails), one flag away from coming back, as Custom is in the X × Y modal.
+  - The type field lists only VMT and the Coloured PET Blade
+    (`baffleTypesOffered`), and Paint's Custom list no longer names either.
+  - A set saved as Box or Embossed opens as a Coloured PET Blade (`reconcile`).
+    Box's model file is let go with it, so it doesn't read as an imported
+    model. Its sizes and finish open at the Blade's nearest.
+- **One series each:**
+  - **VMT:** Wood Classic alone, the sheet's eight codes. Designer Textiles
+    and Concrete went.
+  - **Coloured PET Blade:** Coloured PET alone ("Coloured HD PET"). Colour
+    Core Fabric and Ombre went.
+
+  The Series question still shows, with its one answer to pick.
+- **Saved sets:**
+  - A set saved in a finish that went opens in the type's series, at its first
+    colour.
+  - A single fin's own finish in one is taken off that fin, its other edits
+    (length, hidden) kept. This is new in `reconcile`; before, a fin kept a
+    family its set no longer offered.
+- **The "Ombre run" preset is a Flow run now:** Coloured PET Flow blades in
+  Blue Fog, alternate mirrored. It wore Colour Core Ombre, which the Blade no
+  longer offers, and it keeps its key (`ombre-run`), so a saved ceiling still
+  finds it.
+- **The share link** was rebuilt in place, and serves this at the same address.
+
+**Checked:**
+- **Browser** (`baffleSheet.mjs`, updated): 10 of 10, 0 page errors.
+  - Two type buttons, VMT and PET Blade, with no Box and no Embossed.
+  - VMT's Series offers Wood Classic alone, its eight woods in order.
+  - The Blade's Series offers "Coloured HD PET" alone.
+  - The sizes as before.
+- **`verify.mjs`:**
+  - **New:** Box and Embossed withdrawn (a Box opens as a Blade with its file
+    let go; only two types offered); VMT and the Blade each one series; a
+    fin's own finish in a withdrawn family taken off with its other edits
+    kept.
+  - **Updated:** about a dozen checks that used Box, Embossed, Colour Core on
+    the Blade, or Concrete and Designer Textiles on VMT.
+    - **Box's own machinery** (its file, rails and rods) is still checked, with
+      the flag lifted while its sets are made.
+    - **Two builds** that wore VMT in Designer Textiles to dodge wood's canvas
+      now lay the finish on after `reconcile`.
+    - **The one-fin paint check** paints in Coloured PET.
+    - **The preset check** expects the Flow run.
+  - **Result:** 6200 passed, 9 failed, the 9 known.
+- **Break test:** 11 faults, all 11 caught, with the files on disk left
+  untouched:
+  - VMT's extras back;
+  - the Blade's Colour Core back;
+  - Box or Embossed offered again;
+  - the offered list ignoring the flag;
+  - a withdrawn type not moved to the Blade;
+  - Box's model kept on the move;
+  - a fin's withdrawn finish kept;
+  - the type field listing every type;
+  - Paint listing Box;
+  - the Flow run preset back in Colour Core Ombre.
+
+  Two of these first went uncaught.
+  - **The type field:** nothing checked the form's own list of types. A check
+    now does.
+  - **The preset in Ombre:** `reconcile` quietly corrected it to Coloured PET,
+    so the placed sets looked right. A check now holds every baffle preset to
+    a type offered and a finish it offers *as written*, and the Flow run to
+    its own Blue Fog.
+
+**Follow-up: the Blade on its own model file still offered five finishes.**
+Reported on a screenshot of a Blade's Series offering Solid Coloured PET,
+Wood Classic, Designer Textiles, Colour Core Fabric and Colour Core Ombre:
+"what is this then". Then: "the blade baffle will only have solid coloured
+pet as its range… and vmt baffles will only have the wooden classics and too
+only the textures in the photo".
+
+- **The cause:**
+  - Picking a Blade's shape in the form puts the Blade's own model file on the
+    brush (`blade-standard` and so on). A model set was given
+    `MODEL_FIN_FAMILIES`, the list written for an imported model on the idea
+    that a model has no type. That is five families.
+  - So the Blade's cut to Solid Coloured PET applied only to a Blade with no
+    file: a preset, an older save, or my checks, which set the brush straight
+    in the store and never went through the buttons.
+  - On that path the picker also wasn't told the type, so it named the series
+    "Solid Coloured PET", not the Blade's "Coloured HD PET".
+- **The fix:** a model set wears its TYPE's finishes (`modelFinFamilies`).
+  Every baffle model here is a type's own file (only `Blade` and `Box`
+  folders exist, and Box's is borrowed by its type), so a Blade on its file
+  is Solid Coloured PET alone. `MODEL_FIN_FAMILIES` stays, only for a model of
+  no type. All four places now go through it:
+  - the form's Series (now told the type, so it uses the type's name and
+    swatches);
+  - `reconcile`, which also checks a model set's colour and its fins' own
+    finishes now;
+  - Paint's `baffleFamiliesOf`;
+  - `finFinish`'s fallback.
+- **VMT was already right on this path:** it borrows the Blade's files, and a
+  borrowed model always took its type's list. It is Wood Classic alone, the
+  photo's eight.
+
+**Checked:**
+- **Your own app on 5190, read-only probe** (`finishProbe.mjs`, clicking the
+  type and shape buttons): the brush carries `blade-standard`. The Blade's
+  Series offers "Coloured HD PET" alone and VMT's Wood Classic alone, with the
+  eight woods.
+- **Browser** (`baffleSheet.mjs`, now with the click-through path for both
+  types): 11 of 11, 0 page errors.
+- **`verify.mjs`:**
+  - **Rewritten:** the model-list checks. A Blade on its file may wear Solid
+    Coloured PET and keeps its colour; in any other family it opens in Solid
+    Coloured PET at a colour it publishes. The old list is only for a model of
+    no type.
+  - **Updated:** the model run's fin finish (to Coloured PET) and three code
+    checks.
+  - **New:** a Blade as the form makes it, on its file, has Solid Coloured
+    PET alone, and Paint and `reconcile` agree.
+  - **Result:** 6198 passed, 9 failed, the 9 known.
+- **Break test:** 5 faults, all 5 caught, with the files on disk left
+  untouched:
+  - the model list back in `modelFinFamilies`;
+  - in the form;
+  - in Paint;
+  - in `reconcile`;
+  - the model set losing its type's name.
+
+---
+
+## Flow as a button, Nest, no baffle presets, the hover's Edit alone, Isolate hidden, Edit zooms in
+
+**Asked**, in one message:
+1. "in flow baffle in blade, the 75-300 needs to be a button, actually 75 is
+   height of shorted end 300 the height of longer end";
+2. "Change heraboard name to nest in ceiling tiles";
+3. "remove the current presets from baffles";
+4. "only edit should be seen when hovering over model, and make that button a
+   lil bigger";
+5. "have we hid isolate options from everywhere?" — it had not been: Isolate
+   was in the editor and on a double-click of a baffle run or tile block.
+   Asked whether to hide it: "Hide it everywhere";
+6. "when i click on edit on hovering them, it should automatically zoom into
+   the view".
+
+**What changed.**
+- **Flow is one profile and one button, `'75-300'`** (`lib/catalog.js`):
+  - 75 mm at the shorter end, 300 mm at the longer, written as a taper's are.
+  - Its `depthRange` (75–300, step 5, a stepper to type a depth in) is gone.
+    No shape has one now; `depthRangeOf` and the stepper stay for a shape sold
+    as a range again.
+  - The form (`BaffleFields`) shows the heights as buttons even when there is
+    one (`widths.length >= 1`, where it was `> 1` and a sentence below it).
+    The buttons are never wider than a third of the panel, so Flow's is a
+    taper's size, not a bar. Its help (the editor's tooltip) says what the two
+    ends are.
+  - A Flow saved at a typed depth (200, 300, anything) opens at 75-300 through
+    `reconcile`'s nearest-listed rule. Its model is still built 300 deep, the
+    deep end, as a Flow at 300 always was. VMT borrows the same Flow.
+  - The Flow run preset is written at 75-300.
+- **CT7 is "Nest"** (`PATTERN_LABELS` in `lib/tiles.js`), and its preset is
+  "Nest bands". A rename only: the codes (`CT7-Oat`, `CT7-Latte`), the files
+  and the preset's key (`tile-heraboard`) are as they were.
+- **The baffles' presets are hidden**, as the Fly's are: `PRESET_BARS_HIDDEN`
+  is `['fly', 'baffles']`. All five are still defined; a ceiling with one
+  placed still opens. Baffles have no custom presets, so their bar shows saved
+  layouts only.
+- **The hover shows one Edit button and nothing else** (`three/EditChip.jsx`):
+  - The set's name and design code are gone from it. They are still in its
+    `aria-label`, and the editor's header shows them. Its `title` tooltip went
+    too.
+  - 28 px high (`h-7`), 12 px type and a 14 px pencil, where it was 20, 10 and
+    12.
+  - Centred on the middle of the set (`translate(-50%, -50%)`), where the
+    pencil alone used to be, so it is still always over the model.
+    `PENCIL_CENTRE_PX` is gone.
+- **Edit zooms in:** `openEditor(id, anchor, { zoom: true })` sets `editZoom`.
+  - `EditDialog` spends it once the dialog stands where it will (`pos`). It
+    calls the same `frameSets` its Zoom into view button does, for the same
+    sets (all of a selection). So the camera frames the set in the space the
+    editor leaves free.
+  - Only the hover's button asks. The E key, Duplicate and the group panel
+    open the editor where the camera is. `closeEditor` clears it.
+- **Isolate is hidden** behind `ISOLATE_OFFERED = false` (`lib/store.js`):
+  - no Isolate button in the editor (`{ISOLATE_OFFERED && !isPebble && (`);
+  - a double-click on a baffle run or tile block tidies up after itself and
+    opens nothing;
+  - the Paint panel's note no longer sends anyone to Isolate to paint one
+    tile.
+  - Hidden where it is offered, not in the store: `askFocus`, `openFocus`,
+    `FocusChooser`, `FocusModal` and the views are untouched, so their tests
+    still run and true brings it all back.
+
+**Checked:**
+- **`verify.mjs`:**
+  - **Rewritten:** the Flow section ("A SHAPE SOLD AS A RANGE" is now
+    "FLOW'S HEIGHT", 19 assertions) and the edit chip's checks (only the
+    button; spoken name, not shown; bigger; centred).
+  - **Updated:** the Flow range in the height, default-height and
+    collection-sheet sections; the Isolate button's checks on a Pebble and a
+    Fly; the preset bars; the Nest preset's name; the editor's opening and
+    closing.
+  - **New section** "THE EDIT BUTTON ZOOMS IN; ISOLATE HIDDEN; NEST; THE
+    BAFFLES' PRESETS, HIDDEN", 20 assertions. It includes a scan of `src`:
+    the only callers of `askFocus` / `openFocus` are the four known files, so
+    a new way into Isolate would fail it.
+  - **Result:** 6219 passed, 9 failed, the 9 known.
+- **Browser** on the test servers:
+  - `sixAsks.mjs`, 24 of 24, 0 page errors. Flow chosen by its buttons
+    shows one "75-300", nothing to type, a third wide, built 300 deep; the
+    editor's tooltip names the two ends. Tiles' Range list ends in "Nest",
+    with no HeraBoard anywhere. The baffles' bar has no presets. A real hover
+    shows "Edit" alone, 28 px high, 12 px type, centred where the pointer is.
+    A real click opens the editor at the far right and moves the camera, the
+    request spent. No Isolate in the editor on a cloud, a baffle run or a tile
+    block, and a real double-click opens none.
+  - `baffleSheet.mjs` (its Flow check updated): 11 of 11.
+- **Build:** clean. `dist/` rebuilt, and the share link serves the new bundle.
+- **Break test:** 26 faults, all 26 caught, with the files on disk left
+  untouched:
+  - Flow: its range back; its one button hidden; the button full width; its
+    help generic; the Flow run preset at a typed depth;
+  - Nest: the type's name back to HeraBoard; the preset's name back;
+  - the baffles' presets shown again;
+  - the hover: the name label back; not bigger; small type; off-centre; a
+    tooltip back;
+  - the zoom: not asked by the button; dropped by the store; asked by every
+    opening; never made by the editor; made before it stands in place; made
+    for one of several; kept after closing;
+  - Isolate: the switch on; the editor's button unguarded; a double-click on
+    a baffle run, and on a tile block; the Paint note; a new way in (an I
+    key).
+
+---
+
+## The editor as Isolate, a bigger X × Y with nothing cut off, nothing prefilled, the grids renamed, four main tile ranges
+
+**Asked**, in one message, with a screenshot of the tiles' X × Y field:
+1. "make the edit view ui mimic to the isolate view ui (if there are some
+   fields present in edit view and not isolate view, keep them too, we are
+   just focused on UI here), like buttons and all wherever applicable";
+2. "improve xy ui, the input xy field, the grid selector needs to be bigger
+   and when we get inside it, some cells were being cutt of from edges";
+3. "suppose in ceiling tiles, when i select a size, the quantity and tiles xy
+   fields are coming pre filled, we dont want that";
+4. "tegular name change to 15/25mm exposed t grid";
+5. "silhouette name change to 15mm shadow line grid";
+6. "four main categories in ceiling tiles are arte, wood classics, wood
+   perforations, and nest (herraboard name change) — all the other textures
+   come under arte".
+
+**Decided with the user:** the two tees are "15 mm Exposed T Grid" and
+"24 mm Exposed T Grid" (the widths kept); Arte's families are chosen in a
+field of their own under Range, "Arte collection".
+
+**What changed.**
+- **The editor looks as Isolate did** (`ui/EditModal.jsx`):
+  - every field open and its options buttons, as in Isolate's panel. It had
+    been every choice a dropdown (`DropdownChoices`) in folded sections
+    (`Folds`); the editor uses neither now. Both stay in `ui/bits.jsx`, and a
+    group's shared fields still fold;
+  - lists that are dropdowns in Isolate too (Series, Grid type, Range) stay
+    so, and swatches stay swatches;
+  - the fields Isolate leaves out (a baffle's type, shape, direction and
+    pattern, the actions) are kept;
+  - closed by **Done**, as Isolate is, where the × was.
+- **The X × Y** (`ui/TablePicker.jsx`):
+  - **the cut-off cells:** the modal's picture of a tall block (12 × 10) was
+    sized for more height than its frame had, because the caption under it was
+    not all taken off. The frame squeezed it and the bottom row was clipped.
+    The height is reckoned with the caption and its gap now, and the picture
+    never shrinks (`shrink-0`) and would scale rather than clip (`viewBox`);
+  - **bigger:** the field's grid 44 px (30), its count 16 px (13), 12 px type
+    (11), at least 68 px tall; the modal 420 px wide (360), the picture
+    260 px tall (220);
+  - **nothing chosen** is a state of its own: "Not chosen · Pick a block" and
+    Choose…, no square lit. The modal then selects nothing, and Confirm is
+    off, until a block is picked.
+- **Nothing prefilled on a tile brush:**
+  - the Quantity starts empty (it opened at 16), and its first nudge lands on
+    the size's minimum;
+  - the X × Y starts unchosen (it opened at 4 × 4) and waits for the
+    Quantity;
+  - the brush's chain is `tileBrushRequired`: the size, the Quantity, the
+    X × Y, then the rest. `productMissing` asks it of a brush placed by hand;
+    a fill, which lays its own blocks, asks neither;
+  - the store keeps an unanswered X × Y unanswered (`reconcileTile` still
+    gives a placed block's missing count its 4 × 4), and fits nothing to a
+    quantity not given.
+- **The grids' names** (`gridLabel` in `lib/tiles.js`, `TILE_SHARED`, the
+  presets' hints): 15 mm Exposed T Grid, 24 mm Exposed T Grid, 15 mm Shadow
+  Line Grid. Names only.
+- **The four main ranges:**
+  - **The Range** offers Arte, Wood Classics, Wood Perforations, Nest.
+  - **Arte** is every printed range but Nest: Artwork, Arabic, Heritage,
+    Ornamental, Floral, Embossed. Choosing it asks **Arte collection**, then
+    the pattern. Choosing it again keeps the collection already chosen.
+  - **The other three** are ranges.
+  - **How it is kept:** a param, `category`, written by `reconcileTile` off
+    the range. With no range it holds Arte alone, while its collection is to
+    choose (also when a size drops the collection chosen). In `tileRequired`
+    the Range is `category` and the collection is `ttype`, asked only of
+    Arte.
+  - **Renamed:** Wood Classic and Perforation are **Wood Classics** and
+    **Wood Perforations**.
+  - **One tile's own Range** is one list, grouped: "— Arte —" over the six,
+    then the other three. The range viewer lists them in that order, under
+    "Arte" and "Other ranges" (it was "Printed", Nest among them).
+
+**Checked:**
+- **`verify.mjs`:**
+  - **Updated** (35 checks that described the old behaviour):
+    - the tile brush's missing fields and readiness, its chain and gates;
+    - the range list, hint, summary and viewer order;
+    - the grids' names;
+    - the editor's dropdowns and folds (now: none);
+    - the picker's sizes and confirm;
+    - the quantity's opening value and the store's `productMissing`.
+  - **The tile sections that place a brush** answer the Quantity and the
+    X × Y as a person now must (`askTiles()`, 16 in a 4 × 4).
+  - **New section** "EDIT LIKE ISOLATE; THE X × Y BIGGER, NOTHING CUT OFF;
+    QUANTITY AND X × Y ASKED; GRID NAMES; THE FOUR MAIN RANGES", 32
+    assertions. It includes every block from 1 × 1 to 2000 × 1 fitting its
+    picture by the source's own numbers, and Arte through the store.
+  - **Result:** 6252 passed, 9 failed, the 9 known.
+- **Browser** on the test servers:
+  - `round2.mjs`, 25 of 25, 0 page errors:
+    - a real size click fills in neither the Quantity nor the X × Y;
+    - the field, 68 px tall with a 44 px grid, reads "Not chosen", and the
+      modal opens with nothing selected;
+    - 12 × 10 and 1 × 120 are drawn whole, the picture at its own size above
+      its caption;
+    - the grids' new names; the Range's four; Arte, then its six, then
+      Floral and its Pattern; Nest and Wood Classics;
+    - the baffle editor's thickness, length, height, type and shape are
+      buttons, the same as Isolate's, with no folds, and Done closes it;
+    - a tile block's editor is open and shows the new names.
+  - Earlier suites, adjusted where they assumed a 4 × 4 or the smaller
+    picture:
+    - `xyModal.mjs`: 0 failures (it picks 4 × 4 first now; 40 × 50 draws
+      4 px squares a pixel apart in the bigger picture);
+    - `sixAsks.mjs`: all pass;
+    - `noBaffXY.mjs`: all pass.
+- **Build:** clean. `dist/` rebuilt, and the share link serves it.
+- **Break test:** 31 faults, all 31 caught, with the files on disk left
+  untouched:
+  - the editor: the × back; `Folds` back;
+  - the X × Y: the picture's height budget, its viewBox; the modal back to
+    360; the small grid back to 30 px; squares lit with nothing chosen; the
+    modal preselecting; the field's type small again;
+  - nothing prefilled: the quantity back at 16; the X × Y given; the brush
+    not asked; the chain without the quantity; a fit to a quantity not given;
+    the Quantity's first nudge;
+  - the grids: the old names; a preset hint; the shared list;
+  - the ranges: the old Wood Classic name; Arte last; Nest as Arte's;
+    reconcile dropping Arte; the collection asked of every range; Arte
+    clearing a collection; the collection field never shown, or ungated; the
+    old list in the Range; the one tile's list without its Arte caption;
+    Arte's families unfiltered; the viewer's Nest under Arte, its heading
+    "Printed".
+  - (Started once and stopped part way: a change to the range viewer made
+    an existing check fail mid-run, which would have counted every fault
+    after it as caught. The check was fixed and the whole run started
+    again.)
+
+---
+
+## VMT Print Series, the tile editor's print alone, turns that say why, clouds without Colour Core and with a colour, no Fly or Pebble presets, no PET on a Pebble, Statement Solution in its editor, the module's own BOM, Tile thickness
+
+**Asked**, in one message:
+1. "the input field range name's will be changed to vmt print series";
+2. "users should only be able to edit the print in a ceiling tile, nothing
+   else, in editing modal";
+3. "some presets are not rotating, i checked in clouds";
+4. "colour core fabric is not in clouds" — it was. Asked where it was
+   missing: "we have to remove it";
+5. "add a default colour for clouds when none is selected";
+6. "there will be no presets in fly and pebble";
+7. "in pebble, no solid pet";
+8. "in pebble edit modal, there is no statement solution, it should be there";
+9. "bom should only show the bom of the module in the edit modal";
+10. "thickness field name needs to changed to tile thickness".
+
+**Decided with the user:**
+- the cloud's colour is pre-chosen;
+- the tile editor keeps Rotate, Duplicate and Delete.
+
+**What changed.**
+- **The tile field names:**
+  - "VMT Print Series" (the Range) and "Tile thickness". They are changed on
+    the field, in "still to choose" (`TILE_REQUIRED`), on one tile's own
+    field, in the range viewer's title, and on the step the viewer moves on
+    from.
+  - The lists read "Choose a print series…".
+- **The tile editor shows the print alone** (`printOnly`):
+  - `TileFields` hides everything above the face: the size, quantity, X × Y,
+    grid and its colour, thickness, VMT Print Series and Arte collection;
+  - `TileEditor` passes it on, and one tile has no print series of its own
+    there;
+  - a group's tile fields (`GroupPanel`) are the print alone too;
+  - the sidebar keeps every field.
+- **The turns:**
+  - **The cause:** a cloud's turn was refused when its turned box met a
+    neighbour. A square turned 45° was measured by the box round its turned
+    box (√2 its side), so in the layered presets it read as covering the wire
+    of the cloud under it.
+  - **The fix:** a turned square is measured by its outline now
+    (`squareOutline`, `sq` on the layer, in `lib/layers.js`), as hexagons and
+    triangles were. Rust steps went from 1 of 3 to 3 of 3; the chequer's
+    squares each turn.
+  - **Still refused**, because they are real clashes: a turned piece over a
+    wire, and the chequer's squares all turned at once, tip to tip
+    (824 + 824 mm against a 1416 mm pitch).
+  - **A refused turn says why.** The editor's Rotate says it under its
+    buttons, and R says it in the bar: "No room to turn it here — it would
+    hit a neighbour, the wall, or another cloud's wire" (`turnRefusedText`).
+    The selection bar's own Rotate already said so.
+- **Clouds:**
+  - **No Colour Core Fabric:** `CLOUD_FAMILIES` is Cloud Series and Designer
+    Textiles. The 13 preset pieces that wore it now wear the nearest
+    Designer Textile by colour (FB1): Oat → Neutral 11, Straw → Neutral 10,
+    Arabian Spice → Rust 5, Coral Haze → Rust 3, Smoke Blue → Blue 3,
+    Mushroom → Grey 7.
+  - **A colour chosen:** a new brush is CL-01 Blue (`CLOUD_DEFAULT_COLOUR`).
+    `reconcileCloud` gives any cloud without a colour its series' default
+    (`defaultCloudColour`).
+- **Presets:**
+  - `PRESET_BARS_HIDDEN` is `['fly', 'baffles', 'pebble']`, and a hidden bar
+    shows none of its shipped presets, the Fly's custom three included.
+  - The Pebble presets are in the Fly's cloth now.
+- **Pebble:**
+  - **The series:** `PEBBLE_FAMILIES` is Designer Textiles and Statement
+    Solution; its default and fallbacks are Designer Textiles.
+  - **Saved ones:** a Pebble saved in PET (or mixed by hand in Statement
+    Solution) gets `PEBBLE_RESET_FINISH`, now FB3 Blue 2 (it was PET Dune).
+  - **Paint and the plan:** Paint and the plan preview fall back to Designer
+    Textiles too.
+  - **The editor (`PebbleFields`):**
+    - it offers Statement Solution;
+    - chosen there, it writes nothing until a preset is picked;
+    - a preset Pebble's preset can be changed;
+    - leaving it gives the series' first colour.
+- **The editor's BOM:** `Schedule` takes `only`, the sets being edited. It
+  shows their units, area and lines, says "This set takes …", and has no
+  zones.
+
+**Checked:**
+- **`verify.mjs`:**
+  - **Updated** (about 85 checks that described the old behaviour):
+    - the tile labels;
+    - the cloud colour, now never null;
+    - the Pebble's PET, kept in the old sections' names but in Designer
+      Textiles now;
+    - the picture presets' Colour Core pieces;
+    - the preset bars, the editor's BOM and tile editor, and R.
+  - **New section** "VMT PRINT SERIES AND TILE THICKNESS; …", 23 assertions.
+  - **Result:** 6275 passed, 9 failed, the 9 known (16 seconds a run).
+- **Browser** on the test servers:
+  - `round3.mjs`, 20 of 20, 0 page errors, with real clicks: the field
+    names; a Floral and a Wood Classics tile's editor (print alone); Rust
+    steps turning by the editor's Rotate; a Blue cascade piece that cannot,
+    saying so; R on the chequer, saying so; the clouds' two series and their
+    pre-chosen CL-01 Blue placing at once; no cards on the Fly's or the
+    Pebble's bar; the Pebble's two series; Statement Solution in its editor,
+    then a preset on the placed Pebble; the editor's BOM showing 1 of 20.
+  - `round2.mjs`, `sixAsks.mjs` (both updated for the new names and the
+    print-only tile editor), `xyModal.mjs` and `baffleSheet.mjs`: all pass.
+- **Build:** clean; `dist/` rebuilt for the share link.
+- **Break test:** 29 faults, 28 caught at first, with the files on disk left untouched.
+  - **The miss:** the tile fields' print-only wrap taken away. Its check
+    compared positions, and a missing wrap (-1) still came "before" the size.
+    The check requires the wrap to be there now, and catches it.
+  - **The other 28, all caught:**
+    - both field names on the field and in "still to choose", one tile's own
+      label, the viewer's title;
+    - the editor's tile, the group's and one tile's print series not limited
+      to the print;
+    - the turned square measured as its box, or not marked a square;
+    - the editor's Rotate and R silent;
+    - Colour Core back on clouds, or in a preset;
+    - the cloud's colour not given, on the brush or in reconcile;
+    - the Fly's custom presets back, the Pebble's bar shown;
+    - PET back on a Pebble, a PET Pebble not reset, a new Pebble in PET, a
+      Pebble preset in PET;
+    - Statement Solution out of the Pebble's editor, written at once there,
+      or a series change leaving the Pebble bare;
+    - the editor's BOM the ceiling's, or `Schedule` ignoring `only`.
+
+---
+
+## A zoomed-in pop on every colour and print
+
+**Asked:** "when we hover over colors or prints a zoomed in pop on hover should
+appear on it. get it?"
+
+**What changed.**
+- **`ui/SwatchZoom.jsx` (new), mounted once in `App`:**
+  - **When it shows:** while a swatch is hovered, after a 140 ms rest, a
+    184 px copy of it (368 × 184 for a 2:1 swatch) appears with its name
+    under it.
+  - **Where:** beside the swatch — right where there is room, else left —
+    level with it, kept on screen (`zoomPlacement`).
+  - **What is zoomable:** one class, `swatch-zoom`, which `SWATCH` and
+    `WIDE_SWATCH` carry, so every picker on them has it with no change: the
+    baffles', Colour Core's, Designer Textile's, the clouds' colours, the
+    tiles' veneers, perforations and prints, the Fly's and the Pebble's
+    colours and pieces, Statement Solution's designs. A tile set's four
+    panels and a cloud's design pictures carry it themselves.
+  - **Sharper where it can be:** a tile face shows its built preview
+    (`previewUrl`), and a Cloud Series design its 480 px picture
+    (`seriesPreviewUrl`), fitted; each is laid over the copy once loaded.
+  - **The copy** is a clone of the swatch with no ids, data, aria or ring.
+  - **Out of the way:**
+    - it takes no pointer events;
+    - it goes on a press, key, scroll or wheel;
+    - a touch shows nothing;
+    - the title is set aside while it shows and put back after;
+    - an unnamed placeholder (a field still waiting) does not zoom.
+
+**Checked:**
+- **`verify.mjs`:**
+  - **Updated** (4 checks): the shared swatch classes, three of them now
+    beginning with the zoom's marker; and the raw-colour rule, which allows
+    `SwatchZoom`'s white behind a Cloud Series picture, as its picker's.
+  - **New section** "A ZOOMED-IN POP ON A SWATCH", 9 assertions, its
+    placement run as written.
+  - **Result:** 6284 passed, 9 failed, the 9 known.
+- **Browser** (`swatchZoom.mjs`), 17 of 17, 0 page errors, with the real
+  mouse:
+  - a cloud colour: zoomed to its right and named, the title held back and
+    put back, gone on leaving, nothing on a quick pass;
+  - a Cloud Series design: its 480 px picture;
+  - a Designer Textile, a tile veneer, a Floral set's panel (its preview), a
+    baffle's wood and a Pebble's fabric;
+  - a press hides it;
+  - in the editor it sits beside the swatch, on screen.
+  - `round3.mjs`, `round2.mjs` and `baffleSheet.mjs` still pass.
+- **Break test:** 13 faults, all 13 caught, with the files on disk left
+  untouched:
+  - either shared class without the marker;
+  - not mounted;
+  - a set's panels not zoomable;
+  - no sharper picture for a cloud design or a tile face;
+  - the copy keeping its data;
+  - the title not put back;
+  - no delay;
+  - always to the right;
+  - zooming for a touch or a placeholder;
+  - kept through a scroll.
+
+---
+
+## The product view, supersampled
+
+**Asked**, on a close-up of the sidebar's product view: "these pixels are
+getting distorted".
+
+**What it was.** The product view's canvas was `dpr={[1, 2]}`. On a 1x screen
+it drew 1:1 — measured, a 319 × 299 canvas backed by 319 × 299 — and on a
+125% one at 1.25. The suspension wires are under a pixel wide at that size,
+so they broke into dashes, and the fins' long edges stepped. The HTML labels
+over it were crisp, which is what made the 3D look broken beside them.
+
+**Change.** `PREVIEW_DPR = [2, 3]` (`three/BuildPreviewView.jsx`): twice the
+screen's pixels at least, three at most, shrunk to fit. That is supersampling
+on top of the antialiasing it already had. On a 1x or a 125% screen it is now
+638 × 598 behind the 319 × 299 card. The card is small, so the cost is small.
+The main view and its own pixel ratio are untouched.
+
+**Checked:**
+- **Browser** (`previewSharp.mjs`), a VMT run at 1x, before and after, and
+  after at 125%: the backing is 638 × 598, and in a 4× close-up the wires
+  are whole lines where they were dashes.
+- **`verify.mjs`:** a new section, 2 assertions. 6286 passed, 9 failed, the
+  9 known.
+- **Break test:** 3 faults, all 3 caught, with the files on disk left
+  untouched: the ratio back to [1, 2], the constant not used, and no
+  antialiasing.
+
+---
+
+## A cloud hangs 1500 mm at the most
+
+**Asked:** "1500 is the maximum suspension height for clouds".
+
+**Change.** `CLOUD_DROP.max` is 1.5 m, where it was 2 (`lib/clouds.js`). The
+field's slider and stepper read it, so they stop at 1500. `reconcileCloud`
+clamps to it, so a cloud saved hanging lower comes back at 1500. The minimum
+(50) and the default (480) are as they were. The Fly and the Pebble keep
+their 2000. No cloud preset hangs below a metre, so none moves.
+
+**Checked:**
+- **`verify.mjs`:** a new section, 4 assertions — the limit, the clamp (1800
+  comes back as 1500, 1200 is kept), the slider reading the limit, and every
+  cloud preset within it. 6290 passed, 9 failed, the 9 known.
+- **Browser**, on the test servers: the cloud's Suspension height slider runs
+  50 to 1500, and 1800 asked for lands at 1500.
+- **Break test:** 2 faults, both caught, with the files on disk left
+  untouched: the limit back at 2, and the slider's limit written in by hand.
+
+---
+
+## View in detail on every product
+
+**Asked:** "we want a view in detail modal for every product".
+
+**Before.** Three fields had a View in detail: the tiles' VMT Print Series,
+the Cloud Series, and Statement Solution (the Fly's and the Pebble's). The
+rest showed only rows of small swatches: the baffles' finishes, Designer
+Textiles (clouds, fabric tiles), and the Fly's and the Pebble's own colours.
+
+**Change.** One new viewer, `ui/FinishViewer.jsx`, with a `DetailButton`
+built like the Statement one. It is given its finishes as groups of cards,
+each wearing its swatch's face, and is wired into four places:
+- **`FinishPicker`** (BaffleFields): every finish of the series chosen. It
+  also shows in the Paint panel, which uses the same picker.
+- **`TextileColourPicker`:** all 275 panels by colour family, offered before
+  a family is chosen as well as under the colours.
+- **FlyFields:** the ten FB3 shades. A pick goes through `pickFabric`, as a
+  swatch's does, so it takes a placed preset Fly out of its preset.
+- **PebbleFields:** its colours.
+
+The viewer works as the existing ones do:
+- a pick applies at once and the viewer stays open;
+- Done, ×, Escape or a press outside closes it;
+- Escape is heard in the capture phase, so over the editor it closes only the
+  viewer;
+- it opens scrolled to the chosen finish.
+
+Its open/closed state is held before any early return, so React's order of
+hooks is kept.
+
+**Checked:**
+- **`verify.mjs`:** a new section, 12 assertions — the viewer itself (button,
+  cards, pick, Escape, close, opening at the chosen finish), each of the four
+  places and what a pick does there, the three older viewers still present,
+  and the hooks' order. 6302 passed, 9 failed, the 9 known.
+- **Browser** (puppeteer, `viewInDetail.mjs`), 14 checks:
+  - VMT shows its 8 woods and the Blade its PET colours; a pick applies, the
+    card is ticked, the viewer stays open; Done and Escape close it;
+  - clouds in Designer Textiles show every panel under its families;
+  - the Fly and the Pebble show their 10 shades;
+  - the older viewers are still there;
+  - in a placed baffle run's editor, Escape closes the viewer and leaves the
+    editor open;
+  - no page errors.
+- **Break test:** 10 faults, all caught, with the files on disk left untouched:
+  - a button gone;
+  - a pick losing the family;
+  - the textile pick emitting nothing;
+  - the Fly pick bypassing `pickFabric`;
+  - Escape not captured;
+  - a card click doing nothing;
+  - the button leaking its click to the step;
+  - the hook after an early return;
+  - the Pebble's viewer gone;
+  - the textile button before a family gone.
+
+---
+
+## Cables cut short in Ortho, and cables in pieces
+
+**Asked:** a video of a VMT Wood Classic run (11 fins, hung at 1192 mm) with
+"see whats happening here", then "it was in ortho view".
+
+**What it showed:**
+- tilted and zoomed out, the ceiling grid ended in a straight edge part way
+  across, with nothing beyond it;
+- every cable stopped short of the ceiling, each at a different height;
+- the cut moved as the view turned.
+
+**Two causes.**
+1. **The orthographic camera's own plane cut the scene.**
+   - Ortho put the orthographic camera where the perspective one stood, a
+     few metres off.
+   - An orthographic camera zooms by its zoom, not by moving, so zoomed out it
+     showed far more than the few metres in front of it.
+   - Everything nearer than its own plane was cut away by that plane: a flat
+     slice through the ceiling, and through each cable at its own depth.
+2. **Cables thinner than a pixel.**
+   - The cables are drawn at their true 1.9 to 2 mm. From an ordinary
+     distance that is about a third of a pixel.
+   - The GPU then draws only the stretches that cross a pixel's centre, so in
+     perspective too a cable came and went in pieces as the camera moved.
+   - All 118 rods of the run reached the slab; only their drawing failed.
+
+**Change.**
+- **`ORTHO_STANDOFF` (60 m, `lib/views.js`):** the orthographic camera stands
+  that far back along its line of sight, which changes nothing it shows.
+  - It is put there when Ortho comes on (`Projection`).
+  - The rig keeps it there once nothing is steering.
+  - Home, the cube, Zoom into view and quarter turns land it there and frame
+    by zoom.
+  - The orbit's `maxDistance` is the standoff in ortho (it would pull the
+    camera in to 40).
+- **Hairlines (`lib/hairline.js`, `three/Hairline.jsx`):** every cable
+  carries a line down its axis, which WebGL draws one pixel wide at any
+  distance.
+  - **Where:** a model run's rods (all three kinds), a catalogue baffle's
+    wires, a cloud's wires, a tile field's rods, and the Fly's and the
+    Pebble's.
+  - **Colour:** the cable's own, lifted 45% toward white, not tone-mapped.
+  - **Behaviour:** a child of its cable, so it is scaled, hidden and removed
+    with it. It is never a pick target, and is added once only.
+  - **A cloud's wires** are one mesh, each wire slanting, with a 100 mm
+    fitting at its foot. Each wire is found as its own piece of the mesh; its
+    axis goes through the middles of its second and fourth fifths, and it is
+    judged slender by its middle. A plain one-segment cylinder, with vertices
+    only at its ends, uses its two halves instead.
+
+**Checked:**
+- **`verify.mjs`:**
+  - a new section, 13 assertions — the standoff and where it is kept, the
+    axis of a cable, the cloud-like multi-wire mesh with wide fittings, a
+    hairline's behaviour and colour, and a built run's rods and a catalogue
+    baffle's wires carrying one;
+  - 7 older camera checks updated: they pinned "the same place" through the
+    Ortho switch, the 40 m clamp and the swing distance;
+  - 6315 passed, 9 failed, the 9 known.
+- **Browser** (puppeteer):
+  - `ortho.mjs`, 7 checks: the video's view (Ortho, tilted, zoomed out) cuts
+    no rod top and no ceiling corner; Home and a quarter turn land at the
+    standoff; a click still picks the run; Ortho off gives a perspective
+    camera at its own distance; no page errors.
+  - `hairlines.mjs`: hairlines on the baffle, cloud, Fly (set and single) and
+    Pebble cables, none taking a click.
+  - Before and after shots of the run from far off: before, cables in
+    stretches; after, whole.
+- **Break test:** 15 faults, all caught, with the files on disk left
+  untouched. Two were missed at first and the checks were tightened: a crash
+  where a check should have failed, and a synthetic wire with no middle
+  vertices.
+
+---
+
+## No X × Y for the clouds, Fly and Pebble
+
+**Asked:** "remove x y thing from fly, pebble and clouds too", after "remove x
+y thing from baffle altogether".
+
+**Change:**
+- **`lib/xy.js`:** `XY_OFFERED` is an empty frozen list, and `xyOffered`
+  reads it. Everything that laid a count (the store's `brushBlock`, so
+  `placeAt` and the placement ghost, and the product view) now lays one: a
+  click places one cloud, Fly or Pebble. A brush still holding a count from
+  a saved draft lays one too, and placed sets carry no count, as before.
+- **The sidebar (`LeftPanel`):** no `XYField` for the Fly and Pebble.
+  `CloudFields` loses its `array` prop and its field. The Fill buttons that
+  sat in the X × Y stay, last under the clouds', Fly's (not a single Fly's)
+  and Pebble's forms; the fill still lays the pieces edge to edge.
+- **Fill buttons:** the tooltip says "edge to edge" for these products; a
+  tile's still says "as the X × Y lays them".
+- **What stays:** a ceiling tile's X × Y, which is its block, not a count.
+  `XYField.jsx` is kept, unrendered, and its `XY_WORDS` still name what the
+  Fill buttons lay.
+
+**Checked:**
+- **`verify.mjs`:**
+  - a new section, 6 assertions — no product offered, a Fly brush holding
+    3 × 2 placing one through the store, its Fill still laying many, no X × Y
+    field in the sidebar with the Fill buttons under the three forms, the
+    Fill tooltip, and the tiles' X × Y kept;
+  - 20 older checks rewritten to what is true now, among them:
+    - the clouds', Fly's and Pebble's counts → one a click, with the fill
+      still stepping edge to edge;
+    - the forms;
+    - `answer` now used 5 times, not 6;
+    - the fill-grid checks.
+  - Checks that had used an X × Y only to lay several sets now lay them
+    another way:
+    - four clouds laid one click each, for the group-drag checks;
+    - three edge-to-edge clouds laid by Fill, for the turn refusal (a click
+      snaps to 100 mm, which 1046 mm hexagons are not a multiple of);
+    - one Fly from a 2 × 1 brush, for the Fly 8 turns.
+  - 6321 passed, 9 failed, the 9 known.
+- **Browser** (puppeteer, `noXY.mjs`):
+  - the clouds', Fly's and Pebble's forms have no X × Y, with the Fill
+    buttons last;
+  - a click with 3 × 2 left on the brush places one of each;
+  - the tiles still have Tiles X × Y;
+  - no page errors.
+- **Break test:** 7 faults, all caught, with the files on disk left
+  untouched:
+  - each product offered again;
+  - the clouds' Fill buttons gone;
+  - Fill buttons shown for a single Fly;
+  - the tooltip naming the X × Y;
+  - the store ignoring the list.
+
+---
+
+## Statement Solution pictures saved once, not drawn live
+
+**Asked:** "in fly and pebble, instead of drawing in real time for statement
+solutions just take pics. save in device in appropriate folder and use it."
+
+**Before.** The View in detail of a Fly's or Pebble's Statement Solution drew
+every design from below in the browser as it opened (`lib/statementShots`,
+through the live renderer). Each card had a spinner for a few seconds,
+every design's texture files were fetched, and the graphics card was busy.
+
+**Change:**
+- **`lib/statementPictures.js` (new):**
+  - where the pictures are: `assets/previews/statement/<fly|pebble>/<design>.webp`,
+    served at `/assets/`;
+  - which designs have one, matching each viewer: every Fly design, and the
+    Pebble's own;
+  - the spec each is taken of: the design on a fresh brush, unturned.
+- **`scripts/shoot-statements.mjs` (new):** drives the app's own renderer in
+  headless Chrome, against the dev server, and writes the files.
+  - `puppeteer-core` is not made an app dependency; it is found through
+    `PUPPETEER_CORE_DIR`.
+  - The picture of a design no longer offered is reported, never deleted.
+  - A design it could not picture fails the run.
+- **The camera:** `takeStatementPicture` in `lib/statementShots.js` takes
+  the WebP. It refuses to save a PNG under a WebP name if the browser can't
+  write WebP. `main.jsx` puts it on the page in development only, so a
+  production build carries none of the renderer for these (checked: the
+  build has no trace of it).
+- **`StatementViewer`:**
+  - each card is an image of its saved picture: a pulsing tile while it
+    loads, and its textures with "Picture not available" if there is none;
+  - the spinner, the "Drawing the designs from below — n of N" footer and
+    the room snapshot are gone;
+  - the `paramsOf` prop is gone, and with it the Fly and Pebble fields' unused
+    `reconcileFly`/`reconcilePebble` imports.
+- **Taken now:** 14 Fly and 13 Pebble pictures, 480 × 264, 363 KB in all
+  (the PNGs the renderer returns would have been several times that). All
+  were looked over: every design drawn, textured, none black.
+
+**Checked:**
+- **`verify.mjs`:**
+  - a new section, 9 assertions — the paths, which designs, the spec, that
+    nothing but the development hook reaches the renderer, the camera's
+    WebP, the script's folder, its development-server-only rule, its
+    dependency rule, its keep-and-fail rules, and every offered design
+    having its file where the assets are;
+  - three older viewer checks rewritten for loading rather than drawing;
+  - 6330 passed, 9 failed, the 9 known.
+- **Browser** (puppeteer, `statementPics.mjs`), 8 checks:
+  - the Fly's and the Pebble's viewers open with every card's picture
+    loaded, from `/assets/previews/statement/<type>/<design>.webp`;
+  - opening fetched only those pictures and no textures, and showed no
+    "Drawing" text;
+  - a picture made to 404 showed that design's textures and "Picture not
+    available", and the rest their pictures;
+  - no page errors.
+- **Break test:** 11 faults, all caught, with the files on disk left
+  untouched:
+  - the viewer drawing again;
+  - no fallback on error;
+  - PNG pictures;
+  - the wrong folder;
+  - the brush's turn used;
+  - Fly-model designs in the Pebble's list;
+  - the hook in builds;
+  - a PNG passed as WebP;
+  - the script deleting old pictures, or never failing;
+  - the spinner back.
+
+---
+
+## A walkthrough, from a button
+
+**Asked:** "make a walkthrough, there will be a button and then on clicking on
+that button walkthrough will start".
+
+**Change:**
+- **`lib/walkthrough.js` (new):**
+  - the 14 steps (what each lights, where its card goes, its words);
+  - `nextShown`: the step to go to, passing over one whose part of the
+    screen isn't there, either way;
+  - `placeCard`: where the card goes — the side asked for if it fits, else
+    the first that does, else inside the box, always in the window;
+  - a small zustand store (open, step, direction). It isn't part of the
+    document, so there's nothing to undo or save.
+- **`ui/Walkthrough.jsx` (new):** the lit box (a 9999 px shadow dims
+  everything else), tracked every frame, and the card.
+  - **Keys:** heard first in the capture phase and kept from the app: Esc
+    ends it, → / Enter go on, ← goes back, Tab cycles the card's buttons.
+  - **Clicks:** a press anywhere but the card does nothing.
+  - **Focus:** the card takes it once placed (it is hidden until then, and a
+    hidden element can't take focus).
+- **The button:** `WalkthroughButton` in `TopBar`, before the Wall
+  configurator link. It shuts an open editor or Isolate, turns Preview off,
+  then starts the tour.
+- **Markers:** `Panel` takes a `tour` prop (`data-tour`), used on the
+  ceiling, form and Tool panels; `data-tour` on `<main>` and the top bar's
+  view buttons; `data-clear-all` and `data-copy-link` on those buttons.
+- **The form step's wording:** the Tool panel only appears once every
+  question is answered, so the form's step says where Place will appear.
+  Otherwise a tour on a half-built product would never mention it.
+
+**Found while testing:**
+- **The first card didn't take the keyboard:** it was still hidden while
+  being placed when focus was asked for. It now takes focus once it's placed.
+- **The Tool step was passed over even when there:** it was below the
+  sidebar's fold, and was judged by whether it was in the window. It's now
+  judged by whether it's laid out and not inert, then scrolled to.
+
+**Checked:**
+- **`verify.mjs`:**
+  - a new section, 18 assertions — the steps, every target marked in the
+    app, the order with steps passed over, the card's placement (beside,
+    falling back, inside, kept in the window), the store, the button and
+    what it clears, that nothing else starts it, the keys, a press outside,
+    Back, Finish and focus;
+  - 7 older checks updated for the new markers (the Tool panel's tag,
+    `<main>`, Copy link, the form panel's tag);
+  - 6348 passed, 9 failed, the 9 known.
+- **Browser** (puppeteer, `walkthrough.mjs`), at 1500 × 920 and 1280 × 760:
+  - it isn't started on its own; the button starts it at the welcome, card
+    focused; Preview off and the ceiling unchanged;
+  - each of the 14 steps: the part of the screen lit (the part in the
+    window), the card in the window and beside it, not over it;
+  - Back, ← and → work;
+  - Delete with a set selected deletes nothing, and a press outside does
+    nothing;
+  - Esc ends only the tour (a selected set stays selected), and so do the ×
+    and Finish; Back is off on the first step;
+  - on a half-built product the Tool step is passed over, both ways;
+  - no page errors.
+- **Break test:** 16 faults, all caught, with the files on disk left
+  untouched. One got through at first (the card allowed off the window's
+  edge), so a check for boxes low and high in the window was added.
+
+---
+
+## The walkthrough builds a baffle run
+
+**Asked:** "use a product, lets say baffle and use that for walkthrough, go
+through its fields and all the options and stuff, then edit modal too and
+all."
+
+**Change.** The tour (`lib/walkthrough.js`, now 34 steps) builds an example
+VMT baffle run as it goes:
+- **The form:** every question in the baffle form is opened in turn and
+  given the example's answer (`BAFFLE_ANSWERS`: VMT, Standard, 25 mm, 2400,
+  Vertical, 100 mm, Wood Classic, WD-NC-21). The card says what the question
+  is for and what else it offers:
+  - the two types and their finishes;
+  - the three shapes and Pattern;
+  - VMT's and the Blade's thicknesses;
+  - the three lengths;
+  - the height picked from the length;
+  - the fins' range and the spacing presets;
+  - the series picking its first colour;
+  - the eight veneers, with View in detail opened;
+  - the suspension's range and floor.
+- **Placing it:** the product view and the Fill buttons. Place is turned on,
+  the run placed in the middle and framed, selected (the selection bar) and
+  hovered (its Edit chip, held).
+- **The editor:** opened, with its actions row, its finish, its size and
+  run, the Schedule / BOM tab, and Done.
+- **Then:** the rest of the screen, as before.
+
+**How each step is reached (`lib/walkthroughStage.js`).** Each step's
+`stage` is said whole, so Back and Next reach a step looking the same.
+`stageTo` sets the store:
+- the answers given, the brush rebuilt from fresh when the count changes;
+- the run placed or taken off;
+- the tool, selection, hover and editor.
+
+Then, after two frames, `stageDom` does what only the page can: open the
+question's section (its header), open View in detail, or pick the editor's
+tab. A step whose part of the screen is still missing is passed over, the
+way the tour was going.
+
+**The user's work kept safe:**
+- **Set aside and put back:** `setAside` keeps the user's ceiling, form,
+  selection, tool, undo history, open editor, Isolate and Preview, and
+  `putBack` restores them as the same objects. `brushResets` is bumped so
+  the form opens where the user left it, and `editZoom` is off so a reopened
+  editor doesn't re-frame.
+- **The camera:** kept and put back through `lib/viewKeep.js`
+  (`ViewKeeper` in the scene). It hands the camera back from the rig first,
+  as a grab does, so the example's framing doesn't pull it away again.
+  `viewFrame` is deliberately not restored: putting back an old request to
+  frame some sets would ask again.
+- **The saved session:** `holdSession` in `lib/session.js` writes any
+  waiting save, then keeps nothing until released. A reload mid-tour brings
+  back the user's ceiling, not the example.
+- **The button:** the top bar's button now only starts the tour. The
+  set-aside closes and remembers an editor, Isolate and Preview, so they
+  come back after; before, the button turned them off for good.
+
+**Other changes:**
+- The card shows a progress bar rather than 34 dots.
+- Esc uses `stopImmediatePropagation`, so a viewer open under the tour
+  doesn't hear it too.
+- Markers `data-tour="edit-actions"`, `"edit-finish"` and
+  `"edit-dimensions"` were added.
+- `nextShown` is gone; a step that can't show is passed over on arrival.
+
+**Found while testing:**
+- **The Series step's form state didn't match its text:** the store's
+  `setBrush({ family })` doesn't pick a colour; the form's picker does. The
+  example's answer now gives both, as the form would.
+- **The session's timestamp changed mid-tour in development:** React runs
+  mount effects twice there, so the put-back-then-set-aside wrote the user's
+  own ceiling once more. The content was unchanged, and a production build
+  doesn't do this.
+
+**Checked:**
+- **`verify.mjs`:** the walkthrough section was rewritten, 27 assertions.
+  Through the real store, they cover:
+  - the steps, their order, and every baffle question with its label in the
+    form;
+  - every target marked in the app;
+  - the example's answers;
+  - set aside: the user's work out of the way and the session held;
+  - each stage (answers, the height picked, the series' colour, Place, the
+    run placed and selected, the chip held, the editor open, then shut, and
+    back again taking the run off and the answers back);
+  - nothing of the tour saved as the session;
+  - put back: the very same objects, the hold released, idempotent;
+  - the session hold's own rules (a waiting save made first, nothing while
+    held);
+  - the camera kept and restored;
+  - placement, the button, the drawing, keys, presses, Back and Finish.
+
+  Three older checks were updated for the new markers. Total: 6359 passed, 9
+  failed, the 9 known.
+- **Browser** (puppeteer, `tourBaffle.mjs`), at 1500 × 920 and 1280 × 760:
+  - the user's own work first: two clouds, a cloud brush, one open in its
+    editor, the camera turned;
+  - the tour sets it aside, keeping the browser's session theirs;
+  - all 34 steps walked: each lit, the card in the window and beside it, and
+    the app staged as the step says (each question open with its answer,
+    View in detail, Place, placed and selected, the chip, the editor, the
+    Schedule tab);
+  - Back from the editor to Place takes the run off and shuts the editor,
+    and back into the form takes the answers back;
+  - Esc mid-editor, and Finish, each put back exactly the user's clouds,
+    brush, history, open editor and camera;
+  - no page errors.
+- **Break test:** 18 faults, all caught, with the files on disk left
+  untouched:
+  - no set-aside; the brush or the history not kept;
+  - the session not held, never released, or dropping a waiting save;
+  - the camera not restored, or `viewFrame` restored;
+  - the series without its colour;
+  - the run left on going back; the editor left open; no hover chip;
+  - the answers not reset;
+  - Esc heard by other listeners;
+  - a question's label wrong; the editor's marker gone;
+  - the Schedule tab not opened; a question's header not clicked.
+
+  The last two were missed at first: they only touch the page, which
+  `verify.mjs` doesn't have. A check of that code was added; the browser test
+  runs it.
+
+---
+
+## Tips, now and then: general, and the product's own
+
+**Asked:** "when we are using the app, their should also be tips popping up
+on random. There will be two types of tips, one will be general tips, second
+will be product specific tips which will show according to what products are
+they on."
+
+**Change:**
+- **`lib/tips.js` (new):**
+  - `GENERAL_TIPS` (22) and `PRODUCT_TIPS` for baffles (8), ceiling tiles
+    (7), clouds (7), Fly (5) and Pebble (4), each headed for its product;
+  - `pickTip`: the product's own 60% of the time where it has any, else
+    general; one not yet seen first, and a pool seen through starts again;
+  - `nextDelay` and the waits: first 40–75 s, then 150–270 s apart, 15 s
+    shown, 10 s before looking again;
+  - `tipsBusy`: the product screen, sign-in, an editor, Isolate, Preview, a
+    drag, the walkthrough, a hidden tab, or a modal dialog;
+  - what has been seen, and on/off, kept in localStorage (`univ.tips.seen`,
+    `univ.tips.off`);
+  - a small store (`useTips`).
+- **`ui/TipPopup.jsx` (new):** the card, over the view's bottom-right corner
+  and above the hardware note (`notePlace` + 40).
+  - **Timing:** it schedules the first tip when tips come on and the next
+    once one has gone. A due tip that meets something busy waits and looks
+    again.
+  - **Leaving:** it goes by itself, but not while pointed at or focused.
+  - **Buttons:** Next tip, ×, Turn tips off. It is `role="status"`,
+    `aria-live="polite"`, and slides in (`.tip-in`, still for reduced motion).
+  - **Testing hook:** `window.__tipsTick` in development only.
+- **`TipsButton` in the top bar:** a light bulb, lit (`aria-pressed`) while
+  tips are on. Turning tips on shows one at once.
+
+**Found while testing:** the top bar's message (beside the view buttons:
+"Picked up where you left off", a refused turn's reason, Clean up's result)
+had been squeezed to almost nothing. Measured with a 240 px message: 4–17 px
+of room at 1280–1500 px wide, 0 at 1440, since the Walkthrough button and
+now the light bulb took their share. The Walkthrough button now shows its
+word only from 1600 px, giving the message back 83–107 px; the message shows
+whole on hover (`title`). A long message is still cut short below about
+1900 px, as it was before either button.
+
+**Checked:**
+- **`verify.mjs`:** a new section, 17 assertions:
+  - the two kinds and their headings, ids unique, lengths;
+  - the facts against the catalogue: the Blade's 44 colours, a cloud's
+    50–1500 mm, the Fly's ten shades, CL-01 Blue, VMT's eight veneers;
+  - the controls they name exist;
+  - which kind and which tip (unseen first, starting again), and seen kept;
+  - the waits;
+  - `tipsBusy` against the store and the walkthrough;
+  - on and off, kept, and asking for one;
+  - the card's place, retry, hold, scheduling, buttons, aria and dev hook;
+  - the light bulb, and the bar's message room.
+
+  6376 passed, 9 failed, the 9 known.
+- **Browser** (puppeteer, `tips.mjs`), 22 checks:
+  - on to start with, and nothing at once on arriving;
+  - on Baffles a due tip as the product's own ("Baffles tip"), clear of the
+    hardware note; otherwise a general "Tip"; each product's own label and
+    tips;
+  - Next tip through Pebble's four without a repeat, then starting again;
+  - none while an editor, Preview, the walkthrough or a viewer is up, and
+    one once nothing is;
+  - it stays while pointed at and goes after;
+  - Turn tips off hides it, keeps the choice through a reload, and stops
+    tips; the light bulb turns them on with one at once;
+  - no page errors.
+- **Break test:** 16 faults, all caught, with the files on disk left
+  untouched:
+  - never the product's tips, repeats before a pool is seen through, or the
+    seen list never starting again;
+  - shown over the editor or during the tour;
+  - off not kept; turning on asking for nothing;
+  - the first wait cut to seconds;
+  - a busy moment not retried; hidden while held; no next after hiding;
+  - the card not mounted; no light bulb;
+  - a wrong fact (2000 mm);
+  - the test hook in builds;
+  - the Walkthrough word back below 1600 px.
+
+  "Repeats" was missed at first: the check's random draw happened to land on
+  the same tip either way. It now draws from the start of the list, where
+  only "not seen first" gives the right one.
+
+---
+
+## The tile editor's block picker: each tile in its own shape
+
+**Shown** (a screenshot of a 1 × 1 Artwork block's editor): "the tile icon
+is not showing correctly, fix this too quick". The "1 × 1 tiles" picker drew
+the one tile as a wide, flat strip.
+
+**Why.** Every cell in `TileEditor`'s block picker was `h-7` (28 px) tall,
+and the cells shared the panel's whole width (`repeat(cols, 1fr)`). One tile
+got all of it: about 410 × 28 px, its picture cover-cropped to a band.
+
+**Change.** Each cell keeps the tile's proportions, read from its size
+(`600x600` → 1:1, `1200x600` → 2:1), as `aspect-ratio`. It is at most
+`TILE_CELL_PX` (44 px) tall: columns are `minmax(0, 44 × aspect px)`, so a
+wide block shrinks every cell to fit. The picture is centred.
+
+**Checked:**
+- **Browser** (`tileCells.mjs`): 1 × 1 and 4 × 3 Artwork blocks, each cell
+  a 44 × 44 square with its artwork. A 1200 × 600 Artwork block couldn't be
+  tried: Artwork isn't offered at that size.
+- **`verify.mjs`:** 2 assertions; 6378 passed, 9 failed, the 9 known.
+- **Break test:** 2 faults (the strip back, the aspect gone), both caught.
+
+---
+
+## The tile editor changes the range too
+
+**Asked** (a screenshot of an Artwork tile's editor): "we should be able to
+change the range too here, do it quick".
+
+**Change.** `TileFields`' `printOnly` (the editor modal's copy) had hidden
+everything above the face, the range included ("users should only be able to
+edit the print…"). Now it hides only the size, quantity, X × Y, grid and
+thickness: the `!printOnly` wrap ends after Tile thickness. The VMT Print
+Series (with View in detail) and Arte's collection show above the print. A
+change that wouldn't fit still says so ("Change its X × Y first"). One tile's
+own VMT Print Series (`TileFinishEditor`) shows in the editor modal too.
+
+**Checked:**
+- **Browser** (`tileRange.mjs`), on a 1 × 1 Artwork block:
+  - the editor shows the VMT Print Series and Arte collection with the
+    print, and not the size, quantity, grid or thickness;
+  - choosing Wood Classics there changes the block, and Undo puts it back;
+  - with the tile picked, its own VMT Print Series is there;
+  - no page errors.
+- **`verify.mjs`:** three older checks rewritten for the new rule. 6378
+  passed, 9 failed, the 9 known.
+- **Break test:** 2 faults (the block's range hidden again, one tile's range
+  hidden again), both caught.
+
+---
+
+## No 1 × N in the ceiling tiles' X × Y
+
+**Asked:** "remove the 1*X variant from X Y thing in ceiling tiles".
+
+**Change.** `TablePicker` takes `lines` (default on). With it off, the
+Presets tab's blocks go through `withoutLines`, which drops any block 1 wide
+or 1 deep, so the 1 × n / n × 1 pair goes together. It keeps them only if
+nothing else is left. `TileFields` passes `lines={false}`. Nothing else uses
+the picker now (the other products' X × Y is gone).
+
+**Checked:**
+- **Browser** (`noLines.mjs`): the Presets were 2 × 8 / 8 × 2 and 4 × 4 for
+  16 tiles (600 × 600); 2 × 12 / 12 × 2, 3 × 8 / 8 × 3 and 4 × 6 / 6 × 4
+  for 24; 2 × 2 for 4 (1200 × 600); 2 × 6 / 6 × 2 and 3 × 4 / 4 × 3 for 12.
+  No 1 × n or n × 1, and no page errors.
+- **`verify.mjs`:** 2 assertions, one of them running the rule over the
+  first six counts of each tile size: each still has a block to pick, none
+  a single line. One older check was updated for the new variable name.
+  6380 passed, 9 failed, the 9 known.
+- **Break test:** 2 faults (the tiles' `lines={false}` gone; a filter that
+  drops only 1 × n), both caught.
+
+---
+
+## Sign in or sign up to use it; a new account shown round
+
+**Asked:** "make it like u HAVE to sign in / sign up to access the
+configurator. update build then give link, and then open walkthrough for new
+users automatically".
+
+**Change:**
+- **`App`:**
+  - `door = auth().status !== 'in'`, watched with `useSyncExternalStore`.
+  - While the door is up: `DoorWait` (a plain page with a spinner) until the
+    server answers, then `SignIn required`.
+  - `behind` includes the door, so the top bar and the view are inert, the
+    product screen too. Both key handlers ignore keys until somebody is
+    signed in.
+  - Save draft's own box (`store.askSignIn`) only shows once signed in.
+- **`SignIn` with `required`:**
+  - no ×, and Esc and a click beside it do nothing (`close` is a no-op);
+  - "Sign in to use the Ceiling Configurator" / "Create an account to use
+    the Ceiling Configurator…";
+  - a note when the server can't be reached;
+  - a stronger blur behind it.
+  - A successful sign-up calls `markTourDue(user.id)`.
+- **`lib/walkthrough.js`:** `markTourDue`, `tourDueFor` and `clearTourDue`,
+  stored as `univ.tour.due` = the account's id.
+- **The tour starting by itself:** an `App` effect starts the walkthrough
+  600 ms after the configurator is in front of a due account (signed in, no
+  product screen, no sign-in box), clearing the due mark first.
+- **`tipsBusy`:** busy while nobody is signed in.
+
+**Checked:**
+- **Browser** (`door.mjs`). The server's sign-in replies were faked by
+  request interception, so no account was made in any database.
+  - Signed out: the door, no ×, the bar inert; Esc, a click beside it and
+    Delete get past nothing.
+  - "Create an account" turns it to sign-up. Signing up opens the
+    configurator (the product screen first), with the walkthrough due;
+    choosing a product starts the walkthrough by itself, and it is then no
+    longer due.
+  - Back again (reload, still signed in): straight in, no walkthrough.
+  - Signing out brings the door back.
+  - An existing account signing in gets no walkthrough by itself.
+  - Already signed in: no door. No page errors.
+- **The share link's sign-in service answers:** `/auth/me` gives 401 (nobody
+  signed in), and a made-up login gives 400 "Email or password is wrong." No
+  account was made.
+- **`verify.mjs`:** a new section, 8 assertions. Seven older checks were
+  updated: five that pinned the open configurator (the product screen's
+  inert wrapper, the key handlers, the box's mount, its close), the
+  walkthrough's "never on its own", and tips' busy rule, now tested signed
+  in. 6388 passed, 9 failed, the 9 known.
+- **Break test:** 9 faults, all caught, with the files on disk left
+  untouched:
+  - no door, the door closable, the product screen not inert, keys getting
+    past it;
+  - a new account not marked, the due mark never cleared, the tour for
+    everyone, due for any account;
+  - tips in front of the door.
+
+---
+
+## A technical sheet, by product, in the top bar
+
+**Asked:** "we also have to put techincal sheet in the top right in the
+toolbar, i will give u dropbox links which u will use in buttons. the
+buttons will be according to the product", with links for Pebble, Baffles,
+Fly, Clouds, Arte, Wood Perforations and Nest.
+
+**Change:**
+- **`lib/techSheets.js` (new):** the links as given. `techSheetsFor(brush)`
+  returns the product's sheet; for ceiling tiles, the series' (`category`,
+  or `tileCategoryOf(ttype)`), or all three of the tiles' when there is none
+  (Wood Classics, or no series yet).
+- **`TechSheetButton` in the top bar,** before Walkthrough:
+  - one sheet: a link opening in a new tab (`noopener noreferrer`);
+  - several: a button with a short list, portalled and fixed under it as
+    Download's menu is, since the bar scrolls sideways and clips what hangs
+    under it. Esc or a press elsewhere shuts it.
+  - Its word shows from 1600 px; below that it is an icon with an aria-label.
+
+**Found while testing:** the first tile list was clipped by the bar. The
+test found its links in the page, but a screenshot showed nothing; the list
+is now portalled, and the test checks it is the topmost thing where it
+sits.
+
+**Checked:**
+- **Browser** (`techSheet.mjs`):
+  - each of the four products links its sheet in a new tab;
+  - tiles with no series show the list of three, seen and not clipped, and
+    Esc shuts it;
+  - Arte, Wood Perforations and Nest go straight to their own; Wood
+    Classics shows the list;
+  - below 1600 px it is the icon alone, named;
+  - no page errors.
+- **`verify.mjs`:** a new section, 5 assertions. The Walls section's slice
+  (up to the next component) was narrowed: the new button sat inside it.
+  6393 passed, 9 failed, the 9 known.
+- **Break test:** 5 faults, all caught: a wrong link, Nest keyed by name, the
+  same tab, the list clipped, no button.
+
+---
+
+## Ceiling tiles start at 8, either size
+
+**Asked:** "the minimum quantity for ceiling tiles is 8, so we will start
+from 8 only, then rebuild".
+
+**Before:** 600 × 600 already started at 8 (in eights), but 600 × 1200
+started at 4 (in fours), so its Quantity's first nudge landed on 4 and a
+2 × 2 could go on an empty ceiling.
+
+**Change (`lib/tiles.js`):**
+- `TILE_COUNT_RULES['1200x600']` is `{ min: 8, step: 4 }` (was `min: 4`).
+  For 600 × 1200:
+  - the Quantity starts at 8 and goes 8, 12, 16 …; 4 typed becomes 8;
+  - the ceiling's first block is 8 or more (a 2 × 4, not a 2 × 2), and with
+    8 up a 2 × 2 may follow;
+  - 4 left on the ceiling after a delete brings up the "place 4 more"
+    reminder.
+- `TILE_QUANTITY_DEFAULT`, what an unreadable number falls back on, is 8
+  (was 16). The field still starts empty.
+- 600 × 600 is unchanged: 8 at least, in eights. A placed block is still held
+  only to its size's step.
+
+**Checked:**
+- **`verify.mjs`:** the checks that pinned 4 now pin 8: the rule, the
+  messages, the reminder, the store placing (a 2 × 2 refused on an empty
+  ceiling, a 2 × 4 placed, then a 2 × 2), the Quantity, the block fit, and
+  the tests that used a 600 × 1200 2 × 2. Added a check that every size
+  starts at 8. 6394 passed, 9 failed, the 9 known.
+- **Browser** (`tileMin8.mjs`):
+  - for either size the Quantity is empty, its first + is 8 and − is off
+    there;
+  - a typed 4 becomes 8, and 10 becomes 16 (600 × 600) or 12 (600 × 1200);
+  - the note says "8 at least, in multiples of …";
+  - 600 × 1200 on an empty ceiling: a 2 × 2 is refused and the X × Y says it
+    needs 8, then a 2 × 4 is placed and a 2 × 2 after it;
+  - four left after a delete bring up "place 4 more";
+  - no page errors.
+- **Break test:** 4 faults, all caught: 600 × 1200 back to 4, the fallback
+  back to 16, the stepper starting at 4, the stepper's minimum 4.
+
+---
+
+## The tiles' Quantity set under what is already up
+
+**Reported** (with a screenshot of the X × Y modal): "some glitch is
+happenin, suppose some tiles are placed lets say 16, and then i selected 40
+as quantity and then placed it and then i selected 16 and then this was
+showing in the X Y thing". The modal said "All 16 of the Quantity are
+placed" with 40 on the ceiling, showed a red line over an empty box where
+the presets go, and drew the 600 × 1200 4 × 1 as four squares over
+"4800 × 600 mm".
+
+**Cause:** the Quantity is the order's total, but nothing stopped it being
+set below the tiles already up. Left = 0, so there were no presets, and the
+empty Presets area was just blank. The picture drew every cell square.
+
+**Change:**
+- **`tileQuantityFloor(size, onCeiling)`** (`lib/tiles.js`): the least a
+  Quantity may be. That is the size's minimum on an empty ceiling, else
+  what is up taken up to the next it may be (40 → 40; 13 of 600 × 600 → 16).
+  - The store holds the brush's quantity to it whenever the quantity or the
+    size is set, so a typed 16 with 40 up becomes 40.
+  - The field's stepper starts and stops there, and the empty field's note
+    says "40 on the ceiling already, so 40 at least".
+  - A Fill still lays its own blocks past it, as before.
+- **Nothing to place:** the X × Y modal says "No tiles to place now" and why,
+  centred in the presets' room.
+- **The picture in the tile's shape:** `TablePicker` takes `aspect` (a
+  cell's width over its depth); the tiles pass `tileAspect(p, mod)`, 2 for
+  600 × 1200. `BlockPreview` fits a block `c × aspect` units wide.
+
+**Checked:**
+- **`verify.mjs`:** a new section, 7 assertions:
+  - the floor's values;
+  - the reported sequence through the store (16 placed, 40 set and placed,
+    16 typed → 40; 48 stays 48);
+  - another size counting its own;
+  - the code;
+  - the empty state;
+  - the aspect, and every 600 × 1200 block fitting its picture whole.
+
+  Three older static checks were updated for the new props. 6401 passed, 9
+  failed, the 9 known.
+- **Browser** (`qFloor.mjs`), the reported flow through the field:
+  - with 16 placed, 40 typed and placed, then 16 typed: the Quantity stays
+    40, − is off, and the note says "All 40 are on the ceiling";
+  - the modal says "All 40 of the Quantity are placed" and "No tiles to
+    place now", filling the presets' room;
+  - the picture is 2:1 per tile;
+  - raised to 48, presets come back;
+  - 600 × 600 stays square;
+  - no page errors.
+- **Break test:** 6 faults, all caught: the store letting the quantity under
+  what is up, the floor ignoring the ceiling, the stepper's minimum back to
+  the rule, the aspect not passed, the cells drawn square, the empty state
+  gone.
+
+---
+
+## The tiles' Quantity as a batch; clouds presets replace or add; fabric zoom
+
+**Asked:**
+1. "no the quantity flow wouldnt be like that, even if there are 40 on
+   ceiling, u can still place lesser quantities, it should just be that the
+   total should be eligible. get it?" (This undoes the floor in the entry
+   above.)
+2. "the fabric in designer textile also needs to have the zoom the zoomed
+   popup".
+3. "in clouds presets, when they are clicking a preset, it should ask if you
+   want to replace the enitre ceiling with it or u just want to add it as
+   another set with the existing ceiling".
+4. "remove cloud presets until perimeter ring".
+
+**Change:**
+- **The Quantity is how many to place now** (`lib/tiles.js`):
+  - `tileQuantity(q, size, from)` holds it so `from` (the tiles of its size
+    up when it was set) plus it is the size's minimum or more, in its
+    multiples. With 40 up, 16 stays 16; with 7 of 600 × 600 up, 8 becomes 9.
+  - `tileBatch(p, onCeiling)` gives `{ quantity, from, placed, left, total }`.
+    The count rule, the block fit and "no block past it" are held to
+    `total`.
+  - The store sets `quantityFrom` whenever the quantity or the size is set,
+    so setting it again, even to the same number, starts again.
+  - In the field: the stepper starts at the least that may go up now
+    (`tileFirstBlock`), the note counts the batch ("8 of 16 placed"), and
+    once all are up it offers **Place 16 more**. The canvas notice counts
+    the batch.
+  - `tileQuantityFloor` is gone.
+- **Designer Textile fabrics zoom** (`TextileColourPicker`): the weave
+  swatches carry `swatch-zoom` and a `data-zoom-label`.
+- **Clouds presets ask:**
+  - With sets up, a card shows a row over the bar: "Green trio: replace the
+    5 sets up, or add it beside?", with Replace / Add / Cancel.
+  - `applyPreset(key, { add })` keeps what is up. `presetBeside` moves the
+    preset whole to the nearest place clear of the sets up and the
+    obstructions (100 mm steps outward); with none, what fits where it was
+    drawn.
+  - The question first sat in the header's line and was cut to "Green
+    trio: repl…"; it has a row of its own now.
+- **Five cloud presets removed:** Hexagon field, Circle drift, Chequer,
+  Centre cluster, Perimeter ring. Thirteen remain, all compositions from
+  pictures.
+
+**Found while testing:**
+- Add placed nothing at first: every cloud composition is drawn for the
+  middle of the ceiling, so a second one always landed on the first and was
+  refused. That is why it is moved.
+- The first move shifted each set's box but not the cloud shape the layered
+  overlap test reads, so two clouds were judged clear while overlapping.
+  verify caught it; the footprint is worked out where it lands now.
+
+**Checked:**
+- **`verify.mjs`:**
+  - the Quantity section rewritten: eligible totals, the batch, the reported
+    flow (16 placed, 40 set and placed to 56, 16 set → 16 more, a 4 × 4 to
+    72), the same number again, 7 up → 9;
+  - a new section for the presets (Add keeps and moves clear, Replace, the
+    bar asking, `presetBeside` on a tiny ceiling) and the fabric zoom;
+  - the checks on the five removed presets (three heights, a true chequer,
+    a clear centre…) are gone, with a check that they are; others moved to
+    presets that remain.
+
+  6270 passed, 9 failed, the 9 known.
+- **Browser** (`batchFlow.mjs`):
+  - the reported flow through the field: 16 typed with 56 up stays 16, the
+    X × Y offers blocks, a 4 × 4 goes up, "All 16 placed (72 on the
+    ceiling)", "Place 16 more" works;
+  - the clouds' bar shows 13 cards; an empty ceiling places without asking;
+    with sets up it asks; Add keeps the hive and puts the trio beside it;
+    Replace and Cancel do what they say;
+  - hovering a fabric shows the zoom, "FB1 · Green_5";
+  - no page errors.
+- **Break test:** 10 faults, all caught:
+  - the store not re-basing;
+  - the quantity ignoring the tiles up;
+  - the batch counting the whole ceiling;
+  - placing held to the raw quantity;
+  - an added preset ignoring the sets up, or not moved;
+  - Add replacing anyway;
+  - the bar never asking;
+  - the fabric not zoomable;
+  - "Place more" re-setting the old number.
+
 ## Process notes
 
 **`app/src` is not in version control.** Thirty-odd source files with no history

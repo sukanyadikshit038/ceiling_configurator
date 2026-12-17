@@ -10,7 +10,9 @@
 
 import { useEffect, useMemo, useRef } from 'react'
 import { Canvas, useThree } from '@react-three/fiber'
-import { OrbitControls, Html } from '@react-three/drei'
+import { Html } from '@react-three/drei'
+// three.js's own controls: a pinch zooms toward the fingers (pointerOrbit.js)
+import { OrbitControls } from './OrbitControls.jsx'
 import * as THREE from 'three'
 import { setMaxAnisotropy } from '../lib/gpu.js'
 import { useStore, useAccent } from '../lib/store.js'
@@ -216,7 +218,8 @@ function Contents({ item, resetKey }) {
         {!solo && picked && <TileHighlight block={block} index={tileIndex} />}
       </group>
 
-      <OrbitControls makeDefault enablePan enableDamping dampingFactor={0.08} />
+      {/* the wheel zooms to the pointer, as the main view does (Scene.jsx) */}
+      <OrbitControls makeDefault enablePan enableDamping dampingFactor={0.08} zoomToCursor />
     </>
   )
 }

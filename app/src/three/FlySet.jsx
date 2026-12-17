@@ -30,12 +30,13 @@ import * as THREE from 'three'
 import { useThree } from '@react-three/fiber'
 import { useStore, useAccent, bomHighlightOf } from '../lib/store.js'
 import EditChip from './EditChip.jsx'
+import Hairline from './Hairline.jsx'
 import TurnHandles, { overTurnHandle, CLASH_COLOUR } from './TurnHandles.jsx'
 import { paintDown, paintCursor, painting } from './paintPointer.js'
 import { isLeft } from './pointer.js'
 import { BoxOutline, BOM_HIGHLIGHT } from './Outline.jsx'
 import { footprint, pointToCell } from '../lib/grid.js'
-import { flyExtent } from '../lib/fly.js'
+import { flyExtent, SINGLE_FLY_WIRE_M } from '../lib/fly.js'
 import { pebbleOnRay } from '../lib/pebble.js'
 import { turnedOutlines } from '../lib/pieceTurns.js'
 // The model, its parts and its cloth, shared with the Isolate view.
@@ -68,7 +69,7 @@ export default function FlySet({ item, g }) {
   // bomHighlightOf: the same array back every time, so this re-renders only
   // when the highlight or the ceiling actually changes.
   const lit = useStore((s) => bomHighlightOf(s.items, s.bomHighlight).get(item.id) ?? null)
-  const model = useFly(item.params.size)
+  const model = useFly(item.params.size, item.params.mirrored)
   const parts = useFlyParts(model)
   useFlyFinish(parts, model, item.params)
   // The wing chosen in the editor's plan of this Fly, if it is this one — the
@@ -154,6 +155,9 @@ export default function FlySet({ item, g }) {
     select(item.id, {
       additive: !!(e.nativeEvent?.shiftKey ?? e.shiftKey),
       only: !!(e.nativeEvent?.altKey ?? e.altKey),
+      // A press on one of several selected keeps them all, so the drag moves
+      // them together; let go without moving, it narrows to this one.
+      press: true,
     })
     if (tool === 'obstruct') return
     const c = cellUnder(e)
@@ -231,12 +235,32 @@ export default function FlySet({ item, g }) {
           section, so it reads as the same rod continuing rather than a
           different part arriving. Nothing at all at a drop of zero, where the
           model already touches. */}
-      {parts && drop > 0.001 && model?.hangers?.map((h, i) => (
-        <mesh key={i} position={[h.x, -drop / 2, h.z]}>
-          <boxGeometry args={[h.w, drop, h.d]} />
-          <meshStandardMaterial color="#9a9a9a" roughness={0.55} metalness={0.35} />
-        </mesh>
-      ))}
+      {parts && drop > 0.001 && model?.hangers?.map((h, i) => {
+        // A single fly hangs from a ceiling plate, so the rod starts under
+        // it and runs to the top of what hangs (hangGap below the slab).
+        const run = drop + (model.hangGap ?? 0)
+        // And on a THIN WIRE, not the rod a Fly set has: "the suspension will
+        // be a thin wire" (SINGLE_FLY_WIRE_M across).
+        if (model.canopy) {
+          return (
+            <mesh key={i} position={[h.x, -run / 2, h.z]}>
+              <cylinderGeometry args={[SINGLE_FLY_WIRE_M / 2, SINGLE_FLY_WIRE_M / 2, run, 8]} />
+              <meshStandardMaterial color="#8a8a8a" roughness={0.45} metalness={0.6} />
+              {/* never in pieces when thinner than a pixel (lib/hairline) */}
+              <Hairline length={run} colour="#8a8a8a" />
+            </mesh>
+          )
+        }
+        return (
+          <mesh key={i} position={[h.x, -run / 2, h.z]}>
+            <boxGeometry args={[h.w, run, h.d]} />
+            <meshStandardMaterial color="#9a9a9a" roughness={0.55} metalness={0.35} />
+            <Hairline length={run} colour="#9a9a9a" />
+          </mesh>
+        )
+      })}
+      {/* A single fly's ceiling plate, on the ceiling whatever the drop. */}
+      {parts?.canopy && <primitive object={parts.canopy} />}
 
       {parts && (
         <group ref={inner} position={[0, -drop, 0]}>

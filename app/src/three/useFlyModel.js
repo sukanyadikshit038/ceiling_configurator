@@ -6,7 +6,7 @@
 import { useEffect, useMemo, useState } from 'react'
 import * as THREE from 'three'
 import {
-  loadFlyModel, flyModel, subscribeFlyModel, flyFor, flyWingTexture,
+  loadFlyModel, flyModel, subscribeFlyModel, flyFor, flyModelFor, flyWingTexture,
   flyColourAt, flyColourOf, flyStatementTexture, wingPrintSide,
 } from '../lib/fly.js'
 import { subscribeTextile } from '../lib/textiles.js'
@@ -15,8 +15,9 @@ import { maxAnisotropy } from '../lib/gpu.js'
 import { pivotPieces, usePieceTurns } from './pieceTurns.js'
 
 /** The Fly for a size, loaded once and shared. */
-export function useFly(size) {
-  const entry = size != null ? flyFor(size) : null
+export function useFly(size, mirrored = false) {
+  // The mirrored single fly is a model of its own (Fly-1-mirrored).
+  const entry = size != null ? flyModelFor({ size, mirrored }) : null
   const id = entry?.id ?? null
   const [model, setModel] = useState(() => (id ? flyModel(id) : null))
   useEffect(() => {
@@ -58,7 +59,10 @@ export function useFlyParts(model) {
     // Each wing under a pivot of its own, so it can be turned alone — see
     // lib/pieceTurns. Level, it is drawn exactly where it was.
     const pivots = pivotPieces(object, 'wingIndex', outlines)
-    return { object, wingMats, wings, outlines, pivots, printSide: wingPrintSide(outlines) }
+    // A single fly's ceiling plate, which FlySet keeps on the ceiling.
+    const canopy = model.canopy ? model.canopy.clone(true) : null
+    canopy?.traverse((o) => { if (o.isMesh) o.raycast = () => {} })
+    return { object, wingMats, wings, outlines, pivots, printSide: wingPrintSide(outlines), canopy }
   }, [model])
   useEffect(() => () => parts?.wingMats.forEach((m) => m.dispose()), [parts])
   return parts

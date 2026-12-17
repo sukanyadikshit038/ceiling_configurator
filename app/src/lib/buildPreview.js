@@ -3,9 +3,10 @@
 // three/BuildPreviewView.jsx.
 
 import { reconcile } from './store.js'
-import { baffleRequired } from './catalog.js'
+import { baffleRequired, baffleOffsets, BAFFLE_SHARED, modelMinDropMm } from './catalog.js'
+import { getModelEntry } from './models.js'
 import { sizesFor } from './clouds.js'
-import { flySizes } from './fly.js'
+import { flySizesOffered } from './fly.js'
 import { defaultPebbleModel } from './pebble.js'
 import { tileRequired, DEFAULT_GRID_COLOUR } from './tiles.js'
 
@@ -113,7 +114,7 @@ export const PREVIEW_GREY = '#cdd0d4'
  * The meshes that wear a set's finish, by product — the tags the builders put
  * on them, and the DXF export reads (PART_TAG in lib/dxf). Only these turn
  * grey: rods, rails, grids and fixings keep their own look, and a Pebble's
- * white edge band stays white.
+ * edge band and a cloud's edges stay soft white (`pebbleEdge`, `cloudEdge`).
  */
 export const FACE_TAGS = { tiles: 'tileFace', baffles: 'finBlade', clouds: 'cloudPanel', fly: 'flyWing', pebble: 'pebblePanel' }
 
@@ -166,7 +167,8 @@ export function previewSpec(brush) {
     return { params: { ...p, size }, grey: p.colour == null, typical: p.size == null }
   }
   if (type === 'fly') {
-    const size = p.size ?? flySizes()[0] ?? null
+    // the smallest size OFFERED: the single fly is hidden for now
+    const size = p.size ?? flySizesOffered()[0] ?? null
     if (size == null) return null
     return { params: { ...p, size }, grey: p.colour == null, typical: p.size == null }
   }
@@ -186,4 +188,107 @@ export function previewSpec(brush) {
     }
   }
   return null
+}
+
+// ---------------------------------------------------------------------------
+// THE SUSPENSION, AS A RULER
+// ---------------------------------------------------------------------------
+//
+// Asked for: "the suspension will be represented visually, like a visual
+// ruler will be there in the product view in both of the extreme fins (one
+// only if there is only 1 fin ofcourse)". Then "keep the ruler on just one
+// fin? and improve its ui a lil".
+//
+// So: ONE ruler, beside the FRONT fin — the last of the run, the one nearest
+// the view a baffle is first seen from (front and to the right,
+// PREVIEW_DIR_ANGLED). Then "rotate this arrow 90 degrees on the horizontal
+// plane, like it would be on the other side of the baffle": it stood off the
+// fin's right-hand END, its lines running along the fin; turned a quarter, it
+// stands in front of the fin's FACE, its lines running out from the face
+// toward the eye — nothing in front of it. And "keep the ruler slightly
+// outside of the baffle": just past that end, clear of the fin, not over
+// it. It runs from the ceiling
+// (y 0) down to the top of the fin, which is what Suspension height measures
+// ("Measured to the top of the fin"): a dimension line, an arrowhead at each
+// end against a line out to the fin, a light tick every 100 mm and a longer
+// one every 500, and the figure beside it.
+
+export const RULER_TICK_MM = 100
+export const RULER_MAJOR_MM = 500
+
+/** The least a run may hang, in mm — as the Suspension height field floors it (dropRangeMm). */
+export function baffleMinDropMm(p) {
+  const entry = p?.model ? getModelEntry(p.model) : null
+  return Math.max(Math.round(BAFFLE_SHARED.drop.min * 1000), modelMinDropMm(entry, p?.sizeMm))
+}
+
+/**
+ * The ruler for a run, in the product view's metres: `{ fin, x, z, mm, bottom,
+ * ticks, reach, tick, major, arrow }`.
+ *
+ * `xMax`: the run's right-hand end, and `zMax` its front face (the front fin's),
+ * as drawn — measured off the set. `fin`: the front fin, the run's last; `x`,
+ * `z`: where the ruler stands, just past that end and out in front of that
+ * face; `out`: the way its lines run, out from the face ([x, z]);
+ * `mm`: the suspension height it
+ * shows — that fin's own if it has one, floored as the field floors it;
+ * `bottom`: the fin's top, in metres below the ceiling; `ticks`: the marks
+ * between, `{ mm, major }`. `reach`, `tick`, `major` and `arrow`: how far the
+ * end lines, the ticks and the arrowheads go — sized to the set, so the ruler
+ * reads the same on a short run and a long one.
+ */
+export function suspensionRuler(params, { xMin = -0.5, xMax = 0.5, zMax, minMm = baffleMinDropMm(params) } = {}) {
+  const offsets = baffleOffsets(params)
+  const fin = offsets.length - 1
+  const face = zMax ?? offsets[fin]
+  const mm = Math.max(Math.round((params.finOverrides?.[fin]?.drop ?? params.drop ?? 0) * 1000), minMm)
+  // one size for the marks, from the set's own size, within sensible bounds
+  const ref = Math.max(xMax - xMin, offsets[fin] - offsets[0], mm / 1000)
+  const unit = Math.min(0.06, Math.max(0.015, ref * 0.025))
+  const ticks = []
+  for (let t = RULER_TICK_MM; t < mm; t += RULER_TICK_MM) ticks.push({ mm: t, major: t % RULER_MAJOR_MM === 0 })
+  return {
+    fin, mm, ticks,
+    x: xMax + unit * 1.5,
+    z: face + unit * 3,
+    out: [0, 1],
+    bottom: -mm / 1000,
+    reach: unit * 3,
+    tick: unit * 0.8,
+    major: unit * 1.6,
+    arrow: unit * 0.9,
+  }
+}
+
+/**
+ * The ruler as line segments, flat [x, y, z, ...] pairs, in two weights:
+ * `lines` — the dimension line, an arrowhead at each end, and a line from the
+ * fin's face out past the ruler at the ceiling and at the fin's top; `ticks` —
+ * the marks, standing out away from the fin. All of it in the upright plane
+ * the ruler's `out` lies in. An arrowhead never takes more than a third of a
+ * short ruler.
+ */
+export function rulerSegments(r) {
+  const { x, z, bottom, reach, tick, major } = r
+  const [ox, oz] = r.out ?? [1, 0]
+  // a point `d` along `out` from the ruler, at height y
+  const at = (d, y) => [x + ox * d, y, z + oz * d]
+  const a = Math.min(r.arrow, Math.abs(bottom) / 3)
+  const w = a * 0.55
+  const lines = [
+    // out from the fin's face, at the ceiling and at the fin's top
+    ...at(-reach, 0), ...at(reach * 0.45, 0),
+    ...at(-reach, bottom), ...at(reach * 0.45, bottom),
+    // the dimension line
+    ...at(0, 0), ...at(0, bottom),
+    // its arrowheads, against those two lines
+    ...at(-w, -a), ...at(0, 0), ...at(w, -a), ...at(0, 0),
+    ...at(-w, bottom + a), ...at(0, bottom), ...at(w, bottom + a), ...at(0, bottom),
+  ]
+  const ticks = []
+  for (const t of r.ticks) {
+    const y = -t.mm / 1000
+    ticks.push(...at(0, y), ...at(t.major ? major : tick, y))
+  }
+  return { lines, ticks }
 }

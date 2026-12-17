@@ -13,13 +13,14 @@
 import { useEffect, useMemo, useRef } from 'react'
 import * as THREE from 'three'
 import { useThree } from '@react-three/fiber'
-import { useStore, useAccent, bomHighlightOf } from '../lib/store.js'
+import { useStore, useAccent, bomHighlightOf, ISOLATE_OFFERED } from '../lib/store.js'
 import EditChip from './EditChip.jsx'
 import { paintDown, paintCursor } from './paintPointer.js'
 import { isLeft } from './pointer.js'
 import { BoxOutline, BOM_HIGHLIGHT } from './Outline.jsx'
 import { footprint, pointToCell } from '../lib/grid.js'
-import { useTileModel, useTileBlock, useTileFinishes } from './useTileBlock.js'
+import { useTileModel, useTileBlock, useTileFinishes, useRevealTrim } from './useTileBlock.js'
+import { revealEnds, revealEndsKey } from '../lib/tileReveal.js'
 import { tileFieldSize } from '../lib/tiles.js'
 
 export default function TileSet({ item, g }) {
@@ -56,6 +57,11 @@ export default function TileSet({ item, g }) {
     pickable: false, cols: item.params.cols ?? 1, rows: item.params.rows ?? 1,
   })
   useTileFinishes(block, item.params, model?.tileMm)
+  // The black reveal strips stop at the corner where no tile on the same grid
+  // carries the line on — "the corners dont overextend". Asked of the ceiling
+  // only for a grid that has a reveal.
+  const revealKey = useStore((s) => (model?.revealTrim ? revealEndsKey(revealEnds(item, s.items, g)) : ''))
+  useRevealTrim(block, model, revealKey)
 
   const fp = footprint(item, g)
   const x = g.originX + (fp.i0 + fp.ci / 2) * g.pitch
@@ -105,6 +111,9 @@ export default function TileSet({ item, g }) {
       // Alt reaches past the group to this one item — how you pick a single
       // tile out of a zone without taking the zone apart.
       only: !!(e.nativeEvent?.altKey ?? e.altKey),
+      // A press on one of several selected keeps them all, so the drag moves
+      // them together; let go without moving, it narrows to this one.
+      press: true,
     })
     if (tool === 'obstruct') return
     const c = cellUnder(e)
@@ -152,7 +161,9 @@ export default function TileSet({ item, g }) {
     endDrag()
     if (controls) controls.enabled = true
     document.body.style.cursor = ''
-    askFocus(item.id)
+    // Isolate is hidden for now (ISOLATE_OFFERED): the double-click still
+    // tidies up after itself, and opens nothing
+    if (ISOLATE_OFFERED) askFocus(item.id)
   }
 
   // `setId` is how the DXF export finds this set's meshes — see lib/dxf.js.

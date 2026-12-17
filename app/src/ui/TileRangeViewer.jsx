@@ -17,6 +17,19 @@
 //     with why ("600 × 600 only"), the way the Range list says it: its prints
 //     can be looked at and not picked.
 //
+// DOWNLOADS: "have a download functionality for single or multiple textures
+// ... when a texture is selected a download button comes in the same panel as
+// where the close button is, and every sub category should have a download
+// all button which downloads the zip". So:
+//   - beside the ×, Download, once something is chosen: its full-size
+//     texture, or a zip of them when the choice is more than one file (a set
+//     of four, a veneer with its perforation);
+//   - Download all on every sub-category — Base colour, Perforation, a
+//     style, the sets, the single panels — or, where a range is one group, by
+//     its title: a zip of every file in it, at the size shown. A greyed range
+//     still downloads; looking at its prints is allowed, and so is keeping
+//     them. See lib/download.js and DownloadButton.
+//
 // A pick is the same change the sidebar's own controls make — a range and its
 // face in one patch, through the same onChange — so whatever the sidebar does
 // with a choice (reconcile, the X × Y a whole set starts at, a placed block
@@ -25,11 +38,29 @@
 import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react'
 import { createPortal } from 'react-dom'
 import {
-  TILE_SIZES, PATTERN_TEX, SET_LETTERS,
-  tileTypesOffered, tileRangeMisfit, tileSizesOffered, woodsFor, perforationsFor,
+  TILE_SIZES, TILE_TEX, PATTERN_TEX, SET_LETTERS,
+  tileTypesOffered, tileRangeMisfit, tileSizesOffered, woodsFor, perforationsFor, isArteFamily, NEST_FAMILY,
   patternsFor, patternSets, patternSetOf, patternStyles, patternsInStyle, tileFacing,
 } from '../lib/tiles.js'
 import { previewUrl, thumbFor, warmThumbs, subscribeThumbs, thumbVersion } from '../lib/tileThumbs.js'
+import { assetUrl } from '../lib/assets.js'
+import { baseName } from '../lib/download.js'
+import DownloadButton from './DownloadButton.jsx'
+import { CHOSEN_CARD } from './viewerCards.js'
+
+/** A face's full-size file, to download: where it is, its own name, its weight. */
+const fileOf = (f) => (f?.file ? { url: assetUrl((f.dir ?? TILE_TEX) + f.file), name: baseName(f.file), bytes: f.bytes } : null)
+/** Every file a group holds: its faces, or its sets' panels. */
+const filesOf = (g) => (g.sets ? g.sets.flatMap((s) => s.panels) : g.faces ?? []).map(fileOf).filter(Boolean)
+/** A sub-category's name for its zip and its button, when the group has none of its own. */
+const groupName = (g) => g.label ?? (g.sets ? 'Sets of 4' : 'Prints')
+/**
+ * A zip's name: the range, the sub-category when it has one, and the size for
+ * Wood Classic, whose veneers and perforations are filed per size —
+ * "Wood Classic - Base colour - 600 × 600".
+ */
+const zipNameOf = (t, part, size) =>
+  [t.label, part, t.range === 'woodClassic' ? TILE_SIZES[size]?.label ?? size : null].filter(Boolean).join(' - ')
 
 /**
  * One face's picture: the built preview, over the sidebar's small thumbnail
@@ -83,7 +114,8 @@ function FaceCard({ face, wide, disabled, reason, onPick }) {
       disabled={disabled}
       title={disabled ? `${face.name} — ${reason}` : face.name}
       onClick={() => onPick(face.pick)}
-      className={`group flex min-w-0 flex-col gap-1.5 text-left ${disabled ? 'cursor-not-allowed' : ''}`}
+      className={`group flex min-w-0 flex-col gap-1.5 text-left transition-transform duration-200 ease-out ${
+        face.chosen ? CHOSEN_CARD : ''} ${disabled ? 'cursor-not-allowed' : ''}`}
     >
       <span
         className={`relative block w-full overflow-hidden rounded-md ring-offset-2 ring-offset-surface transition ${
@@ -109,7 +141,7 @@ function SetCard({ set, disabled, reason, onPick }) {
   const [joining, setJoining] = useState(false)
   const joined = set.chosen || joining
   return (
-    <div data-range-set={set.id} className="flex min-w-0 flex-col gap-1.5">
+    <div data-range-set={set.id} className={`flex min-w-0 flex-col gap-1.5 transition-transform duration-200 ease-out ${set.chosen ? CHOSEN_CARD : ''}`}>
       <div
         data-joined={joined ? 'true' : 'false'}
         className={`grid grid-cols-2 rounded-md transition-[gap] duration-300 ease-out ${joined ? 'gap-0' : 'gap-1'} ${
@@ -127,7 +159,7 @@ function SetCard({ set, disabled, reason, onPick }) {
             onClick={() => onPick(panel.pick)}
             className={`group relative aspect-square overflow-hidden transition-all duration-300 ease-out ${
               joined ? 'rounded-none' : 'rounded-[4px]'} ${
-              panel.chosen ? 'z-10 ring-2 ring-accent' : joined ? '' : 'ring-1 ring-line'} ${
+              panel.chosen ? 'z-10 scale-[1.08] ring-2 ring-accent' : joined ? '' : 'ring-1 ring-line'} ${
               disabled ? 'cursor-not-allowed' : ''}`}
           >
             <FacePicture file={panel.file} dir={PATTERN_TEX} />
@@ -174,7 +206,7 @@ function groupsOf(t, p, size) {
     const veneers = {
       key: 'wood', label: 'Base colour', wide,
       faces: woodsFor(size).map((w) => ({
-        code: w.code, name: w.code, file: w.file, dir: undefined,
+        code: w.code, name: w.code, file: w.file, dir: undefined, bytes: w.bytes,
         chosen: mine && p.wood === w.code, pick: { ttype: t.id, wood: w.code },
       })),
     }
@@ -182,7 +214,7 @@ function groupsOf(t, p, size) {
     return [veneers, {
       key: 'perforation', label: 'Perforation', wide,
       faces: perforationsFor(size).map((f) => ({
-        code: f.code, name: f.code, file: f.file, dir: undefined,
+        code: f.code, name: f.code, file: f.file, dir: undefined, bytes: f.bytes,
         chosen: mine && p.perforation === f.code, pick: { ttype: t.id, perforation: f.code },
       })),
     }]
@@ -194,7 +226,7 @@ function groupsOf(t, p, size) {
     return styles.map((style) => ({
       key: style, label: style, wide: false,
       faces: patternsInStyle(family, style).map((x) => ({
-        code: x.code, name: x.colour ?? x.code, file: x.file, dir: PATTERN_TEX,
+        code: x.code, name: x.colour ?? x.code, file: x.file, dir: PATTERN_TEX, bytes: x.bytes,
         chosen: mine && p.pattern === x.code, pick: { ttype: t.id, pattern: x.code },
       })),
     }))
@@ -202,7 +234,7 @@ function groupsOf(t, p, size) {
   const sets = patternSets(family)
   const inSets = new Set(sets.flatMap((s) => s.panels.map((x) => x.code)))
   const face = (x) => ({
-    code: x.code, name: x.code, file: x.file, dir: PATTERN_TEX,
+    code: x.code, name: x.code, file: x.file, dir: PATTERN_TEX, bytes: x.bytes,
     chosen: mine && !p.patternSet && p.pattern === x.code,
     pick: { ttype: t.id, pattern: x.code, patternSet: null },
   })
@@ -245,8 +277,21 @@ export default function TileRangeViewer({ params: p, onChange, onPickSet, onClos
   const pressed = useRef(false)
   // The size the faces are shown at: the one chosen, else the first there is.
   const size = p.size ?? tileSizesOffered()[0] ?? '600x600'
-  const offered = tileTypesOffered()
-  const printedFrom = offered.findIndex((t) => t.range === 'pattern' && t.printed !== false)
+  // IN THE FOUR MAIN RANGES' ORDER: Arte's collections under an "Arte"
+  // heading, then Wood Classics, Wood Perforations and Nest — "four main
+  // categories in ceiling tiles are arte, wood classics, wood perforations,
+  // and nest … all the other textures come under arte". It was the veneers
+  // first and every printed range, Nest among them, under "Printed".
+  const all = tileTypesOffered()
+  const main = ['wood-classic', 'perforated', NEST_FAMILY]
+  const others = all.filter((t) => !isArteFamily(t.id))
+  const offered = [
+    ...all.filter((t) => isArteFamily(t.id)),
+    ...main.map((id) => others.find((t) => t.id === id)).filter(Boolean),
+    ...others.filter((t) => !main.includes(t.id)),
+  ]
+  // where each heading goes: "Arte" over the first of its, "Other ranges" over the rest
+  const arteCount = offered.filter((t) => isArteFamily(t.id)).length
   const ranges = offered.map((t) => {
     const groups = groupsOf(t, p, size)
     return { t, groups, count: countOf(t, groups), misfit: tileRangeMisfit(t.id, { size: p.size, thickness: p.thickness }) }
@@ -319,6 +364,12 @@ export default function TileRangeViewer({ params: p, onChange, onPickSet, onClos
   const chosen = offered.find((t) => t.id === p.ttype) ?? null
   const set = chosen?.family ? patternSetOf(chosen.family, p.patternSet) : null
   const facing = set ? `${set.name} · all 4` : tileFacing(p)
+  // WHAT IS CHOSEN, AS FILES: the faces lit in the chosen range — a veneer and
+  // its perforation, a print, a style's colour — or a whole set's four.
+  const mineGroups = ranges.find((r) => r.t.id === p.ttype)?.groups ?? []
+  const chosenFiles = mineGroups.flatMap((g) => (g.sets
+    ? g.sets.flatMap((s) => (s.chosen ? s.panels : s.panels.filter((x) => x.chosen)))
+    : (g.faces ?? []).filter((f) => f.chosen))).map(fileOf).filter(Boolean)
 
   return createPortal(
     <div
@@ -347,13 +398,26 @@ export default function TileRangeViewer({ params: p, onChange, onPickSet, onClos
         <header className="flex items-start gap-3 border-b border-line-soft px-5 py-3.5">
           <div className="min-w-0 flex-1">
             <h2 id="range-viewer-title" className="font-display text-[16px] font-semibold text-txt">
-              Ceiling tile ranges
+              {/* named as the field that opens it — "VMT Print Series" */}
+              VMT Print Series
             </h2>
             <p className="mt-0.5 truncate text-[12px] text-txt-3">
               {[TILE_SIZES[size]?.label, p.thickness ? `${p.thickness} mm` : null].filter(Boolean).join(' · ')}
               {' — '}every range and its prints. Click one to choose it.
             </p>
           </div>
+          {chosen && chosenFiles.length > 0 && (
+            <DownloadButton
+              look="bar"
+              data-range-download
+              files={chosenFiles}
+              zipName={`${chosen.label} - ${facing || chosenFiles.map((f) => f.name).join(' + ')}`}
+              label="Download"
+              what={chosenFiles.length === 1
+                ? `Download ${facing || chosen.label}: the full-size texture`
+                : `Download ${facing || chosen.label}: its ${chosenFiles.length} full-size textures as a zip`}
+            />
+          )}
           <button
             type="button"
             onClick={onClose}
@@ -369,11 +433,11 @@ export default function TileRangeViewer({ params: p, onChange, onPickSet, onClos
           <nav aria-label="Ranges" className="hidden w-52 shrink-0 overflow-y-auto border-r border-line-soft p-2 sm:block">
             {ranges.map(({ t, count, misfit }, i) => (
               <div key={t.id}>
-                {i === printedFrom && printedFrom > 0 && (
-                  <div className="px-2.5 pb-1 pt-3 text-[10px] font-semibold uppercase tracking-[0.12em] text-txt-3">
-                    Printed
+                {(i === 0 && arteCount > 0) || (i === arteCount && arteCount > 0) ? (
+                  <div data-range-heading className={`px-2.5 pb-1 ${i === 0 ? 'pt-1' : 'pt-3'} text-[10px] font-semibold uppercase tracking-[0.12em] text-txt-3`}>
+                    {i === 0 ? 'Arte' : 'Other ranges'}
                   </div>
-                )}
+                ) : null}
                 <button
                   type="button"
                   data-range-jump={t.id}
@@ -419,11 +483,36 @@ export default function TileRangeViewer({ params: p, onChange, onPickSet, onClos
                     </span>
                   )}
                   <span className="ml-auto text-[11px] tabular-nums text-txt-3">{count}</span>
+                  {/* one group: its Download all by the range's own title */}
+                  {groups.length === 1 && filesOf(groups[0]).length > 1 && (
+                    <DownloadButton
+                      data-range-download-all={`${t.id}|${groups[0].key}`}
+                      files={filesOf(groups[0])}
+                      zipName={zipNameOf(t, groups[0].label, size)}
+                      label="Download all"
+                      what={`Download all of ${t.label}, ${filesOf(groups[0]).length} full-size textures, as a zip`}
+                    />
+                  )}
                 </header>
                 <div className={`space-y-4 ${misfit ? 'opacity-50' : ''}`}>
                   {groups.map((g) => (
                     <div key={g.key}>
-                      {g.label && (
+                      {groups.length > 1 ? (
+                        // several sub-categories: each its own Download all
+                        <div className="mb-2 flex items-center gap-2">
+                          <div className="text-[10px] font-semibold uppercase tracking-[0.12em] text-txt-3">{groupName(g)}</div>
+                          {filesOf(g).length > 0 && (
+                            <DownloadButton
+                              className="ml-auto"
+                              data-range-download-all={`${t.id}|${g.key}`}
+                              files={filesOf(g)}
+                              zipName={zipNameOf(t, groupName(g), size)}
+                              label="Download all"
+                              what={`Download all of ${t.label} · ${groupName(g)}, ${filesOf(g).length} full-size textures, as a zip`}
+                            />
+                          )}
+                        </div>
+                      ) : g.label && (
                         <div className="mb-2 text-[10px] font-semibold uppercase tracking-[0.12em] text-txt-3">{g.label}</div>
                       )}
                       {g.sets ? (

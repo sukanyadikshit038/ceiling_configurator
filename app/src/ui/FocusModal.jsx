@@ -24,6 +24,7 @@ import CloudFields from './CloudFields.jsx'
 import FlyFields from './FlyFields.jsx'
 import { PRODUCT_TYPES } from '../lib/catalog.js'
 import { TILE_SIZES, tileEditCount } from '../lib/tiles.js'
+import { flyName } from '../lib/fly.js'
 import { Button } from './bits.jsx'
 import { PaintStatus } from './PaintBar.jsx'
 
@@ -71,7 +72,10 @@ export default function FocusModal() {
   // Only a run has fins to pick one out of, so only a run gets the toggle — the
   // same test the chooser uses to decide whether to ask at all. Every block has
   // tiles, so a block always gets it.
-  const isRun = !isCloud && !isFly && (isTile || isFinRun(item.params))
+  //
+  // A TILE BLOCK ONLY now: a baffle run has no Single fin view any more —
+  // "remove single fin edit functionality altogether in baffles".
+  const isRun = isTile
   const finIndex = selectedFin?.id === item.id ? selectedFin.index : null
   const solo = focusSolo && finIndex != null
 
@@ -101,7 +105,7 @@ export default function FocusModal() {
             {isTile ? PRODUCT_TYPES.tiles.label
               : isCloud
                 ? `${(item.params.shape ?? 'Cloud')} ${item.params.size ?? ''} cloud`
-                : isFly ? `Fly ${item.params.size ?? ''}`
+                : isFly ? flyName(item.params.size ?? null, !!item.params.mirrored)
                   : baffleLabel(item.params)}
           </span>
           <span className="ml-2 text-[11px] text-txt-3">
@@ -127,10 +131,11 @@ export default function FocusModal() {
             </div>
           )}
           {/* PAINT ONE PART. Decided with the user: on the ceiling the paint
-              tool paints whole sets, and here — where a fin or a tile can be
-              clicked — one at a time. With nothing in hand, the first click
-              picks one up. */}
-          {isRun && (
+              tool paints whole sets, and here — where a tile can be clicked —
+              one at a time. With nothing in hand, the first click picks one
+              up. Tiles only now: a fin takes no paint of its own ("nothing
+              other than the suspension of a single fin"). */}
+          {isRun && isTile && (
             <Button
               variant={focusPaint ? 'solid' : 'outline'}
               className="h-7 px-2.5"
@@ -159,7 +164,7 @@ export default function FocusModal() {
               : isFly
                 ? <FlyFocusView key={item.id} item={item} />
                 : <FocusView key={item.id} item={item} />}
-          {isRun && focusPaint && (
+          {isRun && isTile && focusPaint && (
             <div className="pointer-events-none absolute left-1/2 top-3 z-10 -translate-x-1/2">
               <PaintStatus part={partName} onDone={() => setFocusPaint(false)} />
             </div>

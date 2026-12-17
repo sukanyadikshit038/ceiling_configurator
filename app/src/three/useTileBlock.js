@@ -13,10 +13,12 @@ import {
   loadTileModel, tileModel, tileModelId, subscribeTileModel, tileFinish, tileFinishOf,
   tileTextileTexture, tileIsFabric, tilePattern, tileIsPattern,
   tileTypeOf, loadGridSupport, gridSupport, tileFieldLayout, GRID_COLOURS, DEFAULT_GRID_COLOUR,
+  revealColourFor,
 } from '../lib/tiles.js'
 import { subscribeTextile } from '../lib/textiles.js'
 import { TILE_BACK_FINISH } from '../lib/catalog.js'
 import { maxAnisotropy } from '../lib/gpu.js'
+import { addHairlines } from '../lib/hairline.js'
 
 /**
  * The tile block, loaded once and shared. Null while it loads or if it failed.
@@ -133,6 +135,15 @@ export function useTileBlock(model, { pickable = false, cols = 1, rows = 1 } = {
       roughness: grid.roughness,
       metalness: grid.metalness,
     })
+    // And one for a Silhouette's reveal strips, the grid's opposite: black on
+    // a white grid, white on a black one (revealColourFor) — set with the
+    // grid's colour in useTileFinishes.
+    const revealMat = new THREE.MeshStandardMaterial({
+      name: 'GridReveal',
+      color: new THREE.Color(revealColourFor(DEFAULT_GRID_COLOUR)),
+      roughness: 0.7,
+      metalness: 0,
+    })
 
     for (let j = 0; j < nz; j++) {
       for (let i = 0; i < nx; i++) {
@@ -142,6 +153,9 @@ export function useTileBlock(model, { pickable = false, cols = 1, rows = 1 } = {
         const dz = (j - (nz - 1) / 2) * mz
         const copy = model.object.clone()
         copy.position.set(dx, 0, dz)
+        // Where in the field, so its reveal strips know whether they are on
+        // the field's edge — see useRevealTrim.
+        copy.userData.fieldAt = [i, j]
 
         // READING ORDER across the whole field — row then column — so "tile 7"
         // is the same tile every session and a per-tile override stays put.
@@ -172,6 +186,7 @@ export function useTileBlock(model, { pickable = false, cols = 1, rows = 1 } = {
             return
           }
           if (o.userData.tileGrid) o.material = railMat
+          else if (o.userData.tileGridReveal) o.material = revealMat
           // Rails and tile bodies are never the subject of a click, even where
           // the tiles are: picking one would select a tile the pointer is not
           // over.
@@ -214,6 +229,9 @@ export function useTileBlock(model, { pickable = false, cols = 1, rows = 1 } = {
       }
     }
 
+    // Each rod's hairline: never in pieces when thinner than a pixel (lib/hairline).
+    addHairlines(rods)
+
     // Where each tile is, in the field's own space — so one tile of a block can
     // be outlined on its own (a lit BOM line names tiles, not blocks). Measured
     // now, while the field has no parent and its world space IS its own.
@@ -228,6 +246,7 @@ export function useTileBlock(model, { pickable = false, cols = 1, rows = 1 } = {
       backMat,
       backPlaneMat,
       railMat,
+      revealMat,
       rods: rods.children.length ? rods : null,
       // What the rods measure AS MODELLED, so TileSet can scale them to the
       // drop that was actually asked for. The file's own number where the file
@@ -236,6 +255,8 @@ export function useTileBlock(model, { pickable = false, cols = 1, rows = 1 } = {
       // How many tiles this field actually draws, so a caller never has to
       // multiply cols by rows and hope it agrees.
       count: faces.length,
+      // The field's copies across and down — see useRevealTrim.
+      field: { nx, nz },
     }
   }, [model, support, pickable, cols, rows])
 }
@@ -349,6 +370,8 @@ export function useTileFinishes(block, params, tileMm) {
     mat.color.setHex(c.hex)
     mat.roughness = c.roughness
     mat.metalness = c.metalness
+    // The reveal the other way round: white on black, black on white.
+    block.revealMat?.color.setHex(revealColourFor(gridColour))
   }, [block, gridColour])
 
   // The textures are cached and shared between blocks, so they are NOT disposed
@@ -356,5 +379,46 @@ export function useTileFinishes(block, params, tileMm) {
   useEffect(() => () => {
     block?.materials.forEach((m) => m?.dispose())
     block?.railMat?.dispose()
+    block?.revealMat?.dispose()
   }, [block])
+}
+
+/**
+ * The reveal strips CUT BACK where the line ends: "the corners dont
+ * overextend". Each strip runs the whole length of its rail, out past the
+ * strip across it (model.revealTrim says by how much at each end), so at the
+ * field's outer edge it stood proud of the corner. On a copy on the field's
+ * edge, the end facing out is cut back to the outer edge of the strip across
+ * it — unless another tile on the same grid abuts that side and carries the
+ * line on (`key`, from revealEnds: '1' where one does, in xNeg xPos zNeg zPos
+ * order). Each copy's strip owns its transform; the geometry stays shared.
+ */
+export function useRevealTrim(block, model, key) {
+  useEffect(() => {
+    const trim = model?.revealTrim
+    if (!block?.object || !trim) return
+    const carries = { xNeg: key[0] === '1', xPos: key[1] === '1', zNeg: key[2] === '1', zPos: key[3] === '1' }
+    const { nx, nz } = block.field ?? { nx: 1, nz: 1 }
+    for (const copy of block.object.children) {
+      const at = copy.userData.fieldAt
+      if (!at) continue
+      const [i, j] = at
+      copy.traverse((o) => {
+        if (!o.isMesh || !o.userData.tileGridReveal) return
+        const side = o.userData.railSide
+        const along = side === 'x-' || side === 'x+' ? 'z' : side === 'z-' || side === 'z+' ? 'x' : null
+        if (!along) return
+        const neg = along === 'x' ? (i === 0 && !carries.xNeg ? trim.xNeg : 0) : (j === 0 && !carries.zNeg ? trim.zNeg : 0)
+        const pos = along === 'x' ? (i === nx - 1 && !carries.xPos ? trim.xPos : 0) : (j === nz - 1 && !carries.zPos ? trim.zPos : 0)
+        if (!o.geometry.boundingBox) o.geometry.computeBoundingBox()
+        const a = o.geometry.boundingBox.min[along]
+        const b = o.geometry.boundingBox.max[along]
+        const L = b - a
+        const k = L > 0 ? Math.max(0, (L - neg - pos) / L) : 1
+        // a -> a + neg and b -> b - pos, the strip scaled along its length
+        o.scale[along] = k
+        o.position[along] = a + neg - k * a
+      })
+    }
+  }, [block, model, key])
 }

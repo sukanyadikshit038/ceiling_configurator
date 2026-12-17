@@ -14,6 +14,7 @@ import { baffleLabel, PRODUCT_TYPES, designCode } from './catalog.js'
 import { tileTypeOf, TILE_SIZES, patternSetOf, patternPanelName } from './tiles.js'
 import { pebblePresetFor, presetLabel } from './pebblePresets.js'
 import { flyPresetFor } from './flyPresets.js'
+import { flyName } from './fly.js'
 
 const title = (s) => (s ? s[0].toUpperCase() + s.slice(1) : '')
 
@@ -33,7 +34,7 @@ export function itemName(item) {
   // that happens to wear these textures. See lib/pebblePresets.js and
   // lib/flyPresets.js.
   if (item?.type === 'fly') {
-    const fly = p.size != null ? `Fly ${p.size}` : 'Fly'
+    const fly = flyName(p.size ?? null, !!p.mirrored)
     const preset = flyPresetFor(p.preset)
     return preset ? `${fly} · ${preset.name}` : fly
   }

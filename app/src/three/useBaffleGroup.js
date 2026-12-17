@@ -9,7 +9,7 @@ import { useEffect, useMemo, useSyncExternalStore } from 'react'
 import * as THREE from 'three'
 import { buildBaffleSet, disposeGroup, finishMaterial } from '../lib/baffle.js'
 import { buildModelRun, modelMinDrop, runDropOffset, topEdgeMaterial } from '../lib/modelFins.js'
-import { BAFFLE_TYPES, baffleExtent, baffleOffsets, parseWidth } from '../lib/catalog.js'
+import { BAFFLE_TYPES, baffleExtent, baffleOffsets, parseWidth, shapeMirrors } from '../lib/catalog.js'
 import { subscribe as subscribeModels, ensureLoaded, partsOf, getModelEntry } from '../lib/models.js'
 import { subscribe as subscribeColourCore, getVersion as colourCoreVersion } from '../lib/colourCore.js'
 import { subscribeTextile, textileVersion } from '../lib/textiles.js'
@@ -91,7 +91,12 @@ export function useBaffleGroup(params) {
           // The MATERIAL is mirrored and not the mesh: an imported fin can have
           // a profile of its own, and Baffle Curve's is curved. Mirroring the
           // geometry would zigzag the run.
-          flip: params.mirror === 'alternate' && i % 2 === 1,
+          //
+          // Except a Flow or Tapered run, whose every other fin is TURNED half
+          // round instead (buildModelRun, shapeMirrors). The turn already runs
+          // its finish the other way; flipping the material as well would put
+          // it back.
+          flip: params.mirror === 'alternate' && i % 2 === 1 && !shapeMirrors(params),
           // a photographed panel is cropped to the fin at true scale
           lengthMm: params.sizeMm?.l,
           depthMm: params.sizeMm?.h,

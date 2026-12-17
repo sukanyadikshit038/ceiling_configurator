@@ -8,6 +8,8 @@
 // The product basis is 300 mm, which divides the 600 mm ceiling-tile module
 // exactly, so tiles and baffles share one coordinate system.
 
+import { cloudLayer, layersClear } from './layers.js'
+
 /**
  * The size of a cell, in metres. A MILLIMETRE.
  *
@@ -119,12 +121,19 @@ export function footprint(item, g) {
   const c = Math.abs(Math.cos(t))
   const s = Math.abs(Math.sin(t))
   const span = (v) => Math.max(1, Math.ceil(v - 1e-6))
-  return {
+  const fp = {
     i0: item.cell[0],
     j0: item.cell[1],
     ci: span(ci * c + cj * s),
     cj: span(ci * s + cj * c),
   }
+  // A CLOUD ALSO SAYS HOW IT HANGS: its height and its wire, so that one hung
+  // clear above another may share plan space with it — see layers.js.
+  if (item.type === 'clouds') {
+    const layer = cloudLayer(item.params, fp, g.pitch, item.rot, { ci, cj })
+    if (layer) fp.layer = layer
+  }
+  return fp
 }
 
 /** World-space centre of a footprint, on the ceiling plane. */
@@ -201,10 +210,16 @@ export function clampCorner(i0, j0, ci, cj, g, step) {
   return [fit(i0, ci, g.cols, si), fit(j0, cj, g.rows, sj)]
 }
 
-/** True when two footprints share any cell. */
+/**
+ * True when two footprints share any cell — unless both are clouds and one
+ * hangs clear above the other (layers.js). Every placement check in the app
+ * comes through here, so layered clouds are one rule in one place: placing,
+ * dragging, moving a group, a preset, a height changed in the editor.
+ */
 export const overlaps = (a, b) =>
   a.i0 < b.i0 + b.ci && b.i0 < a.i0 + a.ci &&
-  a.j0 < b.j0 + b.cj && b.j0 < a.j0 + a.cj
+  a.j0 < b.j0 + b.cj && b.j0 < a.j0 + a.cj &&
+  !(a.layer && b.layer && layersClear(a.layer, b.layer))
 
 /** Canonical string key for a cell — obstruction masks are sets of these. */
 export const key = (i, j) => `${i},${j}`

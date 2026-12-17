@@ -13,7 +13,9 @@
 
 import { useEffect, useRef } from 'react'
 import { Canvas, useThree } from '@react-three/fiber'
-import { OrbitControls, Html } from '@react-three/drei'
+import { Html } from '@react-three/drei'
+// three.js's own controls: a pinch zooms toward the fingers (pointerOrbit.js)
+import { OrbitControls } from './OrbitControls.jsx'
 import * as THREE from 'three'
 import { setMaxAnisotropy } from '../lib/gpu.js'
 import { useStore } from '../lib/store.js'
@@ -25,7 +27,7 @@ function Contents({ item, resetKey }) {
   const background = useStore((s) => s.background)
   const scene = useThree((s) => s.scene)
 
-  const model = useFly(item.params.size)
+  const model = useFly(item.params.size, item.params.mirrored)
   const parts = useFlyParts(model)
   useFlyFinish(parts, model, item.params)
 
@@ -82,7 +84,8 @@ function Contents({ item, resetKey }) {
             models go in isolate". The Fly is the only thing in the view. */}
       </group>
 
-      <OrbitControls makeDefault enablePan enableDamping dampingFactor={0.08} />
+      {/* the wheel zooms to the pointer, as the main view does (Scene.jsx) */}
+      <OrbitControls makeDefault enablePan enableDamping dampingFactor={0.08} zoomToCursor />
     </>
   )
 }

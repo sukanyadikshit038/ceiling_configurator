@@ -24,8 +24,25 @@
 // piece's number (pebbleIndex / wingIndex, as its colour of its own is): only
 // the turned are kept. Pure — no three.js; the renderer is three/pieceTurns.
 
-/** The most a piece tips, either way, in degrees — front to back and side to side. */
-export const PIECE_TILT_MAX = 45
+/**
+ * The most a piece tips, either way, in degrees — front to back (Tilt X, the
+ * red handle) and side to side (Tilt Z, the blue). It was 45; then "blue and
+ * red line can only tilt 30 degrees, green can 360". The spin (green) is not
+ * held: 0–359, round and round.
+ */
+export const PIECE_TILT_MAX = 30
+
+/**
+ * THE MOST A PIECE'S FACE SLOPES FROM THE CEILING, in degrees, however it is
+ * turned. "Blue and red line can only tilt 30 degrees" held each angle to 30;
+ * then "it looks more than 30 degree, are u taking the right plane of
+ * reference?" — and it did: each angle was counted from how the piece hangs in
+ * its model, not from the ceiling. A Fly's wing already hangs 6.4° off level,
+ * so a Tilt X of 30 sloped it 36.4°; and the two tilts add — 30 and 30 slope
+ * any piece 41.4°, a Fly's wing 46.4°. So the face itself is held: its slope
+ * from the ceiling (the horizontal), its own lean counted (slopeOf, heldAngle).
+ */
+export const PIECE_SLOPE_MAX = 30
 /** What one press of the angle boxes moves, in degrees. */
 export const PIECE_STEP = 5
 /** What a handle dragged with Shift held snaps to, in degrees. */
@@ -175,17 +192,73 @@ export function ringBasis(turn = {}) {
   }
 }
 
+/** Straight up: the face of a piece that hangs level in its model. */
+export const UP = Object.freeze([0, 1, 0])
+
+/**
+ * The plane through a piece's points [[x, y, z]…], as its unit normal, facing
+ * up: the direction they spread least along (the covariance's smallest
+ * eigenvector, found by power iteration on trace·I − C). A panel's face.
+ */
+export function planeNormal(pts) {
+  const n = pts.length
+  if (n < 3) return [...UP]
+  const m = [0, 1, 2].map((a) => pts.reduce((t, q) => t + q[a], 0) / n)
+  const C = [[0, 0, 0], [0, 0, 0], [0, 0, 0]]
+  for (const q of pts) for (let a = 0; a < 3; a++) for (let b = 0; b < 3; b++) C[a][b] += ((q[a] - m[a]) * (q[b] - m[b])) / n
+  const tr = C[0][0] + C[1][1] + C[2][2]
+  let x = [0.05, 1, 0.05]
+  for (let it = 0; it < 200; it++) {
+    const y = [0, 1, 2].map((a) => tr * x[a] - (C[a][0] * x[0] + C[a][1] * x[1] + C[a][2] * x[2]))
+    const L = Math.hypot(...y) || 1
+    x = y.map((v) => v / L)
+  }
+  return x[1] < 0 ? x.map((v) => -v) : x
+}
+
+/**
+ * How far a piece's face slopes from the ceiling, in degrees, so turned —
+ * `base` its face as it hangs in its model (planeNormal; UP when level). A
+ * spin never changes it: it turns about the vertical.
+ */
+export function slopeOf(turn = {}, base = UP) {
+  const n = turnPoint(base, { ...LEVEL, ...turn })
+  const L = Math.hypot(...n) || 1
+  return (Math.acos(Math.min(1, Math.abs(n[1]) / L)) * 180) / Math.PI
+}
+
+/**
+ * One angle set as near `value` as it may be: whole degrees, within
+ * ±PIECE_TILT_MAX, and the face no steeper than `max` from the ceiling with
+ * the other angles as they are — the nearest whole degree that is, either
+ * side. A spin is only wrapped. If no tilt will do (the others already slope
+ * it past `max`), it stays where it was.
+ */
+export function heldAngle(turn, key, value, base = UP, max = PIECE_SLOPE_MAX) {
+  const t = { ...LEVEL, ...(turn ?? {}) }
+  if (key === 'spin') return wrap(value)
+  const want = tip(value)
+  for (let d = 0; d <= 2 * PIECE_TILT_MAX; d++) {
+    for (const v of d ? [want - d, want + d] : [want]) {
+      if (Math.abs(v) <= PIECE_TILT_MAX && slopeOf({ ...t, [key]: v }, base) <= max + 1e-6) return v
+    }
+  }
+  return t[key]
+}
+
 /**
  * The turn after a handle has been dragged through `delta` degrees: the one
  * angle it holds, moved and tidied — a spin wrapped into 0–359, a tilt held
- * within ±PIECE_TILT_MAX. With `snap` (Shift), the angle lands on a multiple
- * of PIECE_SNAP; otherwise on a whole degree.
+ * within ±PIECE_TILT_MAX and the face within PIECE_SLOPE_MAX of the ceiling
+ * (`base`, the piece's own face as it hangs; see heldAngle). With `snap`
+ * (Shift), the angle lands on a multiple of PIECE_SNAP; otherwise on a whole
+ * degree.
  */
-export function turnBy(turn, key, delta, { snap = false } = {}) {
+export function turnBy(turn, key, delta, { snap = false, base = UP } = {}) {
   const t = { ...LEVEL, ...(turn ?? {}) }
   let v = t[key] + delta
   if (snap) v = Math.round(v / PIECE_SNAP) * PIECE_SNAP
-  v = key === 'spin' ? wrap(v) : tip(v)
+  v = key === 'spin' ? wrap(v) : heldAngle(t, key, v, base)
   return { ...t, [key]: v }
 }
 

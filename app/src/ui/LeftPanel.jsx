@@ -1,5 +1,5 @@
-import { useState } from 'react'
-import { useStore, CEILING_LIMITS, roomZone, productMissing } from '../lib/store.js'
+import { useEffect, useRef, useState } from 'react'
+import { useStore, CEILING_LIMITS, roomZone, productMissing, emptyParamsFor } from '../lib/store.js'
 import { toMm, fromMm } from '../lib/units.js'
 import { ROOMS } from '../lib/rooms.js'
 import { gridOf } from '../lib/grid.js'
@@ -9,7 +9,8 @@ import TileFields from './TileFields.jsx'
 import CloudFields from './CloudFields.jsx'
 import FlyFields from './FlyFields.jsx'
 import PebbleFields from './PebbleFields.jsx'
-import XYField from './XYField.jsx'
+import FillButtons from './FillButtons.jsx'
+import { isSingleFly } from '../lib/fly.js'
 import { Panel, Button, Note, Select, Empty, Field, Stepper, Steps, SWATCHES, SWATCH } from './bits.jsx'
 
 // Obstruct marks cells that lights, HVAC or sprinklers occupy, so auto-fill
@@ -230,6 +231,7 @@ function CeilingZone() {
   return (
     <Panel
       title="Ceiling zone"
+      tour="ceiling"
       right={override && (
         <button
           type="button"
@@ -385,15 +387,52 @@ export default function LeftPanel() {
   const toggle = useStore((s) => s.toggle)
   const brush = useStore((s) => s.brush)
   const setBrush = useStore((s) => s.setBrush)
+  // ANSWERING THE FORM TURNS PLACE ON — "ON the place mode automatically
+  // whenever u change something on the sidebar". The form is for the next
+  // set, so a change to it is getting ready to place one: Place goes on (the
+  // selection is let go, as Place always does), and an editor left open on a
+  // placed set closes, since the sidebar is not what it edits.
+  const answer = (patch) => {
+    setBrush(patch)
+    const s = useStore.getState()
+    if (s.editId != null) s.closeEditor()
+    if (s.tool !== 'place') s.setTool('place')
+  }
   const autoLayout = useStore((s) => s.autoLayout)
   const clear = useStore((s) => s.clear)
   const items = useStore((s) => s.items)
   const obstructions = useStore((s) => s.obstructions)
 
   // A baffle is only placeable once the product has actually been specified.
-  // The list is what is still outstanding, in the order the fields ask for it.
-  const missing = productMissing(brush)
+  // The list is what is still outstanding, in the order the fields ask for it
+  // — a tile block judged with the ceiling's tiles of its size counted.
+  const missing = productMissing(brush, { items })
   const canPlaceYet = missing.length === 0
+
+  // RESET SETTINGS — "Add an option to reset settings, like reset to nothing,
+  // but DOESNOT clears up the ceiling". The form's answers back to blank, as
+  // the product starts (resetBrush); what is placed stays. The form is not in
+  // the undo history, so the note it leaves offers its own Undo, until an
+  // answer is given, the product changes, or ten seconds pass.
+  const brushResets = useStore((s) => s.brushResets)
+  const blank = JSON.stringify(brush.params) === JSON.stringify(emptyParamsFor(brush.type))
+  const [undoReset, setUndoReset] = useState(null)
+  const resetTimer = useRef(null)
+  useEffect(() => () => clearTimeout(resetTimer.current), [])
+  const resetSettings = () => {
+    const was = useStore.getState().resetBrush()
+    if (!was) return
+    setUndoReset({ type: brush.type, params: was, blank: useStore.getState().brush.params })
+    clearTimeout(resetTimer.current)
+    resetTimer.current = setTimeout(() => setUndoReset(null), 10000)
+  }
+  const undoResetSettings = () => {
+    if (undoReset) useStore.getState().restoreBrush(undoReset.type, undoReset.params)
+    clearTimeout(resetTimer.current)
+    setUndoReset(null)
+  }
+  // Offered only while the form is still the blank the reset left.
+  const canUndoReset = !!undoReset && undoReset.type === brush.type && undoReset.blank === brush.params
 
   const mode = toolMode(tool, marquee)
   const [place, ...others] = TOOLS
@@ -443,30 +482,69 @@ export default function LeftPanel() {
 
       {/* What a new one is made of: the fields of the product chosen in the
           corner, under a title that says which product that is. */}
-      <Panel title={
-        brush.type === 'tiles' ? 'Ceiling tiles'
-          : brush.type === 'clouds' ? 'Cloud'
-            : brush.type === 'fly' ? 'Fly'
-              : brush.type === 'pebble' ? 'Pebble' : 'Defaults for new sets'
-      }>
+      <Panel
+        tour="form"
+        title={
+          brush.type === 'tiles' ? 'Ceiling tiles'
+            : brush.type === 'clouds' ? 'Cloud'
+              : brush.type === 'fly' ? 'Fly'
+                : brush.type === 'pebble' ? 'Pebble' : 'Defaults for new sets'
+        }
+        right={(
+          <button
+            type="button"
+            data-reset-settings
+            disabled={blank}
+            onClick={resetSettings}
+            title={blank
+              ? 'Nothing to reset: nothing is chosen yet'
+              : 'Clear every answer in this form and start it again. What is on the ceiling stays.'}
+            className="text-[11px] text-accent hover:underline disabled:cursor-default disabled:text-txt-3 disabled:no-underline"
+          >
+            Reset settings
+          </button>
+        )}
+      >
+        {canUndoReset && (
+          <div data-reset-settings-note role="status" className="mb-2 flex items-center justify-between gap-2 rounded-md bg-fill/70 px-2.5 py-1.5 text-[11px] text-txt-2">
+            <span>Settings reset. The ceiling is unchanged.</span>
+            <button type="button" data-reset-settings-undo onClick={undoResetSettings} className="shrink-0 font-medium text-accent hover:underline">
+              Undo
+            </button>
+          </div>
+        )}
         {/* ONE QUESTION AT A TIME — see Steps in bits.jsx. Starting at the
             first one still to answer, the one the Place note names; started
-            again for a different product. */}
-        <Steps frontier={missing[0] ?? null} resetKey={brush.type}>
-        {/* THE X × Y FOR EVERY PRODUCT — asked for as "the xy thing needs to be
-            added for all products". First, as the tiles' and the clouds' are.
-            The clouds' sits inside their own fields (`array`); a tile's is its
-            block, inside its fields; Baffles, Fly and Pebble take it here. */}
-        {brush.type === 'tiles' ? <TileFields params={brush.params} onChange={setBrush} brush />
-          : brush.type === 'clouds' ? <CloudFields params={brush.params} onChange={setBrush} array />
-            : (
-              <div className="space-y-3">
-                <XYField type={brush.type} params={brush.params} onChange={setBrush} />
-                {brush.type === 'fly' ? <FlyFields params={brush.params} onChange={setBrush} />
-                  : brush.type === 'pebble' ? <PebbleFields params={brush.params} onChange={setBrush} />
-                    : <BaffleFields params={brush.params} onChange={setBrush} patternForOmbreOnly blank />}
-              </div>
-            )}
+            again for a different product, and after Reset settings. */}
+        <Steps frontier={missing[0] ?? null} resetKey={`${brush.type}:${brushResets}`}>
+        {/* NO X × Y BUT THE TILES'. Every product had one ("the xy thing
+            needs to be added for all products"); the baffles' went with
+            "remove x y thing from baffle altogether", and the clouds', Fly's
+            and Pebble's with "remove x y thing from fly, pebble and clouds
+            too": a click lays one (lib/xy.js, XY_OFFERED). A tile's is its
+            block, not a count, and stays inside its fields.
+            THE TWO FILL BUTTONS that sat in the X × Y stay: the baffles'
+            where theirs was, under the Direction (`fill`); the others' last,
+            under the form, where everything they fill with has been chosen.
+            Not for single flies: one is placed per click, and how many is
+            the brush's own "How many" — see FlyFields. */}
+        {brush.type === 'tiles' ? <TileFields params={brush.params} onChange={answer} brush />
+          : (
+            <div className="space-y-3">
+              {brush.type === 'clouds' ? <CloudFields params={brush.params} onChange={answer} />
+                : brush.type === 'fly' ? <FlyFields params={brush.params} onChange={answer} />
+                  : brush.type === 'pebble' ? <PebbleFields params={brush.params} onChange={answer} />
+                    : (
+                      <BaffleFields
+                        params={brush.params} onChange={answer} patternForOmbreOnly blank
+                        fill={<FillButtons type="baffles" />}
+                      />
+                    )}
+              {(brush.type === 'clouds' || brush.type === 'pebble' || (brush.type === 'fly' && !isSingleFly(brush.params))) && (
+                <FillButtons type={brush.type} />
+              )}
+            </div>
+          )}
         </Steps>
       </Panel>
 
@@ -517,7 +595,7 @@ export default function LeftPanel() {
           than pinned — after the questions it is the answer to. It was pinned
           to the top, and shrank as the sidebar scrolled; neither applies down
           here. */}
-      <Panel title="Tool" dense>
+      <Panel title="Tool" dense tour="tool">
         {/* Place first and large — it is what the sidebar below is filled in
             for. Drag to select is smaller, under it. */}
         <ToolButton
@@ -559,6 +637,7 @@ export default function LeftPanel() {
           <span className="text-txt-2">Shortcuts</span><br />
           <b className="font-medium text-txt-2">Space</b> + drag to pan<br />
           R rotate · D duplicate · ⌫ delete<br />
+          Ctrl+C copy, then click to place it<br />
           Arrows nudge · Esc deselect<br />
           Ctrl+Z undo · Ctrl+R or Ctrl+Shift+Z redo<br />
           Esc leaves Place

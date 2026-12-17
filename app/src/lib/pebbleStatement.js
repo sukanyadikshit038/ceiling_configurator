@@ -151,13 +151,50 @@ export function loadStatementTexture(key) {
 /** How many textures are decoded right now. */
 export const statementLoaded = () => textures.size
 
+// HELD: textures a picture being taken is wearing (lib/statementShots), key
+// -> how many hold it. Not the document's, so retainStatement would free them
+// — and it runs on every change to what the document wears, a click on a
+// design in the Statement viewer among them. Freed mid-picture, a design was
+// drawn with its pebbles black ("why these are black"). Held, they stay until
+// the picture is done, and then go unless the document wears them.
+const held = new Map()
+let lastWorn = null // what retainStatement was last told the document wears
+
 /**
- * Keep only the textures these keys name, and free the rest — main.jsx says
- * which the document wears, as it does for the textile sheets and Cloud
- * Series. A sheet here is 3584 x 1536, 22 MB decoded.
+ * Keep these textures through retainStatement until the function this returns
+ * is called; then they are freed, unless the document wears them or another
+ * still holds them.
+ */
+export function holdStatement(keys) {
+  const ks = [...new Set(keys)].filter(Boolean)
+  for (const k of ks) held.set(k, (held.get(k) ?? 0) + 1)
+  let let_go = false
+  return () => {
+    if (let_go) return
+    let_go = true
+    for (const k of ks) {
+      const n = (held.get(k) ?? 1) - 1
+      if (n > 0) held.set(k, n)
+      else held.delete(k)
+    }
+    // Not told yet what the document wears: nothing is freed on a guess.
+    if (lastWorn) retainStatement(lastWorn)
+  }
+}
+
+/** The keys held now (for the checks). */
+export const heldStatement = () => [...held.keys()]
+
+/**
+ * Keep only the textures these keys name, and those held (holdStatement),
+ * and free the rest — main.jsx says which the document wears, as it does for
+ * the textile sheets and Cloud Series. A sheet here is 3584 x 1536, 22 MB
+ * decoded.
  */
 export function retainStatement(keys) {
+  lastWorn = [...keys]
   const keep = new Set(keys)
+  for (const k of held.keys()) keep.add(k)
   for (const [k, tex] of [...textures]) {
     if (keep.has(k)) continue
     tex.image?.close?.()

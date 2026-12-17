@@ -28,6 +28,7 @@ import { PRODUCT_TYPES } from './catalog.js'
 import { shownType } from './pebblePresets.js'
 import { auth, subscribe as subscribeAuth } from './auth.js'
 import { shootOnce } from './presetShots.js'
+import { API } from './api.js'
 
 /** A draft's picture along its longer side: a card's, at twice its size. */
 export const DRAFT_PX = 640
@@ -75,7 +76,7 @@ subscribeAuth(() => {
 async function call(path, { method = 'GET', body } = {}) {
   let res
   try {
-    res = await fetch(`/api/drafts${path}`, {
+    res = await fetch(`${API}/drafts${path}`, {
       method,
       credentials: 'same-origin',
       headers: body ? { 'content-type': 'application/json' } : undefined,
@@ -90,7 +91,7 @@ async function call(path, { method = 'GET', body } = {}) {
 }
 
 /** The picture a card shows. Kept by the browser for good: a draft never changes. */
-export const thumbUrl = (id) => `/api/drafts/${encodeURIComponent(id)}/thumb`
+export const thumbUrl = (id) => `${API}/drafts/${encodeURIComponent(id)}/thumb`
 
 export async function loadDrafts() {
   set({ status: 'loading', error: null, user: auth().user?.id ?? null })

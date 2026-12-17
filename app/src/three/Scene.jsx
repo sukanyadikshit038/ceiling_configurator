@@ -1,6 +1,8 @@
 import { Suspense, useEffect, useMemo, useRef, useState } from 'react'
 import { Canvas, useFrame, useThree } from '@react-three/fiber'
-import { OrbitControls, Html, GizmoHelper, GizmoViewcube } from '@react-three/drei'
+import { Html, GizmoHelper, GizmoViewcube } from '@react-three/drei'
+// three.js's own controls: a pinch zooms toward the fingers (pointerOrbit.js)
+import { OrbitControls } from './OrbitControls.jsx'
 import * as THREE from 'three'
 import { setMaxAnisotropy } from '../lib/gpu.js'
 import Room from './Room.jsx'
@@ -12,39 +14,34 @@ import CloudSet from './CloudSet.jsx'
 import FlySet from './FlySet.jsx'
 import PebbleSet from './PebbleSet.jsx'
 import Dimensions from './Dimensions.jsx'
+import CeilingEdgeHandles from './CeilingEdgeHandles.jsx'
 import CutawayRoom from './CutawayRoom.jsx'
 import { useStore, useAccent } from '../lib/store.js'
 import { gridOf, footprint, footprintCentre } from '../lib/grid.js'
 import {
   viewsFor, homeView, frameView, cameraGoal, cubeGoal, shellHidden, HOME_VIEW, CUBE_FACES, quarterTurn,
-  CAMERA_FOV, orthoZoomFor, distanceForZoom, lensOf, swingStep,
+  CAMERA_FOV, orthoZoomFor, distanceForZoom, lensOf, swingStep, ORTHO_STANDOFF,
 } from '../lib/views.js'
 import { registerPlanShot, shootPlan } from '../lib/sheet.js'
 import { registerPlanScene } from '../lib/dxf.js'
+import { registerViewKeeper } from '../lib/viewKeep.js'
 import PaintButton from '../ui/PaintButton.jsx'
 import ProductSwitcher from '../ui/ProductSwitcher.jsx'
 import BuildPreview from '../ui/BuildPreview.jsx'
 import PresetCarousel from '../ui/PresetCarousel.jsx'
 import PresetShooter from './PresetShooter.jsx'
 import Spotlight, { CubeClearsMarks } from './Spotlight.jsx'
+import { isLeft } from './pointer.js'
 
 /**
- * Eases the camera to the requested preset, then stops steering it — and owns
- * the turntable flag.
+ * Eases the camera to the requested preset, then stops steering it.
  *
- * `autoRotate` is set here rather than passed to OrbitControls as a prop,
- * because the two write the same camera every frame and would otherwise fight.
- * Measured on the plan -> eye move: with the spin suppressed the camera lands
- * exactly on the preset in 53 frames; with it left running the camera closes to
- * ~0.2 m and then orbits at that radius indefinitely, so the arrival test never
- * fires and the rig keeps steering forever. (It happens to converge on the plan
- * preset, which sits on the polar axis where an azimuthal step barely moves
- * you — which is exactly why this cannot be left to chance.)
- *
- * Owning the flag in one place means a preset move always wins and the spin
- * picks up again the moment the camera arrives.
+ * `autoRotate` is held off here. It was the turntable — the top bar's Spin —
+ * and was owned here because it and the rig write the same camera every frame
+ * and would otherwise fight. Spin went with "remove spin button", so the
+ * controls never turn the camera by themselves.
  */
-function CameraRig({ goal, room, spin }) {
+function CameraRig({ goal, room }) {
   const { camera, controls } = useThree()
   const size = useThree((st) => st.size)
   const want = useRef(null)
@@ -57,8 +54,17 @@ function CameraRig({ goal, room, spin }) {
   //
   // The sets are READ when Home is asked for, not watched: placing, moving or
   // undoing a set must not swing the camera. Only a press of Home, or a new
-  // ceiling (the room's own change, which re-frames anyway), looks again.
+  // ceiling (the room's own change, which re-frames anyway), looks again —
+  // except a ceiling resized by dragging its edge, which has just moved the
+  // camera itself (CeilingEdgeHandles) and asks, once, for the view to stay.
+  const lastGoal = useRef(goal)
   useEffect(() => {
+    const newGoal = lastGoal.current !== goal
+    lastGoal.current = goal
+    if (!newGoal && useStore.getState().viewHeld) {
+      useStore.setState({ viewHeld: false })
+      return
+    }
     // A QUARTER TURN from the cube's arrows: round what the camera looks at,
     // as far away as it is — see quarterTurn. On from where a turn under way
     // is going, so two quick clicks are half a turn rather than a quarter and
@@ -126,7 +132,17 @@ function CameraRig({ goal, room, spin }) {
     if (!controls) return
     const w = want.current
     if (!w) {
-      controls.autoRotate = spin
+      controls.autoRotate = false
+      // AN ORTHOGRAPHIC CAMERA STANDS WELL BACK (ORTHO_STANDOFF), wherever
+      // anything put it: along the same line of sight, so the picture is
+      // unchanged and nothing in the room is ever behind its own plane.
+      if (camera.isOrthographicCamera) {
+        const off = camera.position.clone().sub(controls.target)
+        if (off.lengthSq() > 0 && Math.abs(off.length() - ORTHO_STANDOFF) > 0.01) {
+          camera.position.copy(controls.target).addScaledVector(off.normalize(), ORTHO_STANDOFF)
+          controls.update()
+        }
+      }
       return
     }
     controls.autoRotate = false
@@ -146,9 +162,15 @@ function CameraRig({ goal, room, spin }) {
       // Recomputed per frame so the framing uses the live aspect — the panel
       // widths and the window can both change while the camera is still moving.
       const goalPos = new THREE.Vector3(...cameraGoal(w.preset, lens))
+      const goalTarget = new THREE.Vector3(...w.preset.target)
+      const goalDistance = goalPos.distanceTo(goalTarget)
+      // an orthographic camera looks along the same line, from its standoff
+      if (camera.isOrthographicCamera) {
+        goalPos.sub(goalTarget).setLength(ORTHO_STANDOFF).add(goalTarget)
+      }
       camera.position.lerp(goalPos, 0.12)
-      controls.target.lerp(new THREE.Vector3(...w.preset.target), 0.12)
-      const zoomed = easeZoom(goalPos.distanceTo(new THREE.Vector3(...w.preset.target)))
+      controls.target.lerp(goalTarget, 0.12)
+      const zoomed = easeZoom(goalDistance)
       controls.update()
       if (camera.position.distanceTo(goalPos) < 0.01 && zoomed) want.current = null
       return
@@ -166,7 +188,9 @@ function CameraRig({ goal, room, spin }) {
     const offset = camera.position.clone().sub(controls.target)
     const dist = offset.length()
     const to = new THREE.Vector3(...g.pos).sub(target).normalize()
-    const next = new THREE.Vector3(...swingStep(offset.toArray(), to.toArray(), g.distance))
+    // an orthographic camera swings at its standoff; its zoom frames the view
+    const swingTo = camera.isOrthographicCamera ? ORTHO_STANDOFF : g.distance
+    const next = new THREE.Vector3(...swingStep(offset.toArray(), to.toArray(), swingTo))
     camera.position.copy(controls.target).add(next)
     const from = next.normalize()
     // A turn keeps an orthographic camera's zoom — it is a turn, not a reframe.
@@ -182,10 +206,10 @@ function CameraRig({ goal, room, spin }) {
     // nearer square per click, which was "I have to click it again repeatedly
     // to align it lil by lil". 1e-5 rad is 0.03 degrees there; the last of it
     // is then snapped, so the camera lands exactly on the view asked for.
-    if (from.angleTo(to) < 1e-5 && Math.abs(dist - g.distance) < 0.001
+    if (from.angleTo(to) < 1e-5 && Math.abs(dist - swingTo) < 0.001
       && controls.target.distanceTo(target) < 0.0005 && zoomed) {
       controls.target.copy(target)
-      camera.position.copy(target).addScaledVector(to, g.distance)
+      camera.position.copy(target).addScaledVector(to, swingTo)
       controls.update()
       want.current = null
     }
@@ -268,6 +292,34 @@ function PlanShot() {
   useEffect(() => registerPlanShot((room) => shootPlan(gl, scene, camera, room)), [gl, scene, camera])
   // The DXF export reads its outlines off the same scene — see lib/dxf.js.
   useEffect(() => registerPlanScene(() => scene), [scene])
+  return null
+}
+
+/**
+ * The camera, readable and settable from outside the scene — see
+ * lib/viewKeep. The walkthrough frames its example run and puts the view back
+ * as it was after. Setting it first hands the camera back from the rig (the
+ * controls' 'start', as a grab does), so an ease still under way — the
+ * example's framing — does not pull it away again.
+ */
+function ViewKeeper() {
+  const camera = useThree((st) => st.camera)
+  const controls = useThree((st) => st.controls)
+  useEffect(() => registerViewKeeper({
+    get: () => ({
+      position: camera.position.toArray(),
+      target: controls ? controls.target.toArray() : null,
+      zoom: camera.zoom,
+    }),
+    set: (v) => {
+      controls?.dispatchEvent({ type: 'start' })
+      controls?.dispatchEvent({ type: 'end' })
+      camera.position.fromArray(v.position)
+      if (v.target && controls) controls.target.fromArray(v.target)
+      if (v.zoom != null && camera.zoom !== v.zoom) { camera.zoom = v.zoom; camera.updateProjectionMatrix() }
+      controls?.update()
+    },
+  }), [camera, controls])
   return null
 }
 
@@ -386,7 +438,10 @@ function Projection() {
       // in pixels, as r3f keeps a default orthographic camera on resize: the
       // zoom is then pixels per metre
       Object.assign(o, { left: -width / 2, right: width / 2, top: height / 2, bottom: -height / 2, near: cam.near, far: cam.far })
-      o.position.copy(cam.position)
+      // along the same line of sight, but from its standoff (ORTHO_STANDOFF):
+      // nothing in the room is ever behind its plane and cut away
+      const look = cam.position.clone().sub(target)
+      o.position.copy(target).addScaledVector(look.lengthSq() > 0 ? look.normalize() : new THREE.Vector3(0, -1, 0), ORTHO_STANDOFF)
       o.quaternion.copy(cam.quaternion)
       o.up.copy(cam.up)
       o.zoom = orthoZoomFor(cam.position.distanceTo(target), height, cam.fov)
@@ -425,27 +480,35 @@ function Background() {
   return null
 }
 
-function Contents({ goal, onPick, spin }) {
+function Contents({ goal, onPick }) {
   const room = useStore((s) => s.room())
+  const ortho = useStore((s) => s.ortho)
   const items = useStore((s) => s.items)
   const showRoom = useStore((s) => s.showRoom)
   const showWalls = useStore((s) => s.showWalls)
   const size = useThree((st) => st.size)
   const g = useMemo(() => gridOf(room), [room])
   const { hideCeiling, hideFloor } = useShellHidden(room)
+  // Where the orbit starts looking, taken ONCE. Given as a live prop it
+  // followed the ceiling's height: a new Height put the orbit's centre back
+  // on the middle of the room, and the view swung ("i changed the height and
+  // camera moved to some other angle"). The rig sets it from then on (Home,
+  // the cube, Zoom into view); the Ortho swap carries it across itself.
+  const [orbitStart] = useState(() => [0, room.ceiling.y * 0.8, 0])
 
   return (
     <>
       <Background />
       <Projection />
       <SpacePan />
-      <CameraRig goal={goal} room={room} spin={spin} />
+      <CameraRig goal={goal} room={room} />
       {/* Draws the screen — the scene, and with the editor open the dimming
           round the sets it edits. Before the cube's HUD, which draws over it;
           the cube's corner is dimmed after it instead. */}
       <Spotlight corner={CUBE_CORNER} />
       <ViewCube onPick={onPick} />
       <PlanShot />
+      <ViewKeeper />
       {/* The preset carousel's pictures, shot from below off-screen — see
           PresetShooter. */}
       <PresetShooter />
@@ -465,18 +528,32 @@ function Contents({ goal, onPick, spin }) {
         })}
         {/* After the sets, so the figures sit over them rather than under. */}
         <Dimensions g={g} />
+        {/* An arrow on each edge, to drag the ceiling bigger or smaller. */}
+        <CeilingEdgeHandles g={g} />
       </Suspense>
       <OrbitControls
         makeDefault
         enablePan
         enableDamping
         dampingFactor={0.08}
+        // THE WHEEL ZOOMS TO THE POINTER: "when zooming in, zoom into where
+        // the arrow is, not the centre of the screen". The camera moves toward
+        // the point under the pointer (an orthographic one zooms about it), and
+        // the orbit's centre comes along, so the next turn is about where you
+        // zoomed. And a two-finger PINCH toward the point between the fingers:
+        // "zoom where the arrow is, not to the centre of the ceiling" — these
+        // are three.js's own controls now, not three-stdlib's, which zoomed a
+        // pinch to the orbit's centre (pointerOrbit.js). The focus editors'
+        // views do the same.
+        zoomToCursor
         minDistance={0.4}
-        maxDistance={40}
+        // an orthographic camera stands further back than this, always — see
+        // ORTHO_STANDOFF — and the controls would pull it in to 40
+        maxDistance={ortho ? ORTHO_STANDOFF : 40}
         // the same reach for an orthographic camera, which zooms instead
         minZoom={orthoZoomFor(40, size.height)}
         maxZoom={orthoZoomFor(0.4, size.height)}
-        target={[0, room.ceiling.y * 0.8, 0]}
+        target={orbitStart}
         /* one revolution in ~40 s: slow enough to read the ceiling, fast
            enough that a client does not think it has stalled. The flag itself
            is driven by CameraRig, not passed as a prop. */
@@ -492,7 +569,7 @@ function Contents({ goal, onPick, spin }) {
 // a frame. Pausing this root in the same commit that mounts the focus canvas
 // hits exactly that window — the loop stops before the new root is active, and
 // nothing restarts it, so the focus editor opens onto a black viewport.
-export default function Scene({ spin }) {
+export default function Scene() {
   // What the camera was last asked for: a direction from the cube, or Home.
   // Counted, so asking for the same thing twice still moves the camera back.
   const [goal, setGoal] = useState({ n: 0, dir: null })
@@ -514,6 +591,22 @@ export default function Scene({ spin }) {
       // What floats over the view is dimmed with the editor open; this, the
       // view itself, is dimmed by Spotlight instead — see index.css.
       data-scene
+      // A CLICK ON THE SPACE ROUND THE CEILING lets the selection go — "if
+      // model selected, deselect it even if click outside on the space around
+      // ceiling grid". The ceiling's own plane did it on bare ceiling
+      // (CeilingGrid); past its edge nothing took the click and the selection
+      // stayed. This is a click that hit nothing at all: r3f calls it only
+      // when the pointer moved 2 px or less, so a drag there still just turns
+      // the camera. As on bare ceiling, an editor open closes too. The left
+      // button only; not while Space is held to pan.
+      onPointerMissed={(e) => {
+        if (!isLeft(e)) return
+        const s = useStore.getState()
+        if (s.spacePan) return
+        if (s.editId != null) s.closeEditor()
+        if (s.turnPick) s.setTurnPick(null)
+        if (s.selectedIds.length || s.selectedId != null) s.select(null)
+      }}
       onCreated={(state) => {
         state.gl.outputColorSpace = THREE.SRGBColorSpace
         state.gl.toneMapping = THREE.ACESFilmicToneMapping
@@ -523,7 +616,7 @@ export default function Scene({ spin }) {
         if (import.meta.env.DEV) window.__r3f = state
       }}
     >
-      <Contents goal={goal} onPick={pick} spin={spin} />
+      <Contents goal={goal} onPick={pick} />
     </Canvas>
     {/* THE PRODUCT, top left under the bill of materials' totals — see
         ProductSwitcher. It replaced the sidebar's Product section. */}

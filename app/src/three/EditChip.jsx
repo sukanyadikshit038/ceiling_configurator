@@ -1,49 +1,46 @@
-// The chip that appears over a set on hover: a pencil, the set's name and the
-// design code of what it wears — and the way into its editor.
+// The button that appears over a set on hover — "Edit", and nothing else —
+// and the way into its editor.
 //
 // One at a time, because the hover it hangs off is one id in the store rather
 // than a flag in every set. It lives over the canvas as DOM (drei's Html), so
 // three things have to be true of it that are not true of the model under it:
 //
-// 1. ONLY THE PENCIL IS A BUTTON. Asked for: "only when you click the pencil
-//    icon will it open the edit modal, else not". The name and code are a
-//    label, and a label that swallowed clicks would sit over the middle of the
-//    model — exactly where somebody clicks to select it or grabs it to drag —
-//    and turn that into a dead spot. So the label takes no pointer events at
-//    all: a press on it is a press on the model behind it.
+// 1. IT IS THE BUTTON AND NOTHING ELSE. Asked for: "only edit should be seen
+//    when hovering over model, and make that button a lil bigger". It was a
+//    chip: a 20 px pencil saying "Edit" at its left end and the set's name and
+//    design code running off to the right as a label. The label is gone; the
+//    name and code are still read out to a screen reader (aria-label), and the
+//    editor that opens says them in its header. 28 px high, 12 px type, where
+//    it was 20 and 10. Earlier: "only when you click the pencil icon will it
+//    open the edit modal, else not" — the button is still the only thing that
+//    opens it, and nothing around it takes a click.
 //
-// 2. THE PENCIL HOLDS THE HOVER, AND KEEPS ITS EVENTS. Moving onto it is
-//    leaving the model as far as the canvas knows, and a hover that ended
-//    there would take the pencil away from the pointer reaching for it — so
-//    entering holds the hover and leaving lets it go after the usual grace. A
-//    press on it would otherwise bubble on to the canvas and select, drag or
-//    orbit; it stops here.
+// 2. IT HOLDS THE HOVER, AND KEEPS ITS EVENTS. Moving onto it is leaving the
+//    model as far as the canvas knows, and a hover that ended there would take
+//    the button away from the pointer reaching for it — so entering holds the
+//    hover and leaving lets it go after the usual grace. A press on it would
+//    otherwise bubble on to the canvas and select, drag or orbit; it stops
+//    here.
 //
 // 3. IT SITS UNDER THE MODALS. zIndexRange below the editor's and the fabric
 //    manager's z-20 and their scrim, so nothing open over the ceiling has a
-//    chip showing through it.
+//    button showing through it.
 //
-// 4. THE PENCIL IS ON THE MIDDLE OF THE SET, not the middle of the chip. The
-//    chip used to be centred on the set, which put the pencil at its left end
-//    — up to 100 px off-centre, and off the model altogether on a narrow or
-//    distant one. Reaching for it then meant leaving the model, and the hover
-//    lapsed on the way: "when I try to bring my mouse over the pencil button
-//    the hover div disappears". The middle of a set always projects inside
-//    its own outline, so a pencil there is always over the model, and the
-//    label runs off to the right of it, still letting clicks through.
+// 4. IT IS CENTRED ON THE MIDDLE OF THE SET. The middle of a set always
+//    projects inside its own outline, so the button is always over the model
+//    and reaching for it never leaves the model ("when I try to bring my mouse
+//    over the pencil button the hover div disappears", when the chip's pencil
+//    sat up to 100 px off-centre).
 //
-// Small on purpose: it labels a set on a ceiling of them, and a chip the size
-// of a button covers the set it is naming.
+// 5. A CLICK OPENS THE EDITOR AND ZOOMS IN: "when i click on edit on hovering
+//    them, it should automatically zoom into the view". The editor's own Zoom
+//    into view, pressed for you once the editor stands where it will — see
+//    `editZoom` in the store and EditDialog.
 
 import { Html } from '@react-three/drei'
 import { useStore } from '../lib/store.js'
 import { itemLabel } from '../lib/itemLabel.js'
 import { PencilIcon } from '../ui/bits.jsx'
-
-// From the chip's left edge to the middle of its pencil: the 1 px border, the
-// 2 px of pl-0.5, and half of the 20 px (h-5 w-5) pencil. The chip is shifted
-// back by this much so the pencil's centre, not the chip's, lands on the set.
-export const PENCIL_CENTRE_PX = 1 + 2 + 20 / 2
 
 export default function EditChip({ item, position }) {
   const hover = useStore((s) => s.hover)
@@ -60,8 +57,8 @@ export default function EditChip({ item, position }) {
     // and while a piece has the turn handles on it: the chip sits on the
     // set's middle, where the handles are, and would catch their presses
     s.turnPick != null)
-  // One of SEVERAL selected: the pencil edits all of them (see openEditor), so
-  // the chip says so rather than promising this one set.
+  // One of SEVERAL selected: the button edits all of them (see openEditor),
+  // and its spoken name says so rather than promising this one set.
   const together = useStore((s) =>
     (s.selectedIds.length > 1 && s.selectedIds.includes(item.id) ? s.selectedIds.length : 0))
   // EVERY HOOK ABOVE THIS LINE. A hook after the early return runs on some
@@ -69,26 +66,21 @@ export default function EditChip({ item, position }) {
   // quiet to shown — which is what the first version of `together` did.
   if (quiet) return null
 
-  const { name, code, more } = itemLabel(item)
+  const { name, code } = itemLabel(item)
   const stop = (e) => e.stopPropagation()
 
   return (
-    // The wrapper and the label pass every event through; the pencil alone
-    // takes them back.
+    // The wrapper passes every event through; the button alone takes them.
     <Html position={position} zIndexRange={[9, 1]} style={{ pointerEvents: 'none' }}>
       <div
         data-edit-chip={item.id}
-        style={{ transform: `translate(-${PENCIL_CENTRE_PX}px, -50%)` }}
-        className={
-          'pointer-events-none flex max-w-[200px] select-none items-center gap-1.5 whitespace-nowrap rounded-full ' +
-          'border border-line bg-surface/95 py-0.5 pl-0.5 pr-2.5 text-left shadow-md'
-        }
+        style={{ transform: 'translate(-50%, -50%)' }}
+        className="pointer-events-none select-none"
       >
         <button
           type="button"
           data-edit-pencil={item.id}
           aria-label={together ? `Edit the ${together} selected` : `Edit ${name}${code ? `, ${code}` : ''}`}
-          title={together ? `Edit the ${together} selected` : 'Edit this set'}
           onPointerEnter={() => hover(item.id, { hold: true })}
           onPointerLeave={() => unhover(item.id, { release: true })}
           onPointerDown={stop}
@@ -97,27 +89,20 @@ export default function EditChip({ item, position }) {
           onDoubleClick={stop}
           onClick={(e) => {
             e.stopPropagation()
-            // Where it was clicked, so the editor can open beside the set rather
-            // than on top of the thing it is changing.
-            openEditor(item.id, { x: e.clientX, y: e.clientY })
+            // Where it was clicked: a new anchor is a new opening, so the
+            // editor starts at the far right again (EditModal). And the
+            // camera comes in on what it edits (5).
+            openEditor(item.id, { x: e.clientX, y: e.clientY }, { zoom: true })
           }}
           className={
-            'pointer-events-auto flex h-5 w-5 shrink-0 cursor-pointer items-center justify-center rounded-full ' +
-            'bg-accent text-on-accent transition-transform hover:scale-110 hover:bg-accent-600 ' +
+            'pointer-events-auto flex h-7 cursor-pointer items-center gap-1.5 whitespace-nowrap rounded-full pl-2.5 pr-3.5 ' +
+            'bg-accent text-on-accent shadow-md transition-colors hover:bg-accent-600 ' +
             'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-offset-1'
           }
         >
-          <PencilIcon className="h-3 w-3" />
+          <PencilIcon className="h-3.5 w-3.5 shrink-0" />
+          <span data-edit-word aria-hidden="true" className="text-[12px] font-semibold leading-none">Edit</span>
         </button>
-        <span className="min-w-0 leading-[1.15]">
-          <span className="block truncate text-[10px] font-semibold text-txt">{name}</span>
-          {(code || together > 0) && (
-            <span className="block truncate text-[9px] tabular-nums text-txt-3">
-              {code}{code && more > 0 && ` +${more}`}
-              {together > 0 && `${code ? ' · ' : ''}${together} selected`}
-            </span>
-          )}
-        </span>
       </div>
     </Html>
   )

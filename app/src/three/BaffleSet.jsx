@@ -1,7 +1,7 @@
 import { useMemo, useRef } from 'react'
 import * as THREE from 'three'
 import { useThree } from '@react-three/fiber'
-import { useStore, useAccent, bomHighlightOf } from '../lib/store.js'
+import { useStore, useAccent, bomHighlightOf, ISOLATE_OFFERED } from '../lib/store.js'
 import { useBaffleGroup } from './useBaffleGroup.js'
 import EditChip from './EditChip.jsx'
 import { paintDown, paintCursor } from './paintPointer.js'
@@ -26,10 +26,8 @@ export default function BaffleSet({ item, g }) {
   // The selection colour follows the theme; see lib/theme.js.
   const accent = useAccent()
   const selectedIds = useStore((s) => s.selectedIds)
-  const selectedFin = useStore((s) => s.selectedFin)
   const tool = useStore((s) => s.tool)
   const select = useStore((s) => s.select)
-  const selectFin = useStore((s) => s.selectFin)
   const askFocus = useStore((s) => s.askFocus)
   const update = useStore((s) => s.update)
   const dragTo = useStore((s) => s.dragTo)
@@ -87,11 +85,12 @@ export default function BaffleSet({ item, g }) {
       // Alt reaches past the group to this one item — how you pick a single
       // tile out of a zone without taking the zone apart.
       only: !!(e.nativeEvent?.altKey ?? e.altKey),
+      // A press on one of several selected keeps them all, so the drag moves
+      // them together; let go without moving, it narrows to this one.
+      press: true,
     })
-    // a click that landed on a fin picks that fin — for a rebuilt model run as
-    // well as a parametric set; both tag their blades with a fin index
-    const finIndex = e.object?.userData?.finIndex
-    if (finIndex != null) selectFin(finIndex)
+    // A click on a fin selects the SET, never the fin: "remove single fin
+    // edit functionality altogether in baffles". It used to pick that fin.
     if (tool === 'obstruct') return
     const c = cellUnder(e)
     if (!c) return
@@ -139,7 +138,9 @@ export default function BaffleSet({ item, g }) {
     endDrag()
     if (controls) controls.enabled = true
     document.body.style.cursor = ''
-    askFocus(item.id)
+    // Isolate is hidden for now (ISOLATE_OFFERED): the double-click still
+    // tidies up after itself, and opens nothing
+    if (ISOLATE_OFFERED) askFocus(item.id)
   }
 
   // `setId` is how the DXF export finds this set's meshes — see lib/dxf.js.
@@ -161,9 +162,6 @@ export default function BaffleSet({ item, g }) {
 
       {hovered && <EditChip item={item} position={[0, boxY, 0]} />}
 
-      {selected && selectedFin?.index != null && (
-        <FinHighlight item={item} extent={extent} depth={depth} index={selectedFin.index} />
-      )}
 
       {/* A lit BOM line outlines exactly the fins it counts — the Blue Fog
           ones of a run that is half StarGaze, not the run. */}

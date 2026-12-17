@@ -28,6 +28,22 @@ export const CAMERA_FOV = 55
  * what the perspective camera shows at `distance`, and the distance at which it
  * shows what an orthographic one does at `zoom`.
  */
+/**
+ * HOW FAR BACK AN ORTHOGRAPHIC CAMERA STANDS, in metres from what it looks at.
+ *
+ * Shown in a video, in Ortho: the ceiling ended in a straight edge part way
+ * across and every cable stopped short of it, each at a different height. The
+ * orthographic camera had taken the perspective one's place, a few metres off,
+ * and an orthographic camera zooms by its ZOOM, not by moving — so zoomed out
+ * it showed far more than the few metres in front of it, and everything nearer
+ * than its own plane was cut away by that plane: a flat slice through the
+ * ceiling and through each cable at its own depth.
+ *
+ * Its distance changes nothing it shows, so it stands this far back, always —
+ * further than any ceiling reaches — and nothing is ever behind it.
+ */
+export const ORTHO_STANDOFF = 60
+
 export const orthoZoomFor = (distance, viewportHeight, fov = CAMERA_FOV) =>
   viewportHeight / (2 * Math.max(distance, 1e-3) * Math.tan((fov * Math.PI) / 360))
 export const distanceForZoom = (zoom, viewportHeight, fov = CAMERA_FOV) =>

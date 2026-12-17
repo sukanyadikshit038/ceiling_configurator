@@ -18,12 +18,35 @@
       "url": "http://localhost:5290"
     },
     {
+      "name": "ceiling-api-alt",
+      "runtimeExecutable": "cmd",
+      "runtimeArgs": ["/c", "set API_PORT=5280&& npm run api"],
+      "cwd": "app",
+      "port": 5280,
+      "url": "http://localhost:5280"
+    },
+    {
+      "name": "ceiling-configurator-alt-web",
+      "runtimeExecutable": "cmd",
+      "runtimeArgs": ["/c", "set API_PORT=5280&& set WEB_PORT=5290&& npm run dev:web"],
+      "cwd": "app",
+      "port": 5290,
+      "url": "http://localhost:5290"
+    },
+    {
       "name": "ceiling-configurator-share-alt",
       "runtimeExecutable": "cmd",
       "runtimeArgs": ["/c", "set API_PORT=5280&& npm run share"],
       "cwd": "app",
       "port": 5191,
       "url": "http://localhost:5191"
+    },
+    {
+      "name": "home-chooser",
+      "runtimeExecutable": "node",
+      "runtimeArgs": ["home/preview.mjs"],
+      "port": 4291,
+      "url": "http://localhost:4291"
     },
     {
       "name": "legacy-acousticonfig",

@@ -8,6 +8,10 @@ https://configurator.univicoustic.com/          → the wall configurator (uncha
 https://configurator.univicoustic.com/ceiling/  → the ceiling configurator
 ```
 
+**Proposed on 23 November ([section 14](#14-the-wall-configurator-at-wall-and-a-chooser-at-)):**
+the wall configurator moves to `/wall/` and the root becomes a chooser between
+the two. The ceiling side's half is ready.
+
 The ceiling configurator is a React + three.js app with a small Node API
 (accounts, sessions, saved drafts). Its own code changes are listed in
 [section 10](#10-what-changes-on-the-ceiling-side-for-reference); everything
@@ -16,12 +20,52 @@ else here is infrastructure.
 This repository is public: **no secrets in this file or anywhere in the repo.**
 Values in `<ANGLE_BRACKETS>` are placeholders.
 
-> **Updated 19 November 2026.** Written on 5 November; checked against the
-> code and the asset folder as they are now. The architecture has not changed:
-> one domain, two S3 buckets, one small API server. What has changed:
+> **Updated 27 November 2026.** **The Fly's layout presets are not in use
+> for now.** The app's Fly no longer offers its layout presets: the five
+> arrangements and the thirteen designs (Flower, 2 and 3 Formation, Random,
+> Large and Small Round, Flow Wave Full and Half, 2 Ring Rounded, 2 Ring Small
+> Rounded, 2 Module Chandelier, Sunflower). They are hidden in the app, not
+> deleted. The Fly's Statement Solution colours are still in use.
 >
-> - **The files to upload** are about **830 MB in about 700 files** (were
->   ~750 MB / ~620). The asset folder itself is now **2.3 GB** (was 1.7 GB;
+> - **Their sources** were put in `helper/` first and then moved to
+>   `fixed_presets/`. Both folders were already left out of the upload, so
+>   nothing changes there.
+> - **The finished files made from those sources** are not loaded by the app
+>   now either: 12 models (53 MB) and 20 texture files (5 MB). The upload
+>   command and the 773 MB figure still include them.
+> - **Upload them anyway:** they are needed again when the presets come back,
+>   and by a saved ceiling that already has one of these designs on it.
+>   [7.2](#72-the-files-when-models-or-textures-change) lists them, with the
+>   flags to leave them out instead.
+>
+> **Updated 23 November 2026.** The upload numbers and the list of what to
+> leave out were measured again against the asset folder:
+>
+> - **The files to upload** are **773 MB in 686 files** (830 MB / ~700 on
+>   19 November). The difference is the room model, `models/rooms/` (92 MB):
+>   the app's room is drawn in code now and the GLB room cannot be picked, so
+>   it is no longer uploaded, although the catalogue still lists it.
+> - **Also left out now:** `helper/` (206 MB, back in the folder: the logo and
+>   source models and textures) and `inspiration/` (0.3 MB, not loaded by the
+>   app). [7.2](#72-the-files-when-models-or-textures-change) has the full
+>   list and the updated sync command.
+> - **The built app** is unchanged at 2.1 MB in 12 files.
+> - **Two buckets, not three, and both now exist** (created 23 November in
+>   `ap-south-1`, private, encrypted): `univicoustic-ceiling` holds the app
+>   *and* its files, so the distribution gains one S3 origin instead of two,
+>   and `univicoustic-ceiling-backups` (versioned) holds the database backups.
+>   The 686 files are uploaded to `univicoustic-ceiling/ceiling/files/`.
+>   Nothing is served yet: no bucket policy and no CloudFront change so far.
+> - **Checks 3.2, 3.5 and 3.6 are answered** from the distribution's settings
+>   ([section 3](#3-check-these-first)). 3.2 is a yes, so [5.4](#54-replace-distribution-wide-error-pages-only-if-present)
+>   is required.
+>
+> **Updated 19 November 2026.** Written on 5 November; checked against the
+> code and the asset folder as they were then. The architecture has not changed:
+> one domain, two S3 buckets, one small API server. What changed:
+>
+> - **The files to upload** were about **830 MB in about 700 files** (were
+>   ~750 MB / ~620). The asset folder itself is **2.4 GB** (was 1.7 GB;
 >   4.1 GB until the original FBX models were removed on 19 November),
 >   but the growth is almost all source material that is never uploaded: the
 >   sources the Fly and Pebble designs are built from (now `fixed_presets/`), the original
@@ -41,7 +85,7 @@ Values in `<ANGLE_BRACKETS>` are placeholders.
 >   It works only with catalogue option B.
 > - **Still the same:** every ceiling-side change in [section 10](#10-what-changes-on-the-ceiling-side-for-reference)
 >   is still to do, the catalogue decision in [6.6](#66-open-decision-where-the-catalogue-is-built)
->   is still open, and the two largest models are still uncompressed.
+>   is still open, and the largest model is still uncompressed.
 
 ---
 
@@ -55,11 +99,14 @@ Values in `<ANGLE_BRACKETS>` are placeholders.
    ┌───────────────────┬───────────┴──────────┬────────────────────┬──────────────┐
 /ceiling/api/*     /ceiling/files/*        /ceiling/*            /ceiling       everything else
    │                   │                      │                    │              │
-API server         S3: <FILES_BUCKET>     S3: <APP_BUCKET>     301 → /ceiling/   existing wall
-(Node, SQLite)     models + textures      the built app        (edge function)   app bucket
-not cached         ~830 MB, cached        2.1 MB                                 (untouched)
-                                          index.html never cached
+API server         S3: <CEILING_BUCKET>   S3: <CEILING_BUCKET> 301 → /ceiling/   existing wall
+(Node, SQLite)     ceiling/files/…        ceiling/…            (edge function)   app bucket
+not cached         models + textures      the built app, 2.1 MB                  (untouched)
+                   ~775 MB, cached        index.html never cached
 ```
+
+`/ceiling/files/*` and `/ceiling/*` are two behaviours on **one** bucket and
+one origin: the app and its files live side by side in `<CEILING_BUCKET>`.
 
 **Why everything sits under `/ceiling/`.** The domain is shared. Root paths
 such as `/api` and `/assets` would be claimed for the whole site, and
@@ -81,9 +128,8 @@ issues, and no tokens in the browser.
 | `<ACCOUNT_ID>` | AWS account that owns the distribution | `123456789012` |
 | `<DISTRIBUTION_ID>` | the existing distribution for configurator.univicoustic.com | `E1ABCDEF234567` |
 | `<REGION>` | region for the new buckets and the API server | `ap-south-1` (Mumbai) |
-| `<APP_BUCKET>` | new bucket for the built app | `univicoustic-ceiling-app` |
-| `<FILES_BUCKET>` | new bucket for models and textures | `univicoustic-ceiling-files` |
-| `<BACKUP_BUCKET>` | new bucket for database backups | `univicoustic-ceiling-backups` |
+| `<CEILING_BUCKET>` | new bucket for the built app and the models and textures it loads | `univicoustic-ceiling` (created 23 November) |
+| `<BACKUP_BUCKET>` | new bucket for database backups | `univicoustic-ceiling-backups` (created 23 November) |
 | `<API_HOST>` | hostname CloudFront uses to reach the API server (visitors never see it) | `ceiling-api.univicoustic.com` |
 | `<ORIGIN_SECRET>` | random string CloudFront sends to the API, so only CloudFront gets in | generate: `openssl rand -hex 32` — keep it in Secrets Manager / SSM, never in git |
 
@@ -103,33 +149,57 @@ anything.
 | 3.5 | Is **AWS WAF** attached to the distribution? | The AWS Common Rule Set's `SizeRestrictions_BODY` blocks request bodies over 8 KB. Saving a ceiling draft sends up to about 3 MB (the design plus its picture). | Exempt `/ceiling/api/drafts` from that one rule ([5.5](#55-aws-waf-only-if-attached)). |
 | 3.6 | Does the default behaviour already have a **viewer-request CloudFront Function**? | Only one function per event per behaviour. | Nothing to do for the ceiling behaviours. They get their own. Only matters for 5.4. |
 
+**Answered 23 November**, read from the distribution's settings (nothing was
+changed):
+
+- **3.2: yes.** 403 and 404 both answer `/index.html` with status 200, so
+  [5.4](#54-replace-distribution-wide-error-pages-only-if-present) is required.
+- **3.5: no.** No WAF is attached, so 5.5 does not apply.
+- **3.6: no.** The default behaviour has no function, so 5.4's function can be
+  attached as it is.
+- The distribution has one origin (the wall app's bucket), one behaviour (the
+  default) and nothing under `/ceiling` yet.
+- **3.1, 3.3 and 3.4 are still open.** They need the wall app's owner.
+
 ---
 
 ## 4. New S3 buckets
 
-Three new buckets in `<REGION>`, all with **Block Public Access ON**, no static
-website hosting, and default encryption (SSE-S3).
+Two new buckets in `<REGION>`, both with **Block Public Access ON**, no static
+website hosting, and default encryption (SSE-S3). **Both were created on
+23 November** (ACLs off, tagged `project=ceiling-configurator`).
 
-Use **new buckets, not a folder in the wall app's bucket.** If the wall app
-deploys with `aws s3 sync … --delete`, which is common, its next deploy would
-delete the ceiling app.
+Use **new buckets, not a folder in one of the wall app's buckets.**
+- If the wall app deploys with `aws s3 sync … --delete`, which is common, its
+  next deploy would delete the ceiling app.
+- The wall app's image bucket has versioning off, so a mistaken ceiling upload
+  there could not be undone.
+- That bucket sits behind a different distribution, so using it would still
+  mean adding it as an origin here and editing its live policy.
 
 | Bucket | Holds | Key layout |
 |---|---|---|
-| `<APP_BUCKET>` | the built front end (`app/dist/`) | `ceiling/index.html`, `ceiling/assets/…`, `ceiling/brand/…` |
-| `<FILES_BUCKET>` | models, textures, previews, catalogue lists (~830 MB, about 700 files) | `ceiling/files/models/…`, `ceiling/files/textures/…` |
+| `<CEILING_BUCKET>` | the built front end (`app/dist/`) **and** the files it loads: models, textures, previews, catalogue lists (773 MB, 686 files) | `ceiling/index.html`, `ceiling/assets/…`, `ceiling/brand/…` and `ceiling/files/models/…`, `ceiling/files/textures/…` |
 | `<BACKUP_BUCKET>` | continuous copy of the API's SQLite database | written by Litestream ([6.5](#65-backups)) |
 
 **Keys start with the URL path.** CloudFront forwards the full path, so
 `/ceiling/files/models/x.glb` is read from key `ceiling/files/models/x.glb`.
 
-Turn on **versioning** for `<BACKUP_BUCKET>`. It's optional for the other two.
+**The files sit inside the app's prefix**, so never sync the app to `ceiling/`
+with `--delete` unless it also has `--exclude "files/*"`. Without that, one
+release deletes every model. The commands in 7.1 do not use `--delete`.
 
-### 4.1 Bucket policy, `<APP_BUCKET>` and `<FILES_BUCKET>`
+**Versioning** is on for `<BACKUP_BUCKET>` and off for `<CEILING_BUCKET>`.
+Everything in that one can be uploaded again from the asset folder and the
+build.
+
+### 4.1 Bucket policy, `<CEILING_BUCKET>`
 
 Readable by this one distribution only, through Origin Access Control (OAC).
-Use the same policy for both, changing the bucket name and the resource prefix
-(`ceiling/*` covers both).
+`ceiling/*` covers both the app and its files; `home/*` is the chooser at the
+domain's root ([section 14](#14-the-wall-configurator-at-wall-and-a-chooser-at-)). **Not applied yet:** add it
+together with the CloudFront origin in 5.1, which is when the distribution ID
+it names is in use.
 
 ```json
 {
@@ -140,7 +210,7 @@ Use the same policy for both, changing the bucket name and the resource prefix
       "Effect": "Allow",
       "Principal": { "Service": "cloudfront.amazonaws.com" },
       "Action": "s3:GetObject",
-      "Resource": "arn:aws:s3:::<APP_BUCKET>/ceiling/*",
+      "Resource": ["arn:aws:s3:::<CEILING_BUCKET>/ceiling/*", "arn:aws:s3:::<CEILING_BUCKET>/home/*"],
       "Condition": {
         "StringEquals": {
           "AWS:SourceArn": "arn:aws:cloudfront::<ACCOUNT_ID>:distribution/<DISTRIBUTION_ID>"
@@ -158,12 +228,11 @@ expected (see the checks in [section 11](#11-verification)).
 
 ## 5. Changes to the existing CloudFront distribution
 
-### 5.1 Origins: add three
+### 5.1 Origins: add two
 
 | Origin | Domain | Settings |
 |---|---|---|
-| `ceiling-app` | `<APP_BUCKET>.s3.<REGION>.amazonaws.com` | Origin access: **OAC** (create one, "sign requests"). No origin path. |
-| `ceiling-files` | `<FILES_BUCKET>.s3.<REGION>.amazonaws.com` | OAC (can share the one above). No origin path. |
+| `ceiling-s3` | `<CEILING_BUCKET>.s3.<REGION>.amazonaws.com` | Origin access: **OAC** (create one, "sign requests"). No origin path. |
 | `ceiling-api` | `<API_HOST>` | Custom origin. Protocol **HTTPS only**, port 443, minimum TLS 1.2. **Custom header** `X-Origin-Verify: <ORIGIN_SECRET>`. Response timeout 30 s. |
 
 ### 5.2 Behaviours: add four, in this order, above the default
@@ -174,9 +243,9 @@ CloudFront takes the **first** pattern that matches, so `/ceiling/api/*` and
 | Order | Path pattern | Origin | Allowed methods | Cache policy | Origin request policy | Compress | Function (viewer request) |
 |---|---|---|---|---|---|---|---|
 | 1 | `/ceiling/api/*` | `ceiling-api` | GET, HEAD, OPTIONS, PUT, POST, PATCH, DELETE | **CachingDisabled** `4135ea2d-6df8-44a3-9df3-4b5a84be39ad` | **AllViewerExceptHostHeader** `b689b0a8-53d0-40ab-baf2-68738e2966ac` | — | none |
-| 2 | `/ceiling/files/*` | `ceiling-files` | GET, HEAD | **CachingOptimized** `658327ea-f89d-4fab-a63d-7e88639e58f6` | none | Yes | none |
-| 3 | `/ceiling/*` | `ceiling-app` | GET, HEAD | CachingOptimized | none | Yes | `ceiling-paths` |
-| 4 | `/ceiling` | `ceiling-app` | GET, HEAD | CachingOptimized | none | Yes | `ceiling-paths` |
+| 2 | `/ceiling/files/*` | `ceiling-s3` | GET, HEAD | **CachingOptimized** `658327ea-f89d-4fab-a63d-7e88639e58f6` | none | Yes | none |
+| 3 | `/ceiling/*` | `ceiling-s3` | GET, HEAD | CachingOptimized | none | Yes | `ceiling-paths` |
+| 4 | `/ceiling` | `ceiling-s3` | GET, HEAD | CachingOptimized | none | Yes | `ceiling-paths` |
 | — | Default `*` | unchanged | | | | | |
 
 All four: **viewer protocol policy "Redirect HTTP to HTTPS"**, no response
@@ -277,7 +346,7 @@ with a local SQLite database, which is why it's a server and not Lambda.
   24.04, 20 GB gp3. A Lightsail 2 GB instance also works (see the firewall
   note in 6.3).
 - **Disk:** if the catalogue decision ([6.6](#66-open-decision-where-the-catalogue-is-built))
-  is option A, add about 1 GB for a copy of the uploaded files (~830 MB).
+  is option A, add about 1 GB for a copy of the uploaded files (773 MB).
 - **Elastic/static IP**, with a DNS **A record** `<API_HOST>` → that IP.
 - **An instance role** allowing write access to `<BACKUP_BUCKET>` only, plus
   `AmazonSSMManagedInstanceCore` for shell access without SSH.
@@ -406,7 +475,7 @@ The API builds the list of available models and textures (the catalogue) by
 measuring the actual files.
 
 - **Option A:** the API server keeps a copy of the files (`aws s3 sync` from
-  `<FILES_BUCKET>` every few minutes) and builds as it does today. There is no
+  `<CEILING_BUCKET>/ceiling/files` every few minutes) and builds as it does today. There is no
   code change, but it needs the extra disk and three.js on the server, and
   anything synced goes live.
 - **Option B (recommended by the ceiling side):** the catalogue is built on
@@ -498,6 +567,10 @@ second server to pay for or look after.
 
 ### 7.1 The app (on every release)
 
+**`npm run deploy -- --go`** in `app/` does all of this
+(`app/scripts/deploy-app.mjs`; without `--go` it is a dry run). Set
+`CEILING_DISTRIBUTION_ID` so it can clear the cache. By hand:
+
 ```bash
 cd app && VITE_ASSET_BASE=/ceiling/files npm run build
 
@@ -505,16 +578,17 @@ cd app && VITE_ASSET_BASE=/ceiling/files npm run build
 # No --delete: a tab opened before the release still asks for the previous
 # release's files (the 3D loaders are fetched on demand). Prune old ones now
 # and then, not on every deploy.
-aws s3 sync dist/assets s3://<APP_BUCKET>/ceiling/assets \
+aws s3 sync dist/assets s3://<CEILING_BUCKET>/ceiling/assets \
   --cache-control "public, max-age=31536000, immutable"
 
-# everything else except index.html: a day
-aws s3 sync dist s3://<APP_BUCKET>/ceiling \
-  --exclude "assets/*" --exclude "index.html" \
+# everything else except index.html: a day. (Never add --delete here without
+# --exclude "files/*": the models live under ceiling/files/ in this bucket.)
+aws s3 sync dist s3://<CEILING_BUCKET>/ceiling \
+  --exclude "assets/*" --exclude "index.html" --exclude "files/*" \
   --cache-control "public, max-age=86400"
 
 # index.html: always checked, so a release shows at once
-aws s3 cp dist/index.html s3://<APP_BUCKET>/ceiling/index.html \
+aws s3 cp dist/index.html s3://<CEILING_BUCKET>/ceiling/index.html \
   --cache-control "no-cache" --content-type "text/html; charset=utf-8"
 
 aws cloudfront create-invalidation --distribution-id <DISTRIBUTION_ID> \
@@ -523,27 +597,46 @@ aws cloudfront create-invalidation --distribution-id <DISTRIBUTION_ID> \
 
 ### 7.2 The files (when models or textures change)
 
-These are run from the machine that has the asset folder, since the assets are
-not in git. Only the files the app actually loads are uploaded: **about 830 MB
-in about 700 files, of the 2.3 GB folder** (measured 19 November).
+**`npm run upload-files -- --go`** in `app/` uploads exactly the list below
+(`app/scripts/upload-files.mjs`). Without `--go` it is a dry run that compares
+what would go up, what should, and what the bucket holds. It was used for the
+first upload on 23 November.
 
-**Left out** (sources, kept on the ceiling side, never loaded by the app):
+These are run from the machine that has the asset folder, since the assets are
+not in git. Only the files the app actually loads are uploaded: **773 MB in
+686 files, of the 2.4 GB folder** (measured 23 November):
+
+| Uploaded | Files | Size |
+|---|---|---|
+| `models/`: the models the catalogue lists, except `rooms/` | 45 | 265 MB |
+| `textures/`, except `textures/pebble/statement_solution/` | 513 | 506 MB |
+| `previews/` (the tile previews) | 116 | 1 MB |
+| `landing_selectors/web/` (the product-choice pictures) | 10 | 1 MB |
+| `colour-core-textures.json`, `flat-colour-core-ombre-textures.json` | 2 | — |
+
+**Left out** (sources and unused files, kept on the ceiling side, never loaded
+by the app):
 
 | Folder or files | Size | What it is |
 |---|---|---|
-| `fixed_presets/` | 182 MB | the sources the Fly and Pebble designs are built from: their lighter models and the textures as supplied. The finished models the app loads are in `models/pebble/simplified/`. (Until 19 November this was `helper/`, 2.3 GB with the original FBX models.) |
-| `landing_selectors/` except `landing_selectors/web/` | 381 MB | the product-choice pictures as supplied. The app loads the 0.6 MB web versions |
-| `textures/pebble/statement_solution/` | 380 MB | the Pebble print sources. `textures/pebble/statement/` (47 MB), made from them, is what the app loads |
-| model files the catalogue does not list | ~300 MB | FBX originals beside the GLBs the app loads, and older copies |
+| `fixed_presets/` | 190 MB | the sources the Fly and Pebble designs are built from: their lighter models and the textures as supplied. The finished models the app loads are in `models/pebble/simplified/`. |
+| `helper/` | 206 MB | the logo and more source models and textures |
+| `landing_selectors/` except `landing_selectors/web/` | 398 MB | the product-choice pictures as supplied. The app loads the 0.6 MB web versions |
+| `textures/pebble/statement_solution/` | 397 MB | the Pebble print sources. `textures/pebble/statement/` (48 MB), made from them, is what the app loads |
+| `models/rooms/` | 92 MB | the GLB room. The app's room is drawn in code and the GLB one cannot be picked, but `models/manifest.json` still lists it, so the upload script must skip `rooms/` by name |
+| `inspiration/` | 0.3 MB | ten photographs the app does not load |
+| model files the catalogue does not list | 314 MB, 10 files | FBX originals beside the GLBs the app loads, and older copies |
 
-The first three are whole folders, so a plain sync can skip them. The last one
-cannot be skipped by pattern: 21 of the models the app loads are FBX too. So
-until the upload script exists (section 10), this uploads about 1.1 GB,
-including ~300 MB of unused originals. That is harmless, just storage:
+All but the last are whole folders, so a plain sync can skip them. The last one
+cannot be skipped by pattern: 21 of the models the app loads are FBX too, so
+`npm run upload-files` excludes them one by one. Without it, on a machine with
+only the AWS CLI, this plain sync uploads about 1.1 GB, including 314 MB of
+unused originals. That is harmless, just storage:
 
 ```bash
-aws s3 sync <assets-folder> s3://<FILES_BUCKET>/ceiling/files \
-  --exclude "fixed_presets/*" --exclude "helper/*" \
+aws s3 sync <assets-folder> s3://<CEILING_BUCKET>/ceiling/files \
+  --exclude "fixed_presets/*" --exclude "helper/*" --exclude "inspiration/*" \
+  --exclude "models/rooms/*" \
   --exclude "landing_selectors/*" --include "landing_selectors/web/*" \
   --exclude "textures/pebble/statement_solution/*" \
   --exclude "*Thumbs.db" --exclude "*.md" \
@@ -554,8 +647,49 @@ aws s3 sync <assets-folder> s3://<FILES_BUCKET>/ceiling/files \
 later filter wins, so `landing_selectors/web/` goes up and the rest of that
 folder does not.)
 
-The upload script will upload exactly the model files `models/manifest.json`
-lists under `file`, which is the ~830 MB.
+`npm run upload-files` uploads exactly the model files `models/manifest.json`
+lists under `file`, except `rooms/`, plus the folders in the first table: the
+773 MB.
+
+**The Fly's layout presets: not in use for now (27 November 2026).** The
+app's Fly offers no layout presets for now. Its five arrangements and thirteen
+designs are hidden, not deleted (`PRESET_BARS_HIDDEN` in
+`app/src/lib/presets.js`).
+
+- **Sources:** the designs' supplied models and textures went into `helper/`
+  first and then `fixed_presets/`. Both are already in the "Left out" table
+  above.
+- **Finished files:** the files made from those sources are still listed in
+  `models/manifest.json` and the statement-texture manifest, so both the
+  plain sync and `npm run upload-files` upload them, but the app does not load
+  them while the presets are hidden.
+- **Keep uploading them** (58 MB): they are needed again the day the presets
+  come back, and a saved ceiling with one of these designs already on it
+  still opens and draws it.
+
+| Not in use for now | Files | Size |
+|---|---|---|
+| `models/pebble/simplified/`: `Flower.glb`, `2 Formation.glb`, `3 Formation.glb`, `Random.glb`, `Large Round.glb`, `Small Round.glb`, `Flow Wave - Full.glb`, `Flow Wave - Half.glb`, `2 Ring Rounded.glb`, `2 Ring - Small Rounded.glb`, `2 Module Chandelier.glb`, `Sunflower.glb` | 12 | 52.8 MB |
+| `textures/pebble/statement/fabrics/` and `thumbs/`: `TP-BL-01`, `TP-BL-03`, `FB1_Green_6`, `FB1_Grey_1`, `FB3_Green_4`, `FB5_Blue_2`, `FB5_Rust_1`, `SR-NC-05`, `WP-RD-01`, `FB-PT-61` (`.jpg`, one of each in each folder) | 20 | 5.3 MB |
+
+The two other models the catalogue lists in `models/pebble/simplified/` are
+still in use: `Pebble.glb` and `Way Flow - Full.glb`. So are the other
+textures these designs wear, because the Fly's Statement Solution colours or
+the Pebble's designs use them too. Upload all of those as before.
+
+<details>
+<summary>To leave the 32 files out of the plain sync instead</summary>
+
+Add these flags to the `aws s3 sync` above. They apply to the plain sync only:
+`npm run upload-files` uploads whatever the manifests list.
+
+```bash
+  --exclude "models/pebble/simplified/Flower.glb"   --exclude "models/pebble/simplified/2 Formation.glb"   --exclude "models/pebble/simplified/3 Formation.glb"   --exclude "models/pebble/simplified/Random.glb"   --exclude "models/pebble/simplified/Large Round.glb"   --exclude "models/pebble/simplified/Small Round.glb"   --exclude "models/pebble/simplified/Flow Wave - Full.glb"   --exclude "models/pebble/simplified/Flow Wave - Half.glb"   --exclude "models/pebble/simplified/2 Ring Rounded.glb"   --exclude "models/pebble/simplified/2 Ring - Small Rounded.glb"   --exclude "models/pebble/simplified/2 Module Chandelier.glb"   --exclude "models/pebble/simplified/Sunflower.glb"   --exclude "textures/pebble/statement/*/TP-BL-01.jpg"   --exclude "textures/pebble/statement/*/TP-BL-03.jpg"   --exclude "textures/pebble/statement/*/FB1_Green_6.jpg"   --exclude "textures/pebble/statement/*/FB1_Grey_1.jpg"   --exclude "textures/pebble/statement/*/FB3_Green_4.jpg"   --exclude "textures/pebble/statement/*/FB5_Blue_2.jpg"   --exclude "textures/pebble/statement/*/FB5_Rust_1.jpg"   --exclude "textures/pebble/statement/*/SR-NC-05.jpg"   --exclude "textures/pebble/statement/*/WP-RD-01.jpg"   --exclude "textures/pebble/statement/*/FB-PT-61.jpg" ```
+
+The `*/` covers both `fabrics/` and `thumbs/`. When the presets come back,
+run the sync again without these flags.
+
+</details>
 
 File names are not hashed, so a replaced texture reaches visitors within a
 day. To make it immediate, invalidate its path, e.g.
@@ -596,12 +730,12 @@ ceiling's buckets and paths only:
     {
       "Effect": "Allow",
       "Action": "s3:ListBucket",
-      "Resource": ["arn:aws:s3:::<APP_BUCKET>", "arn:aws:s3:::<FILES_BUCKET>"]
+      "Resource": "arn:aws:s3:::<CEILING_BUCKET>"
     },
     {
       "Effect": "Allow",
       "Action": ["s3:GetObject", "s3:PutObject", "s3:DeleteObject"],
-      "Resource": ["arn:aws:s3:::<APP_BUCKET>/ceiling/*", "arn:aws:s3:::<FILES_BUCKET>/ceiling/files/*"]
+      "Resource": ["arn:aws:s3:::<CEILING_BUCKET>/ceiling/*", "arn:aws:s3:::<CEILING_BUCKET>/home/*"]
     },
     {
       "Effect": "Allow",
@@ -644,7 +778,9 @@ Small, and most only apply if check 3 found something.
    `Path=/ceiling`. The wall app must not use that name. Its own cookies being
    sent to `/ceiling/api` is harmless.
 7. **A link to `/ceiling/`** from the wall app, if wanted. The ceiling app
-   already links back to `https://configurator.univicoustic.com`.
+   links back to `/wall/`, where section 14 puts the wall app.
+8. **Moving to `/wall`** (section 14): the wall app's build, router and root
+   paths.
 
 ---
 
@@ -678,20 +814,22 @@ Not the wall team's work; listed so the two halves match.
 
 | Change | Status |
 |---|---|
-| Front end calls the API at `/ceiling/api/…` (four places in `app/src/lib`) | to do |
-| Built with `VITE_ASSET_BASE=/ceiling/files` (already supported) | ready |
-| API answers on `/ceiling/api/*` (and `/api/*` for local development), so no path rewriting is needed anywhere | to do |
-| Session cookie `Path=/ceiling` | to do |
-| API refuses requests without `X-Origin-Verify: <ORIGIN_SECRET>` when `ORIGIN_SECRET` is set | to do |
-| Login throttle uses `CloudFront-Viewer-Address`, trusted only alongside the secret | to do |
-| Deploy script (7.1) and the file-upload script (7.2), which uploads exactly the models the catalogue lists | to do |
+| Front end calls the API at `/ceiling/api/…` (one place: `app/src/lib/api.js`) | done |
+| Built with `VITE_ASSET_BASE=/ceiling/files` (`npm run deploy` does it) | done |
+| API answers on `/ceiling/api/*` (and `/api/*` for local development), so no path rewriting is needed anywhere (`server/edge.mjs`) | done |
+| Session cookie `Path=/ceiling`; a `Path=/` cookie from before is cleared on the next sign-in or sign-out | done |
+| API refuses requests without `X-Origin-Verify: <ORIGIN_SECRET>` when `ORIGIN_SECRET` is set (403, constant-time compare) | done |
+| Login throttle uses `CloudFront-Viewer-Address`, trusted only alongside the secret | done |
+| Deploy script (7.1): `npm run deploy`, and the file-upload script (7.2): `npm run upload-files`, which uploads exactly the models the catalogue lists. Both are a dry run unless `-- --go` | done |
+| The app opens without an account; signing in is only for saving drafts | done |
 | Pebble print lab off in production: `NODE_ENV=production` turns it off, and `PEBBLE_LAB` is left unset; its page is not in the build | ready |
 | API port from `API_PORT` only (`PORT` ignored) | ready |
-| Compress the two largest models: `ceiling_tiles/Wood Classic.fbx` (91 MB) and `rooms/workout-room.glb` (89 MB) | recommended, not blocking |
-| Decide on sign-up: open, invite-only, or company addresses only. There is no password reset (no email) | decision needed |
+| Compress the largest model, `ceiling_tiles/Wood Classic.fbx` (95 MB). (`rooms/workout-room.glb`, 92 MB, is no longer uploaded.) | recommended, not blocking |
+| Decide on sign-up: open, invite-only, or company addresses only. There is no password reset (no email) | decided for now: the app is open to anybody, and an account (open sign-up) is needed only to save drafts |
 
-Statuses checked against the code on 19 November: none of the "to do" rows
-has been started.
+Statuses checked against the code on 23 November: every code change is done.
+What is left is outside the code: the CloudFront changes (section 5), the API
+server (section 6) and the wall app's checks 3.1, 3.3 and 3.4.
 
 ---
 
@@ -755,3 +893,227 @@ Delete behaviours 1–4. The domain is exactly as before, and the wall app never
 depended on them. The buckets, the API server and its database can stay as
 they are for a second attempt. Change 5.4, if made, can stay; it serves the
 wall app the same way.
+
+---
+
+## 14. The wall configurator at `/wall`, and a chooser at `/`
+
+Asked for on 23 November: "can we have the wall configurator route be /wall
+and ceiling be the usual /ceiling", and at the root "a small chooser page".
+**Proposed, not done:** it moves the live wall app, so it needs its owner.
+
+```
+https://configurator.univicoustic.com/          → a chooser: Wall or Ceiling
+https://configurator.univicoustic.com/wall/     → the wall configurator
+https://configurator.univicoustic.com/ceiling/  → the ceiling configurator
+https://configurator.univicoustic.com/<old>     → 301 to /wall/<old>
+```
+
+**Why it is worth it:**
+- **Each app owns its own path.** The wall app no longer catches every
+  address on the domain, so check 3.3 is settled by construction.
+- **The 403/404 error pages go.** The wall app's page fallback moves into its
+  own function on `/wall/*`, which replaces 5.4.
+- **The main address shows both products.** Today
+  `configurator.univicoustic.com` shows only the wall app.
+
+**Where things stand:**
+- **Done on the ceiling side:** the chooser page (`home/index.html`, built by
+  `home/build.mjs`) and its root files (`robots.txt`, a sitemap listing all
+  three addresses, and the Google verification file, carried over).
+  `npm run deploy` uploads them to `<CEILING_BUCKET>/home/`, and the ceiling
+  app's "Wall configurator" link now goes to `/wall/`.
+- **The ceiling app should not go live before this.** Its wall link would go
+  to `/wall/`, which does not exist yet. If the ceiling has to go first, set
+  `WALL_APP_URL` in `app/src/ui/TopBar.jsx` back to `/` for that release.
+
+### 14.1 The wall app (its owner)
+
+It is a Create React App build, everything addressed from the root:
+`/static/js/main.*.js`, `/images/`, `/models/`, `/univicoustic-tour.js`. To
+move it:
+
+1. **`"homepage": "/wall"`** in its `package.json`. The build then addresses
+   its own files as `/wall/static/…`, and `%PUBLIC_URL%` in `index.html` is
+   `/wall`.
+2. **The router's base:** `<BrowserRouter basename="/wall">`, or
+   `process.env.PUBLIC_URL`.
+3. **Root paths written into the code** (`"/images/…"`, `"/models/…"`, the
+   tour script in `index.html`): prefix them with `process.env.PUBLIC_URL`.
+4. **Its canonical link, Open Graph URL and structured data** become
+   `https://configurator.univicoustic.com/wall/`. The root page has its own.
+5. **Its `robots.txt`, `sitemap.xml` and Google verification file** are served
+   by the chooser from now on (`home/`). The copies in its bucket stop being
+   read.
+6. **Analytics:** Google Tag Manager will see page paths under `/wall/`.
+   **Read `uv_ref`:** when the URL has `?uv_ref=<host>`, treat that host as
+   the referrer. The chooser sets it for visitors who reached it from another
+   site (14.5, point 6).
+7. **Its deploy is unchanged:** the same bucket, the same keys. Nothing
+   moves; the function below takes `/wall` off.
+
+It appears to have been built with Emergent (its page loads Emergent's debug
+script when framed), so these changes are made wherever its source lives.
+
+### 14.2 CloudFront
+
+**Behaviours**, added to section 5's, above the default:
+
+| Path pattern | Origin | Cache policy | Function (viewer request) |
+|---|---|---|---|
+| `/wall/*` | the wall app's bucket (the existing origin) | CachingOptimized | `wall-paths` |
+| `/wall` | the wall app's bucket | CachingOptimized | `wall-paths` |
+| Default `*` | **changed** to `ceiling-s3` | CachingOptimized | `site-root` |
+
+**Then delete the 403 and 404 custom error responses.** With the default on
+`ceiling-s3` they would answer a missing file with a page that is not there.
+`wall-paths` does the wall app's page fallback instead, so 5.4 is not needed.
+
+```js
+// wall-paths: viewer request on /wall and /wall/* (the wall app's bucket).
+// The bucket keeps its keys at the root, so /wall is taken off; a page of the
+// wall app (no file extension) is its index.html.
+function handler(event) {
+  var request = event.request;
+  var uri = request.uri;
+  if (uri === '/wall') {
+    return { statusCode: 301, statusDescription: 'Moved Permanently',
+      headers: { location: { value: '/wall/' } } };
+  }
+  var rest = uri.slice('/wall'.length) || '/';
+  var last = rest.split('/').pop();
+  request.uri = last.indexOf('.') === -1 ? '/index.html' : rest;
+  return request;
+}
+```
+
+```js
+// site-root: viewer request on the default behaviour (ceiling-s3).
+// / is the chooser; its root files are beside it in home/. Anything else is
+// an address of the wall app from before it moved: sent on, with its query.
+// And / WITH a query is a campaign or deep link made for the wall app when it
+// was the root (?utm_source=…, ?dl=1…): sent straight to /wall/, query and
+// all, so its tracking and the visitor's referrer survive. 302, not 301, so
+// browsers do not keep it for good, in case / is ever given campaigns of its own.
+var ROOT_FILES = { '/robots.txt': 1, '/sitemap.xml': 1, '/google70ce3c901cdac173.html': 1 };
+function query(qs) {
+  var q = [];
+  for (var k in qs) {
+    var p = qs[k];
+    if (p.multiValue) p.multiValue.forEach(function (v) { q.push(k + '=' + v.value); });
+    else q.push(k + '=' + p.value);
+  }
+  return q.length ? '?' + q.join('&') : '';
+}
+function moved(code, to) {
+  return { statusCode: code, statusDescription: code === 301 ? 'Moved Permanently' : 'Found',
+    headers: { location: { value: to } } };
+}
+function handler(event) {
+  var request = event.request;
+  var uri = request.uri;
+  var q = query(request.querystring);
+  if (uri === '/' || uri === '/index.html') {
+    if (q) return moved(302, '/wall/' + q);
+    request.uri = '/home/index.html';
+    return request;
+  }
+  if (ROOT_FILES[uri]) { request.uri = '/home' + uri; return request; }
+  return moved(301, '/wall' + uri + q);
+}
+```
+
+**The bucket policy (4.1) and the deploy role (7.3)** already cover `home/*`
+as well as `ceiling/*`.
+
+### 14.3 The switch, in this order
+
+1. The wall app's owner builds with `/wall`. They upload everything **except
+   `index.html`**. The new files have new hashed names, so the live site is
+   untouched.
+2. `npm run deploy -- --go` on the ceiling side puts the chooser in `home/`.
+3. Create and publish `wall-paths` and `site-root`, add the two `/wall`
+   behaviours, point the default at `ceiling-s3`, delete the custom error
+   responses, and deploy the distribution.
+4. Upload the wall app's new `index.html`, and invalidate `/wall/` and
+   `/wall/index.html`.
+
+Between 3 and 4, `/wall/` serves the old `index.html`. Its `/static/…`
+requests are redirected to `/wall/static/…` and still load, but its router
+expects the root, so do 3 and 4 together.
+
+### 14.4 Checks
+
+| Check | Command | Expect |
+|---|---|---|
+| The chooser | `curl -sI $D/` | `200`, `text/html`, `cache-control: no-cache` |
+| Wall, bare | `curl -sI $D/wall` | `301`, `location: /wall/` |
+| Wall app | `curl -sI $D/wall/` | `200`, the wall app's `index.html` |
+| A wall page | open `$D/wall/<one of its pages>` and reload | the page, not a 403 |
+| An old link | `curl -sI "$D/<an old page>?x=1"` | `301`, `location: /wall/<an old page>?x=1` |
+| A campaign link | `curl -sI "$D/?utm_source=a&utm_campaign=b%20c"` | `302`, `location: /wall/?utm_source=a&utm_campaign=b%20c` |
+| Root files | `curl -s $D/robots.txt`, `$D/sitemap.xml`, `$D/google70ce3c901cdac173.html` | the files from `home/` |
+| A missing ceiling file | `curl -sI $D/ceiling/files/nope.glb` | `403`: not a page |
+
+### 14.5 The wall side's questions, answered (23 November)
+
+Their points 5 to 10, as they raised them:
+
+- **5. Campaign links would lose their tracking.**
+  - **Answer:** a query on `/` never reaches the chooser. `site-root` sends
+    `/?…` straight to `/wall/?…` (a 302), and every old address to
+    `/wall/<path>?…` (a 301), the query kept as it came.
+  - **Why it works:** a redirect keeps the visitor's original referrer, so
+    `utm_*`, `?dl=1…` and the source all arrive at the wall app as before.
+  - **Fallback:** if a query does reach the chooser, its Wall card carries it
+    on.
+- **6. Visitors through the chooser counted as direct.**
+  - **Campaign and deep-link traffic** never passes through it (see 5).
+  - **A visitor who comes to the bare `/` from another site** (search
+    results, for one) gets a Wall card carrying `?uv_ref=<that site's host>`,
+    for example `/wall/?uv_ref=www.google.com`.
+  - **Their side:** when `uv_ref` is there, the wall app treats it as the
+    referrer.
+  - **Their decision:** for Google Analytics to start the session on the
+    chooser, the chooser would need their Tag Manager container, with their
+    consent handling (`uv_analytics_consent`). It is not added without that
+    decision.
+- **7. Shared storage and cookies.** No name collides.
+  - **The ceiling app's cookie:** `univ_session`, httpOnly and `Path=/ceiling`.
+  - **Its browser storage:** only keys starting `univ.` or `ceiling.`
+    (`univ.session.v1`, `univ.layouts.v1`, `univ.tileThumbs.v2`,
+    `univ.floorColour`, `univ.wallColour`, `univ.xyGrouped`,
+    `univ.bomTiles.hidden`, `ceiling.buildPreview.folded`,
+    `ceiling.presetStrip.folded`).
+  - **The wall app's names** (`univicoustic_auth`, `uv_src`,
+    `uv_analytics_consent`) are not used.
+  - **The logins are separate** (two systems, two databases). Sharing one is
+    a decision for later.
+  - **Worth knowing:** one domain is one origin, so each app's scripts can
+    read the other's `localStorage`. If `univicoustic_auth` is in
+    `localStorage`, ceiling code could read it, and the other way round.
+    `univ_session` is httpOnly, so no script on either side can read it.
+- **8. Refreshing a page needs a per-app fallback.**
+  - **The wall app:** `wall-paths` serves `index.html` for any `/wall/…` path
+    whose last part has no dot, so `/wall/embossed/wood` refreshes, and the
+    distribution-wide error pages are deleted.
+  - **A route whose last part has a dot** (for example `/wall/v1.2`) would be
+    taken for a file; say so if there is one.
+  - **The ceiling app** has a single page, so it needs no fallback.
+- **9. Analytics paths change to `/wall/…`.** Agreed: Tag Manager triggers and
+  GA4 reports filtered on page path need updating. That is marketing's side.
+- **10. The Google verification file must stay at the root.** It does:
+  `site-root` serves `/google70ce3c901cdac173.html` from `home/`, byte for
+  byte the same file, alongside `robots.txt` and the sitemap.
+
+**One thing to check on the real distribution:** whether CloudFront Functions
+hand over query values still percent-encoded, as the redirects assume. Test
+`curl -sI "$D/?utm_campaign=a%20b&x=%2F"` and expect `location:
+/wall/?utm_campaign=a%20b&x=%2F` exactly.
+
+### 14.6 Rolling back
+
+Point the default behaviour back at the wall app's bucket, remove `site-root`
+and the two `/wall` behaviours, and put the 403/404 error responses back. Then
+upload the wall app's previous `index.html`. Its old hashed files are still
+in the bucket.

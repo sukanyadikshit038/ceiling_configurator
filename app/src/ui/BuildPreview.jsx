@@ -6,9 +6,9 @@
 //   - what it shows: the set the sidebar is building — "Defaults for new
 //     sets", what the next click lays down — changing as each field does;
 //   - how it moves: still, and dragged to turn (three/BuildPreviewView.jsx);
-//   - when: always, with a fold that is remembered per viewer, like the
-//     BOM's; away in Preview and while the editor is open, the way the
-//     product card goes.
+//   - when: always, with a fold (no longer remembered per viewer — see "AND
+//     IT COMES OUT AGAIN BY ITSELF" below); away in Preview and while the
+//     editor is open, the way the product card goes.
 //
 // LIVE FROM THE FIRST ANSWER — "the preview should happen live, for example,
 // as soon as you select a model, it appears without color if not selected any
@@ -43,21 +43,28 @@
 // IDLE_MS after both are left it RESTS: it fades as it slides back into the
 // sidebar, over FADE_MS, and leaves the tab — the fold, done for you. Going
 // back to the sidebar, or anything the set changes, brings it out again, and
-// so does its tab. Resting is not remembered; a fold by hand is, and a card
-// folded by hand stays in however the sidebar is used.
+// so does its tab.
+//
+// AND IT COMES OUT AGAIN BY ITSELF — "the product view is not opening
+// automatically in many scenarios, fix that". It stayed in after a product
+// was picked on the start screen, after the editor closed, after Preview, and
+// for good once folded by hand, since the fold was written down per viewer
+// and outlived every visit. Now each of those brings it out: the start screen
+// or the sign-in box going, the editor or Preview ending (away no longer), and
+// any change to the set. A fold by hand holds until the set next changes, and
+// is not remembered: every visit starts with it out.
+//
+// THE RUN'S DIRECTION SHOWS: a baffle run is drawn lying the way it will on
+// the ceiling (three/BuildPreviewView.jsx), and a note on the view names it.
 
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { useStore, productMissing } from '../lib/store.js'
 import { itemLabel } from '../lib/itemLabel.js'
-import { xyCount, xyCounted } from '../lib/xy.js'
+import { xyCount, xyOffered } from '../lib/xy.js'
 import { linesPlace } from '../lib/bom.js'
 import { previewViewH, previewSpec } from '../lib/buildPreview.js'
 import { PRODUCT_TYPES } from '../lib/catalog.js'
 import BuildPreviewView from '../three/BuildPreviewView.jsx'
-
-const KEY = 'ceiling.buildPreview.folded'
-const readFolded = () => { try { return localStorage.getItem(KEY) === '1' } catch { return false } }
-const writeFolded = (v) => { try { localStorage.setItem(KEY, v ? '1' : '0') } catch { /* fine */ } }
 
 // Its header, in pixels, and the BOM lines' tallest (three rows, then they
 // scroll — see BomTiles) with the gap kept above them.
@@ -78,12 +85,16 @@ const IN_USE = 'aside[data-sidebar], [data-build-preview]'
 
 export default function BuildPreview() {
   const brush = useStore((s) => s.brush)
+  const items = useStore((s) => s.items)
   const preview = useStore((s) => s.preview)
   const editing = useStore((s) => s.editId != null)
   const strip = useStore((s) => s.presetStrip)
-  const [folded, setFolded] = useState(readFolded)
+  // The start screen or the sign-in box over everything: nothing to work on yet.
+  const behind = useStore((s) => !!s.landing || s.signIn != null)
+  // Folded by hand: in, until the set next changes. Not written down.
+  const [folded, setFolded] = useState(false)
   // Pulled out again, it comes out awake, however long it was folded.
-  const fold = (v) => { setFolded(v); writeFolded(v); if (!v) wake() }
+  const fold = (v) => { setFolded(v); if (!v) wake() }
   const away = preview || editing
 
   // AWAKE while in use, and for IDLE_MS after; see the note at the top.
@@ -126,9 +137,19 @@ export default function BuildPreview() {
       clearTimeout(idle.current)
     }
   }, []) // eslint-disable-line react-hooks/exhaustive-deps
-  // Any change to the set being built — a sidebar answer, a key, a preset —
-  // wakes it, and it rests again IDLE_MS later unless it is in use.
-  useEffect(() => { wake() }, [brush]) // eslint-disable-line react-hooks/exhaustive-deps
+  // Any change to the set being built — a sidebar answer, a key, another
+  // product, Reset — brings it out, even folded by hand, and it rests again
+  // IDLE_MS later unless it is in use.
+  useEffect(() => { setFolded(false); wake() }, [brush]) // eslint-disable-line react-hooks/exhaustive-deps
+  // And so does coming back to the ceiling: the editor closed, Preview left,
+  // the start screen or the sign-in box gone. Only on the way back — going
+  // away is not a reason to come out.
+  const wasAway = useRef(away || behind)
+  useEffect(() => {
+    const now = away || behind
+    if (wasAway.current && !now) wake()
+    wasAway.current = now
+  }, [away, behind]) // eslint-disable-line react-hooks/exhaustive-deps
 
   const box = useRef(null)
   const [at, setAt] = useState({ top: 176, canvasH: 800 })
@@ -152,14 +173,18 @@ export default function BuildPreview() {
     return () => ro.disconnect()
   }, [])
 
-  const missing = productMissing(brush)
+  const missing = productMissing(brush, { items })
   const ready = missing.length === 0
   // What there is to draw yet, and how much of it is chosen.
   const spec = previewSpec(brush)
+  // Which way a baffle run lies, once chosen — as the Direction field names it.
+  const lies = brush.type === 'baffles' && brush.params?.rot != null
+    ? (brush.params.rot % 180 === 0 ? 'Vertical' : 'Horizontal')
+    : null
   // Named as on the schedule once it is a set; until then, by its product.
   const label = ready ? itemLabel({ id: 'preview', type: brush.type, params: brush.params }) : null
   const product = PRODUCT_TYPES[brush.type]?.label ?? 'The set'
-  const counted = xyCounted(brush.type)
+  const counted = xyOffered(brush.type)
   const nx = counted ? xyCount(brush.params?.cols ?? 1) : 1
   const ny = counted ? xyCount(brush.params?.rows ?? 1) : 1
   const viewH = previewViewH({
@@ -225,8 +250,9 @@ export default function BuildPreview() {
             <BuildPreviewView brush={{ type: brush.type, params: spec.params }} grey={spec.grey} live={shown} />
             {/* What is not chosen yet, said where it shows, so a grey or a
                 size nobody picked is not taken for one that was. */}
-            {(spec.grey || spec.typical) && (
+            {(spec.grey || spec.typical || lies) && (
               <div className="pointer-events-none absolute left-2.5 top-2 flex flex-wrap gap-1">
+                {lies && <span data-build-preview-direction={lies.toLowerCase()} className={NOTE}>{lies} run</span>}
                 {spec.grey && <span data-build-preview-grey className={NOTE}>No colour yet</span>}
                 {spec.typical && <span data-build-preview-typical className={NOTE}>Typical size</span>}
               </div>

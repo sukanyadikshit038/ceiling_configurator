@@ -83,3 +83,41 @@ export function poseOf(o) {
 export const transformOf = (pose) =>
   `translate(-50%, -50%) translate3d(${pose.x.toFixed(1)}px, 0, ${pose.z.toFixed(1)}px) `
   + `rotateY(${pose.turn.toFixed(2)}deg) scale(${pose.scale.toFixed(3)})`
+
+// ---------------------------------------------------------------------------
+// THE CARD UNDER THE POINTER
+// ---------------------------------------------------------------------------
+//
+// "Layout presets needs to enlarge on hovering" (twice its size), then "like
+// the dock of the mac" (every card near the pointer, by how near: 2x, then
+// 1.5x at the pointer), then "only the one which is being hovered will be
+// enlarged, make it a little more less enlarged". So the hovered card alone,
+// at a third again its size — under the 1.5 it last was. The carousel
+// enlarges it (PresetCarousel, the Dial's `magnify`).
+
+/** How large the card under the pointer grows: a little over a third again. */
+export const HOVER_SCALE = 1.35
+
+// ---------------------------------------------------------------------------
+// THE WHOLE CAROUSEL, SCALED TO THE CANVAS
+// ---------------------------------------------------------------------------
+//
+// "can you scale the preset layout thing based on screen size. for example -
+// it should not appear very small on big screen sizes, it should scale
+// according to screen sizes". It was drawn at one size, 92 px cards, on any
+// screen. Now the whole strip — cards, header, arrows, dots — is drawn
+// `presetScale` times larger on a canvas bigger than PRESET_BASE, by
+// whichever of width and height is the tighter, so it never takes more of
+// the view's height than it does on a laptop. Never smaller than it was.
+
+/** The canvas, in CSS pixels, the carousel was drawn for: at or under it, 1. */
+export const PRESET_BASE = Object.freeze({ w: 1060, h: 600 })
+/** The most it grows: 92 px cards become 166. */
+export const PRESET_SCALE_MAX = 1.8
+
+/** How much larger to draw the carousel on a canvas `w` × `h`, to 0.01. */
+export function presetScale(w, h) {
+  if (!(w > 0) || !(h > 0)) return 1
+  const k = Math.min(w / PRESET_BASE.w, h / PRESET_BASE.h)
+  return Math.round(Math.min(PRESET_SCALE_MAX, Math.max(1, k)) * 100) / 100
+}

@@ -451,6 +451,40 @@ export function cropToFin(tex, lengthMm, depthMm) {
   return tex
 }
 
+/**
+ * The map for one CLOUD's face: its own crop of the panel, at true scale.
+ *
+ * A cloud's UVs are projected top-down (clouds.js projectCloudUV), U across
+ * its length and V across its width, and the photograph is portrait — U the
+ * panel's 1200 mm side, V its 2800 mm side — so the crop needs no turn: a
+ * 1200 mm cloud takes the whole 1200 mm width and 1200 of the 2800, centred.
+ *
+ * A CLONE, unlike surfaceTexture's shared instance: clouds of different sizes
+ * in one colour each need their own repeat, and a clone shares its Source, so
+ * they are still one upload. If the panel is later let go (the budget), a clone
+ * already drawn keeps its GPU copy until it is disposed itself.
+ *
+ * Until the panel lands it is the thumbnail, stretched, as for a fin; null when
+ * the key is unknown. The caller owns, and disposes, what it is handed.
+ */
+export function cloudCoreTexture(key, { lengthMm = PANEL_MM.w, widthMm = PANEL_MM.w } = {}) {
+  if (!byKey.get(key)) return null
+  const panel = requestPanel(key)
+  const src = panel ?? thumbTexture(key)
+  if (!src) return null
+  const tex = src.clone()
+  if (panel) {
+    const rx = Math.min(1, lengthMm / PANEL_MM.w)
+    const ry = Math.min(1, widthMm / PANEL_MM.l)
+    tex.repeat.set(rx, ry)
+    tex.offset.set((1 - rx) / 2, (1 - ry) / 2)
+  }
+  // A thumbnail still downloading has no image yet; marking it would only
+  // earn a warning. Its own load marks the shared source when it lands.
+  if (src.image) tex.needsUpdate = true
+  return { texture: tex, panel: !!panel }
+}
+
 export function surfaceTexture(key, { lengthMm = PANEL_MM.l, depthMm = PANEL_MM.w } = {}) {
   const entry = byKey.get(key)
   if (!entry) return null

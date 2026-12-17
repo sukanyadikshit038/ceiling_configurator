@@ -254,6 +254,57 @@ def ink_box(im, probe=320):
             min(im.width, int((x1 + 1) * sx)), min(im.height, int((y1 + 1) * sy)))
 
 
+def ink_hex(im, keep=0.25, probe=96):
+    """The colour the design is PRINTED in, as a hex — for the colour chips.
+
+    Not the average: a print is mostly white cloth, so the average of a red
+    one is a pale pink, and the chips read "very faded" — "this needs to be
+    made vibrant … if it's a red, what is the shade of red we have? That needs
+    to reflect." The quarter of the pixels with the most colour in them —
+    saturated, and neither near white nor near black — averaged: the ink.
+    None for a print with no colour in it, which then keeps its average.
+    """
+    small = im.convert('RGB').resize((probe, probe), Image.LANCZOS)
+    a = np.asarray(small, dtype=np.float64) / 255.0
+    mx = a.max(axis=2)
+    mn = a.min(axis=2)
+    sat = np.where(mx > 0, (mx - mn) / np.maximum(mx, 1e-9), 0.0)
+    if sat.max() < 0.08:
+        return None
+    score = (sat * (0.35 + 0.65 * (1 - np.abs(mx - 0.6)))).ravel()
+    n = max(1, int(score.size * keep))
+    pick = np.argpartition(score, -n)[-n:]
+    rgb = a.reshape(-1, 3)[pick].mean(axis=0) * 255
+    return '#%02x%02x%02x' % tuple(int(round(v)) for v in rgb)
+
+
+def ink_only():
+    """Measure each built panel's ink and merge it into the manifest, alone.
+
+    Reads the render JPEGs already written, so nothing is rebuilt or
+    re-encoded and every other measured field stays as it was built.
+    """
+    path = os.path.join(OUT, 'manifest.json')
+    with open(path, encoding='utf-8') as f:
+        manifest = json.load(f)
+    done = 0
+    for p in manifest['panels']:
+        src = os.path.join(OUT, p['file'].replace('/', os.sep))
+        if not os.path.exists(src):
+            print('   missing', p['file'])
+            continue
+        with Image.open(src) as im:
+            p['ink'] = ink_hex(im) or p['hex']
+        done += 1
+    with open(path, 'w', encoding='utf-8') as f:
+        json.dump(manifest, f, indent=2)
+        f.write('\n')
+    print(f'{done}/{len(manifest["panels"])} panels given their ink colour')
+    for p in manifest['panels']:
+        if p['shape'] == 'hexagon':
+            print(f"   {p['design']} {p['colour']:<7} average {p['hex']}  ink {p.get('ink')}")
+
+
 def face_tweak(im, rot_deg, scale_pct):
     """
     Bake a turn and a zoom into the face, exactly as the renderer would apply
@@ -468,6 +519,8 @@ def build(thumbs_only=False, only=None):
                 entries.append({
                     'design': design.upper(), 'shape': shape, 'colour': colour,
                     'file': rel, 'px': list(im.size), 'hex': avg,
+                    # what the colour chips show: the print's own colour
+                    'ink': ink_hex(im) or avg,
                     'bytes': os.path.getsize(dest),
                     'aspect': round(aspect, 4),
                     'modelAspect': round(want, 4),
@@ -601,6 +654,11 @@ if __name__ == '__main__':
     # leaving the render JPEGs and their measured manifest fields untouched. It
     # is what to run when the pictures are the change; a plain run builds all.
     args = sys.argv[1:]
+    # --ink-only measures each built panel's ink colour into the manifest,
+    # rebuilding nothing.
+    if '--ink-only' in args:
+        ink_only()
+        sys.exit(0)
     # --only CL-04/triangle,CL-05/triangle
     sel = None
     for i, a in enumerate(args):

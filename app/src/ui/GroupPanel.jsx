@@ -17,14 +17,13 @@
 
 import { useMemo, useState } from 'react'
 import { useStore } from '../lib/store.js'
-import { Panel, Button, Note, Field } from './bits.jsx'
+import { Panel, Button, Note, Field, Folds } from './bits.jsx'
 import BaffleFields from './BaffleFields.jsx'
 import TileFields from './TileFields.jsx'
 import CloudFields from './CloudFields.jsx'
 import FlyFields from './FlyFields.jsx'
 import PebbleFields from './PebbleFields.jsx'
 import { shownType } from '../lib/pebblePresets.js'
-import { ALIGN_EDGES, ALIGN_ROWS, alignSaid } from '../lib/align.js'
 
 const LABEL = { baffles: 'baffle set', tiles: 'tile block', clouds: 'cloud', fly: 'Fly', pebble: 'Pebble' }
 
@@ -55,70 +54,17 @@ function GroupFields({ items }) {
     }
   }
   const type = items[0].type
-  if (type === 'tiles') return <TileFields params={params} onChange={onChange} />
+  // the print alone, as the editor's one tile — see TileFields `printOnly`
+  if (type === 'tiles') return <TileFields params={params} onChange={onChange} printOnly />
   if (type === 'clouds') return <CloudFields params={params} onChange={onChange} />
   if (type === 'fly') return <FlyFields placed params={params} onChange={onChange} />
   if (type === 'pebble') return <PebbleFields placed params={params} onChange={onChange} />
   return <BaffleFields params={params} onChange={onChange} />
 }
 
-/**
- * An edge lined up, drawn as a plan: the line, and two sets of different sizes
- * against it. Back is the top of the plan, as the view cube's Top shows it.
- */
-function AlignIcon({ edge }) {
-  const across = ALIGN_EDGES[edge].axis === 'x'
-  // In the across-the-plan form; the front-to-back three are the same turned.
-  const at = { left: 2, centre: 8, right: 14, back: 2, middle: 8, front: 14 }[edge]
-  const bar = (len, y) => {
-    const x = edge === 'left' || edge === 'back' ? at + 1.5 : edge === 'right' || edge === 'front' ? at - 1.5 - len : at - len / 2
-    return <rect x={x} y={y} width={len} height={3} rx={0.6} />
-  }
-  return (
-    <svg viewBox="0 0 16 16" className="h-3.5 w-3.5 shrink-0" aria-hidden="true"
-      style={across ? undefined : { transform: 'rotate(90deg) scaleY(-1)' }}>
-      <path d={`M${at} 1v14`} stroke="currentColor" strokeWidth="1.3" strokeLinecap="round" />
-      <g fill="currentColor" opacity="0.75">{bar(9, 3.5)}{bar(5.5, 9.5)}</g>
-    </svg>
-  )
-}
-
-/**
- * LINE UP — "when we have selected multiple models and click on auto align,
- * they align in a line, like one of the edges would be on the same line".
- * Auto align picks the way and the edge (as the top bar's button does); the
- * six pick it by name, as a drawing program's Align does. See lib/align.js.
- * What happened is said in the top bar.
- */
-function LineUp() {
-  const alignSelected = useStore((s) => s.alignSelected)
-  const sayInBar = useStore((s) => s.sayInBar)
-  const go = (edge) => sayInBar(alignSaid(alignSelected(edge)))
-  return (
-    <Panel title="Line up">
-      <div className="space-y-2" data-line-up>
-        <Button variant="outline" className="h-8 w-full" data-align="auto" onClick={() => go('auto')}
-          title="One edge of every set on one line — whichever way they run, and whichever edge moves them least">
-          Auto align
-        </Button>
-        {ALIGN_ROWS.map((row) => (
-          <div key={row[0]} className="grid grid-cols-3 gap-1.5">
-            {row.map((edge) => (
-              <Button key={edge} variant="outline" className="h-8 gap-1.5 px-1.5 text-[11px]" data-align={edge}
-                onClick={() => go(edge)} title={`${ALIGN_EDGES[edge].label} on one line`}>
-                <AlignIcon edge={edge} />
-                {ALIGN_EDGES[edge].label.replace(' edges', '').replace(/s$/, '')}
-              </Button>
-            ))}
-          </div>
-        ))}
-        <Note>
-          Only the line moves: nothing is spread out or bunched up along it.
-        </Note>
-      </div>
-    </Panel>
-  )
-}
+// NO LINE UP HERE: "remove alignment from edit modal when grouped together".
+// The panel of Auto align and the six edges (left, centre, right; back,
+// middle, front) went. Auto align is still in the selection bar over the view.
 
 export default function GroupPanel() {
   // Subscribed to the two STABLE things and derived here, not through
@@ -250,7 +196,6 @@ export default function GroupPanel() {
         </div>
       </Panel>
 
-      <LineUp />
 
       {sharedSpec ? (
         <Panel title={`All ${items.length} — same product`}>
@@ -259,7 +204,10 @@ export default function GroupPanel() {
               Every field below applies to all {items.length} at once. A change that
               will not fit for one of them is refused for all of them.
             </Note>
-            <GroupFields items={items} />
+            {/* Folded, as the single set's are in the editor — see Folds. */}
+            <Folds resetKey={items.map((i) => i.id).join('|')}>
+              <GroupFields items={items} />
+            </Folds>
           </div>
         </Panel>
       ) : (

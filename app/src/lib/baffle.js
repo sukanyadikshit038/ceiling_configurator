@@ -10,8 +10,9 @@
 // while quantities still count fins, not sets.
 
 import * as THREE from 'three'
-import { MM, COLOUR_FAMILIES, parseWidth, finPitch, baffleExtent, BAFFLE_TYPES, ombreStops, OMBRE_DEFAULT_BLEND } from './catalog.js'
+import { MM, COLOUR_FAMILIES, parseWidth, finPitch, baffleExtent, BAFFLE_TYPES, ombreStops, OMBRE_DEFAULT_BLEND, shapeMirrors } from './catalog.js'
 import { splitTopEdge, topEdgeMaterial } from './modelFins.js'
+import { addHairline } from './hairline.js'
 import {
   catalogTexture, realWood, fabricTexture, fabricMeta, WOOD_SHEET, ensurePanelSheet,
 } from './textures.js'
@@ -489,8 +490,10 @@ export function buildBaffleSet(p) {
   const wireGeo = new THREE.CylinderGeometry(0.005, 0.005, Math.max(0.01, p.drop), 6)
 
   // profile shapes mirror at the MESH so the renderer flips winding for us;
-  // baking scale(-1) into the geometry would render fins inside-out
-  const geoMirrors = p.btype === 'blade' && (p.shape === 'tapered' || p.shape === 'flow')
+  // baking scale(-1) into the geometry would render fins inside-out. Any type
+  // with a Flow or Tapered shape — VMT borrows Blade's — not Blade's alone:
+  // see shapeMirrors.
+  const geoMirrors = shapeMirrors(p)
   // Blade's white top edge, on a fin built from the catalogue as on one drawn
   // from its model file: the profile's top as a second group, in white.
   const topHex = BAFFLE_TYPES[p.btype]?.topEdge
@@ -594,6 +597,7 @@ export function buildBaffleSet(p) {
       // tagged with its fin so a view showing one fin can hide the rest of the
       // run wholesale, suspension included
       wire.userData.finIndex = i
+      addHairline(wire) // never in pieces when thinner than a pixel (lib/hairline)
       g.add(wire)
     }
   }

@@ -1,7 +1,10 @@
 import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react'
 import { createPortal } from 'react-dom'
 import { useStore, canRedo } from '../lib/store.js'
-import { Button, PencilIcon, UndoIcon } from './bits.jsx'
+import { Button, UndoIcon } from './bits.jsx'
+import { useWalkthrough } from '../lib/walkthrough.js'
+import { useTips } from '../lib/tips.js'
+import { techSheetsFor } from '../lib/techSheets.js'
 import { toMm } from '../lib/units.js'
 import { downloadSheet } from '../lib/sheet.js'
 import { downloadDxf } from '../lib/dxf.js'
@@ -12,8 +15,17 @@ import { encodeConfig, linkFor, URL_BUDGET, readLink, decodeConfig } from '../li
 import { defaultName, draftPicture, draftsState, loadDrafts, saveDraft } from '../lib/drafts.js'
 
 // The wall configurator is a separate bundle, so this is a normal link
-// (full page load), not a route change — BRIEF §3.4.
-const WALL_APP_URL = 'https://configurator.univicoustic.com'
+// (full page load), not a route change — BRIEF §3.4. At /wall/ on the same
+// domain, as the ceiling is at /ceiling/ — asked for as "can we have the wall
+// configurator route be /wall and ceiling be the usual /ceiling". It was the
+// domain's root, which is now the chooser between the two (home/index.html;
+// DEPLOY-CEILING.md, 14). Relative, so it stays on whichever host serves this.
+//
+// BACK AT THE ROOT FOR THE FIRST RELEASE: "for now, just launch /ceiling/
+// alone, we will do the wall thing later". The wall app is still at `/`, and
+// /wall/ does not exist until section 14 is done — then this goes back to
+// '/wall/'.
+const WALL_APP_URL = '/'
 
 // Hidden, not deleted — the same bargain LeftPanel makes with SHOW_ROOM and
 // friends. Both are one word from coming back, and both take something with
@@ -173,7 +185,13 @@ export function Account({ me }) {
           <button
             type="button"
             role="menuitem"
-            onClick={() => { setOpen(false); logOut() }}
+            // Signed out, the app stays open — there is no door to go back to
+            // — but the drafts screen is the account's, so it goes.
+            onClick={() => {
+              setOpen(false)
+              if (useStore.getState().landing === 'drafts') useStore.getState().closeDrafts()
+              logOut()
+            }}
             className="w-full rounded-md px-2 py-1.5 text-left text-[12px] text-txt-2
                        transition-colors hover:bg-fill hover:text-accent"
           >
@@ -186,9 +204,41 @@ export function Account({ me }) {
   )
 }
 
+/**
+ * SIGNED OUT, Account's place holds this: the way to an account, which is
+ * needed only to save drafts — see ui/SignIn. On the product screen too.
+ */
+export function SignInButton() {
+  return (
+    <Button
+      variant="outline"
+      className="ml-1 h-8 shrink-0 px-3"
+      data-sign-in
+      onClick={() => useStore.getState().askSignIn('menu')}
+      title="Sign in or create an account to save your ceilings as drafts"
+    >
+      Sign in
+    </Button>
+  )
+}
+
+/** Account when signed in, Sign in when not, nothing while /me is still out. */
+export function Who({ session }) {
+  if (session.user) return <Account me={session.user} />
+  return session.status === 'out' ? <SignInButton /> : null
+}
+
 const menuItem = `w-full rounded-md px-2 py-1.5 text-left text-[12px] text-txt-2 transition-colors
   hover:bg-fill hover:text-accent disabled:cursor-not-allowed disabled:opacity-40
   disabled:hover:bg-transparent disabled:hover:text-txt-2`
+
+// LABELS THAT FOLD on a narrow bar, so it fits the window rather than
+// scrolling sideways — see the note on the view buttons. WIDE_LABEL: the four
+// view buttons' words, shown from 1440 px. MID_LABEL: words and the count
+// shown from 1200 px; MID_ONLY: their short stand-ins below it.
+const WIDE_LABEL = 'hidden min-[1440px]:inline'
+const MID_LABEL = 'hidden min-[1200px]:inline'
+const MID_ONLY = 'min-[1200px]:hidden'
 
 /**
  * SAVE DRAFT, IN THE BAR — asked for as "save draft button to be in top
@@ -202,8 +252,13 @@ const menuItem = `w-full rounded-md px-2 py-1.5 text-left text-[12px] text-txt-2
  *
  * Off with nothing on the ceiling. Portalled for the reason Account is: the
  * header scrolls, and a box inside it would be clipped at its bottom edge.
+ *
+ * SIGNED OUT, IT IS STILL HERE: a draft needs an account, so a press asks for
+ * one (ui/SignIn) and, once signed in, carries on into the name box as if
+ * pressed again. Hiding it would leave nobody knowing drafts exist.
  */
-function SaveDraft() {
+
+function SaveDraft({ signedIn }) {
   const empty = useStore((s) => s.items.length === 0)
   // The form while it is open: { name, typed, busy, error }.
   const [form, setForm] = useState(null)
@@ -280,12 +335,18 @@ function SaveDraft() {
         className="h-8 px-3"
         data-save-draft
         disabled={empty || form?.busy}
-        onClick={() => (open ? setForm(form.busy ? form : null) : start())}
+        onClick={() => {
+          if (open) return setForm(form.busy ? form : null)
+          if (!signedIn) return useStore.getState().askSignIn('save', start)
+          return start()
+        }}
         aria-haspopup="dialog"
         aria-expanded={open}
-        title={empty ? 'Nothing on the ceiling to save yet' : 'Save this ceiling to your drafts'}
+        title={empty ? 'Nothing on the ceiling to save yet'
+          : signedIn ? 'Save this ceiling to your drafts'
+            : 'Sign in to save this ceiling to your drafts'}
       >
-        {form?.busy ? 'Saving…' : 'Save draft'}
+        {form?.busy ? 'Saving…' : <>Save<span className={MID_LABEL}> draft</span></>}
       </Button>
       {open && box && createPortal(
         <form
@@ -468,186 +529,129 @@ function Download({ disabled, onDone }) {
   )
 }
 
-// TEMPORARY — the floor colour picker beside Walls. See the note where it is drawn.
-const SHOW_FLOOR_PICKER = true
-// TEMPORARY — the wall colour picker beside it.
-const SHOW_WALL_PICKER = true
-
 /**
- * WALLS, WITH THE ROOM'S SETTINGS BEHIND A PENCIL.
+ * WALLS: the room around the ceiling, on or off.
  *
- * Outline, the floor's colour and the walls' colour used to stand in the bar
- * beside Walls whenever the walls were on — three more controls in a bar that
- * already scrolls sideways, for settings changed once and then left. Asked
- * for: "make a pencil icon on the wall button when its toggled ON, and
- * clicking on that pencil will open something where we will have all these
- * options".
- *
- * So Walls is one control in two parts while it is on: the label still
- * toggles the room, and the pencil on its end opens a small panel under it.
- * Two buttons side by side rather than a pencil inside the label, because a
- * button inside a button is not HTML a browser or a screen reader will agree
- * on. Off, there is no room to set anything on, so there is no pencil — and
- * turning the walls off closes the panel with it.
- *
- * A dialog rather than a menu: it holds a toggle and colour inputs, not a list
- * of commands. Portalled for the reason Account is — the header scrolls, and
- * anything hanging inside it is clipped at its bottom edge. Escape closes it
- * and is spent there, so it does not go on to clear the selection as well.
+ * It had a pencil on its end while the walls were on, opening the room's
+ * settings: the outline, and TEMPORARY pickers for the floor's and the walls'
+ * colours. Taken out: "remove wall EDITING functionality (keep walls
+ * button)". The room now always wears the defaults: outlined, a light-oak
+ * floor, light-grey walls (DEFAULT_FLOOR_COLOUR, DEFAULT_WALL_COLOUR); a
+ * colour picked earlier and kept in the browser is no longer read.
  */
 function Walls() {
   const showWalls = useStore((s) => s.showWalls)
-  const roomOutline = useStore((s) => s.roomOutline)
-  const floorColour = useStore((s) => s.floorColour)
-  const setFloorColour = useStore((s) => s.setFloorColour)
-  const wallColour = useStore((s) => s.wallColour)
-  const setWallColour = useStore((s) => s.setWallColour)
   const toggle = useStore((s) => s.toggle)
+  return (
+    <Button
+      active={showWalls}
+      onClick={() => toggle('showWalls')}
+      className="h-7 px-2.5"
+      aria-pressed={showWalls}
+      aria-label="Walls"
+      data-walls-toggle
+      title="Show the floor and the walls around the ceiling. The walls facing you stand; the ones between you and the ceiling fade to a ghost."
+    >
+      <span aria-hidden="true">◧</span>
+      <span className={WIDE_LABEL}>Walls</span>
+    </Button>
+  )
+}
 
+/**
+ * Starts the walkthrough (lib/walkthrough, ui/Walkthrough). The tour sets the
+ * user's work aside as it opens — an open editor, Isolate and Preview with it
+ * — and puts it all back as it was when it ends (lib/walkthroughStage).
+ */
+function WalkthroughButton() {
+  const start = () => useWalkthrough.getState().start()
+  return (
+    <Button
+      variant="outline"
+      className="h-8 shrink-0 gap-1.5 px-2.5"
+      data-walkthrough
+      onClick={start}
+      aria-label="Walkthrough"
+      title="A tour of the screen, step by step"
+    >
+      {/* a play button in a circle: the tour, started */}
+      <svg viewBox="0 0 16 16" className="h-4 w-4" fill="none" stroke="currentColor" strokeWidth="1.4" aria-hidden="true">
+        <circle cx="8" cy="8" r="6.3" />
+        <path d="M6.6 5.4v5.2L10.8 8z" fill="currentColor" stroke="none" />
+      </svg>
+      {/* its word from 1600 px: below that the bar's message (beside the
+          view buttons) was left no room at all — an icon, named by its
+          tooltip and to a screen reader, gives it back */}
+      <span className="hidden min-[1600px]:inline">Walkthrough</span>
+    </Button>
+  )
+}
+
+/**
+ * THE TECHNICAL SHEET for what is being built (lib/techSheets): "techincal
+ * sheet in the top right in the toolbar ... according to the product". One
+ * sheet: a link, opening in a new tab. Several (ceiling tiles with no series
+ * of their own yet): a short list of them. Its word from 1600 px, as
+ * Walkthrough's — the bar's message needs the room below that.
+ */
+function TechSheetButton() {
+  const brush = useStore((s) => s.brush)
+  const sheets = techSheetsFor(brush)
   const [open, setOpen] = useState(false)
-  const [box, setBox] = useState(null)
-  const group = useRef(null)
-  const pen = useRef(null)
-  const panel = useRef(null)
-
-  // No walls, no pencil — and nothing left open that it opened.
-  useEffect(() => { if (!showWalls) setOpen(false) }, [showWalls])
-
-  const place = () => {
-    const g = group.current?.getBoundingClientRect()
-    if (!g) return
-    const bar = group.current.closest('header')?.getBoundingClientRect()
-    // Under Walls, left-aligned to it; pulled in from the right edge on a
-    // narrow window rather than hanging off it.
-    const width = panel.current?.offsetWidth ?? 256
-    setBox({ left: Math.max(8, Math.min(g.left, window.innerWidth - width - 8)), top: (bar?.bottom ?? g.bottom) + 6 })
-  }
-  useLayoutEffect(() => { if (open) place() }, [open])
+  const box = useRef(null)
+  const list = useRef(null)
+  // OUT OF THE BAR, as Download's menu is: the bar scrolls sideways, so a list
+  // hung under it inside would be clipped away. Fixed under the button.
+  const [at, setAt] = useState(null)
+  useLayoutEffect(() => {
+    if (!open) return
+    const b = box.current?.getBoundingClientRect()
+    const bar = box.current?.closest('header')?.getBoundingClientRect()
+    if (b) setAt({ right: Math.max(8, window.innerWidth - b.right), top: (bar?.bottom ?? b.bottom) + 6 })
+  }, [open])
   useEffect(() => {
     if (!open) return undefined
-    const away = (e) => {
-      if (pen.current?.contains(e.target) || panel.current?.contains(e.target)) return
-      setOpen(false)
-    }
-    const key = (e) => {
-      if (e.key !== 'Escape') return
-      e.preventDefault()
-      setOpen(false)
-      pen.current?.focus()
-    }
-    document.addEventListener('mousedown', away)
+    const away = (e) => { if (!box.current?.contains(e.target) && !list.current?.contains(e.target)) setOpen(false) }
+    const key = (e) => { if (e.key === 'Escape') setOpen(false) }
+    document.addEventListener('pointerdown', away, true)
     document.addEventListener('keydown', key)
-    window.addEventListener('resize', place)
-    window.addEventListener('scroll', place, true)
-    return () => {
-      document.removeEventListener('mousedown', away)
-      document.removeEventListener('keydown', key)
-      window.removeEventListener('resize', place)
-      window.removeEventListener('scroll', place, true)
-    }
+    return () => { document.removeEventListener('pointerdown', away, true); document.removeEventListener('keydown', key) }
   }, [open])
-
+  if (!sheets.length) return null
+  const icon = (
+    <svg viewBox="0 0 16 16" className="h-4 w-4 shrink-0" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      <path d="M4 1.8h5.2L12.5 5v9.2H4z" />
+      <path d="M9 1.8V5h3.5M6.2 8.2h4M6.2 10.6h4" />
+    </svg>
+  )
+  const cls = 'inline-flex h-8 shrink-0 items-center gap-1.5 rounded-md border border-line px-2.5 text-[12px] text-txt-2 transition-colors hover:bg-fill hover:text-txt'
+  const word = <span className="hidden min-[1600px]:inline">Technical sheet</span>
+  if (sheets.length === 1) {
+    const [s] = sheets
+    return (
+      <a href={s.url} target="_blank" rel="noopener noreferrer" data-tech-sheet={s.id} className={cls}
+        aria-label={`Technical sheet — ${s.label}`} title={`Technical sheet — ${s.label} (opens in a new tab)`}>
+        {icon}{word}
+      </a>
+    )
+  }
   return (
-    <div ref={group} className="flex shrink-0 items-center">
-      {/* The room around the ceiling, cut away: the floor, and the walls
-          that face you. Off to start, so the app still opens on the ceiling
-          alone. See three/CutawayRoom.jsx. */}
-      <Button
-        active={showWalls}
-        onClick={() => toggle('showWalls')}
-        className={`h-7 px-2.5 ${showWalls ? 'rounded-r-none' : ''}`}
-        aria-pressed={showWalls}
-        data-walls-toggle
-        title="Show the floor and the walls around the ceiling. The walls facing you stand; the ones between you and the ceiling fade to a ghost."
-      >
-        <span aria-hidden="true">◧</span>
-        Walls
-      </Button>
-      {showWalls && (
-        <Button
-          ref={pen}
-          active
-          onClick={() => setOpen((o) => !o)}
-          aria-haspopup="dialog"
-          aria-expanded={open}
-          aria-label="Room settings — outline, floor and wall colours"
-          title="Room settings — outline, floor and wall colours"
-          data-walls-edit
-          className="h-7 rounded-l-none px-2 shadow-[inset_1px_0_0_rgba(255,255,255,0.35)]"
-        >
-          <PencilIcon className="h-3 w-3" />
-        </Button>
-      )}
-
-      {showWalls && open && createPortal(
-        <div
-          ref={panel}
-          role="dialog"
-          aria-label="Room settings"
-          data-walls-panel
-          style={box ? { position: 'fixed', top: box.top, left: box.left } : { position: 'fixed', visibility: 'hidden' }}
-          className="z-50 w-64 space-y-1.5 rounded-lg border border-line bg-surface-2 p-2
-                     shadow-[0_12px_28px_-8px_rgba(0,0,0,0.45)]"
-        >
-          <div className="px-0.5 pb-0.5 text-[11px] text-txt-3">Room</div>
-
-          {/* The room's edges — asked for as "a button to toggle outline in
-              the room walls/floor". */}
-          <Button
-            active={roomOutline}
-            onClick={() => toggle('roomOutline')}
-            className="h-7 w-full !justify-start px-2.5"
-            aria-pressed={roomOutline}
-            data-outline-toggle
-            title="Outline the floor and the standing walls"
-          >
-            <span aria-hidden="true">▢</span>
-            Outline
-          </Button>
-
-          {/* TEMPORARY: a free colour picker for the floor, so the client can
-              try colours and name the one to keep — asked for as "have me pick
-              myself through a temporary picker". Dashed so it reads as a
-              stand-in. Once a colour is chosen it becomes DEFAULT_FLOOR_COLOUR
-              and this goes: set SHOW_FLOOR_PICKER to false. */}
-          {SHOW_FLOOR_PICKER && (
-            <label
-              data-floor-picker
-              title="Floor colour — temporary, while one is chosen"
-              className="flex h-8 cursor-pointer items-center gap-2 rounded-md border border-dashed border-line px-2.5 text-[12px] text-txt-2"
-            >
-              <span className="flex-1">Floor</span>
-              <span className="font-mono text-[11px] tabular-nums text-txt-3">{floorColour}</span>
-              <input
-                type="color"
-                aria-label="Floor colour (temporary)"
-                value={floorColour}
-                onChange={(e) => setFloorColour(e.target.value)}
-                className="h-5 w-7 cursor-pointer rounded border-0 bg-transparent p-0"
-              />
-            </label>
-          )}
-
-          {/* TEMPORARY, the same way: the walls' colour, asked for as "give
-              me a picker for wall colors too". Once chosen it becomes
-              DEFAULT_WALL_COLOUR and this goes: SHOW_WALL_PICKER to false. */}
-          {SHOW_WALL_PICKER && (
-            <label
-              data-wall-picker
-              title="Wall colour — temporary, while one is chosen"
-              className="flex h-8 cursor-pointer items-center gap-2 rounded-md border border-dashed border-line px-2.5 text-[12px] text-txt-2"
-            >
-              <span className="flex-1">Wall</span>
-              <span className="font-mono text-[11px] tabular-nums text-txt-3">{wallColour}</span>
-              <input
-                type="color"
-                aria-label="Wall colour (temporary)"
-                value={wallColour}
-                onChange={(e) => setWallColour(e.target.value)}
-                className="h-5 w-7 cursor-pointer rounded border-0 bg-transparent p-0"
-              />
-            </label>
-          )}
+    <div ref={box} className="relative shrink-0">
+      <button type="button" data-tech-sheet="menu" className={cls} aria-haspopup="menu" aria-expanded={open}
+        aria-label="Technical sheets" title="Technical sheets — choose a VMT Print Series to go straight to its own"
+        onClick={() => setOpen((v) => !v)}>
+        {icon}{word}
+      </button>
+      {open && at && createPortal(
+        <div ref={list} role="menu" data-tech-sheet-menu style={{ position: 'fixed', top: at.top, right: at.right }}
+          className="z-50 w-52 rounded-lg border border-line bg-surface p-1 shadow-lg">
+          {sheets.map((s) => (
+            <a key={s.id} role="menuitem" href={s.url} target="_blank" rel="noopener noreferrer" data-tech-sheet-item={s.id}
+              onClick={() => setOpen(false)}
+              className="block rounded-md px-2.5 py-1.5 text-[12px] text-txt-2 hover:bg-fill hover:text-txt">
+              {s.label}
+            </a>
+          ))}
         </div>,
         document.body,
       )}
@@ -655,7 +659,32 @@ function Walls() {
   )
 }
 
-export default function TopBar({ spin, setSpin, onOpenFabrics, startup = null }) {
+/**
+ * Tips on or off (lib/tips, ui/TipPopup): a light bulb, lit while they are on.
+ * Turning them on shows one at once, so it is plain what was turned on.
+ */
+function TipsButton() {
+  const on = useTips((s) => s.on)
+  return (
+    <Button
+      variant="outline"
+      active={on}
+      className="h-8 w-8 shrink-0 px-0"
+      data-tips-toggle
+      aria-pressed={on}
+      aria-label="Tips"
+      title={on ? 'Tips are on: one now and then while you work. Click to turn them off.' : 'Tips are off. Click to turn them on.'}
+      onClick={() => useTips.getState().setOn(!on)}
+    >
+      <svg viewBox="0 0 16 16" className="h-4 w-4" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+        <path d="M8 1.8a4.2 4.2 0 0 0-2.4 7.65c.45.32.7.8.7 1.33V11.5h3.4v-.72c0-.53.25-1.01.7-1.33A4.2 4.2 0 0 0 8 1.8Z" />
+        <path d="M6.4 13.4h3.2M7 14.9h2" />
+      </svg>
+    </Button>
+  )
+}
+
+export default function TopBar({ onOpenFabrics, startup = null }) {
   const items = useStore((s) => s.items)
   const toJSON = useStore((s) => s.toJSON)
   const fromJSON = useStore((s) => s.fromJSON)
@@ -663,7 +692,6 @@ export default function TopBar({ spin, setSpin, onOpenFabrics, startup = null })
   const clear = useStore((s) => s.clear)
   const cleanUp = useStore((s) => s.cleanUp)
   const theme = useStore((s) => s.theme)
-  const toggleTheme = useStore((s) => s.toggleTheme)
   const undo = useStore((s) => s.undo)
   const canUndo = useStore((s) => s.undoStack.length > 0)
   const redo = useStore((s) => s.redo)
@@ -671,7 +699,8 @@ export default function TopBar({ spin, setSpin, onOpenFabrics, startup = null })
   const preview = useStore((s) => s.preview)
   const setPreview = useStore((s) => s.setPreview)
   useSyncExternalStore(subscribeAuth, authVersion, authVersion)
-  const me = auth().user
+  const session = auth()
+  const me = session.user
   const showMeasures = useStore((s) => s.showMeasures)
   const toggle = useStore((s) => s.toggle)
   const measureOffered = useStore((s) => measuresOn(s.brush.type))
@@ -818,7 +847,8 @@ export default function TopBar({ spin, setSpin, onOpenFabrics, startup = null })
       <div className="flex shrink-0 items-center gap-2.5">
         {/* THE LOGO OPENS THE PRODUCT SCREEN again — decided with the user as
             the way back to it. Picking a card there switches the product and
-            leaves the ceiling as it is. */}
+            leaves the ceiling as it is. (A house beside it, added as a Home
+            button, was taken off again: "remove the home button".) */}
         <button
           type="button"
           data-logo-home
@@ -860,19 +890,17 @@ export default function TopBar({ spin, setSpin, onOpenFabrics, startup = null })
         </button>
       </div>
 
-      <nav className="flex shrink-0 items-center gap-1.5">
+      <nav className="flex shrink-0 items-center gap-1.5" data-tour="view-buttons">
         {/* The four view buttons that were here are the view cube now, in the
-            corner of the 3D view — see ViewCube in three/Scene.jsx. */}
-        <Button
-          active={spin}
-          onClick={() => setSpin(!spin)}
-          className="h-7 px-2.5"
-          aria-pressed={spin}
-          title="Orbit the camera horizontally around the room, keeping the current height and distance. Picking a view or dragging a set pauses it."
-        >
-          <span aria-hidden="true" className={spin ? 'animate-spin [animation-duration:3s]' : ''}>↻</span>
-          Spin
-        </Button>
+            corner of the 3D view — see ViewCube in three/Scene.jsx.
+            THE BAR FITS THE WINDOW: "check the horizontal and vertical
+            overflow and fix". Measured, its buttons needed about 1400 px, so
+            at 1366 and 1280 it scrolled sideways, its last buttons cut off.
+            Below 1440 px these four show their icons alone (WIDE_LABEL),
+            named by tooltip and to a screen reader; below 1200 the counts
+            and a few words go too (MID_LABEL).
+            NO SPIN: "remove spin button". It turned the camera round the room
+            on its own; the view cube's arrows and a drag still turn it. */}
 
         {/* Dimensions are ON to start with, so this button is a way to get
             them OUT OF THE WAY rather than a feature to discover. It sits
@@ -891,13 +919,14 @@ export default function TopBar({ spin, setSpin, onOpenFabrics, startup = null })
             onClick={() => toggle('showMeasures')}
             className="h-7 px-2.5"
             aria-pressed={showMeasures && !preview}
+            aria-label="Measure"
             data-measure
             title={preview
               ? 'Preview hides dimensions — turn Preview off to measure.'
               : `Show the clear distance from the selected set to its neighbours within ${toMm(MEASURE_RANGE_M)} mm. Select a set to see them.`}
           >
             <span aria-hidden="true">↔</span>
-            Measure
+            <span className={WIDE_LABEL}>Measure</span>
           </Button>
         )}
 
@@ -906,22 +935,34 @@ export default function TopBar({ spin, setSpin, onOpenFabrics, startup = null })
           onClick={() => setPreview(!preview)}
           className="h-7 px-2.5"
           aria-pressed={preview}
+          aria-label="Preview"
           title="Stop placed sets taking clicks, so dragging one orbits the camera instead of moving it. Everything else stays as it is."
         >
           <span aria-hidden="true">◉</span>
-          Preview
+          <span className={WIDE_LABEL}>Preview</span>
         </Button>
 
-        {/* Walls, and behind its pencil while they are on, the room's
-            outline and colours — see Walls above. */}
+        {/* Walls: the room around the ceiling, on or off — see Walls above. */}
         <Walls />
       </nav>
 
-      {msg && <span className="min-w-0 truncate text-[11px] text-accent">{msg}</span>}
+      {/* cut short in a narrow bar: the whole of it on hover */}
+      {msg && <span className="min-w-0 truncate text-[11px] text-accent" title={msg} data-bar-msg>{msg}</span>}
 
       <div className="ml-auto flex shrink-0 items-center gap-1.5">
-        <span className="mr-1 shrink-0 whitespace-nowrap text-[11px] tabular-nums text-txt-3">
-          {items.length} placed
+        {/* HOW MANY, SAID IN FULL — "enhance 'x' placed text on the top bar,
+            maybe do 'x models placed'". It was "3 placed" in small grey. Now
+            a pill, the number in bold: "1 model placed", "3 models placed",
+            "No models placed yet". A model is one placed set, as the editor
+            and the selection count them. The count goes below 1200 px: the
+            bill of materials over the canvas says it too (Units). */}
+        <span
+          data-placed-count={items.length}
+          className="mr-1 hidden h-7 shrink-0 items-center gap-1 whitespace-nowrap rounded-full border border-line bg-fill px-2.5 text-[11px] text-txt-2 min-[1200px]:inline-flex"
+        >
+          {items.length
+            ? <><span className="font-semibold tabular-nums text-txt">{items.length}</span> {items.length === 1 ? 'model' : 'models'} placed</>
+            : 'No models placed yet'}
         </span>
 
         {/* UNDO AND REDO, AS ICONS — asked for as "make redo button visible
@@ -975,23 +1016,15 @@ export default function TopBar({ spin, setSpin, onOpenFabrics, startup = null })
             </Button>
           </>
         ) : (
-          <Button variant="outline" className="h-8 px-3" disabled={!items.length} onClick={() => setConfirmClear(true)}>
+          <Button variant="outline" className="h-8 px-3" data-clear-all disabled={!items.length} onClick={() => setConfirmClear(true)}>
             Clear all
           </Button>
         )}
 
-        {/* TEMPORARY while the house theme is being judged. The app ships one
-            theme; this is here so the two can be compared on the same layout
-            rather than from screenshots. Not persisted — a reload gives the
-            house theme back, so a fresh load always shows what ships. */}
-        <Button
-          variant="outline"
-          className="h-8 px-3"
-          title={theme === 'dark' ? 'Switch to the house theme' : 'Switch to the old dark theme'}
-          onClick={toggleTheme}
-        >
-          {theme === 'dark' ? 'Light' : 'Dark'}
-        </Button>
+        {/* NO DARK BUTTON: "remove dark mode button". It was here, TEMPORARY,
+            so the old dark theme could be compared with the house theme. The
+            theme was never remembered, so every visit opens in the house
+            theme; nothing else switches it. */}
 
         {SHOW_FABRICS && (
           <Button variant="outline" className="h-8 px-3" onClick={onOpenFabrics}>Fabrics</Button>
@@ -1004,13 +1037,15 @@ export default function TopBar({ spin, setSpin, onOpenFabrics, startup = null })
           </>
         )}
         {/* Save draft, to the account — see SaveDraft. Before Copy link:
-            keeping the ceiling, then sending it. */}
-        {me && <SaveDraft />}
+            keeping the ceiling, then sending it. Signed out too: it asks for
+            an account first. */}
+        <SaveDraft signedIn={!!me} />
         {/* Enabled with an empty ceiling: a link to a bare room is a
             reasonable thing to send somebody as a starting point. */}
-        <Button variant="outline" className="h-8 px-3" onClick={copyLink}
-          title="A link that reopens this ceiling">
-          Copy link
+        <Button variant="outline" className="h-8 px-3" data-copy-link onClick={copyLink}
+          title="A link that reopens this ceiling" aria-label="Copy link">
+          <span className={MID_ONLY}>Link</span>
+          <span className={MID_LABEL}>Copy link</span>
         </Button>
         {SHOW_EXPORT && (
           <Button variant="solid" className="h-8 px-3" onClick={download} disabled={!items.length}>
@@ -1022,6 +1057,16 @@ export default function TopBar({ spin, setSpin, onOpenFabrics, startup = null })
           disabled={!items.length}
           onDone={(text) => { setMsg(text); setTimeout(() => setMsg(null), 8000) }}
         />
+
+        {/* THE WALKTHROUGH — "make a walkthrough, there will be a button and
+            then on clicking on that button walkthrough will start". A tour of
+            the screen, step by step; see lib/walkthrough. */}
+        {/* THE TECHNICAL SHEET for the product being built — see TechSheetButton. */}
+        <TechSheetButton />
+        <WalkthroughButton />
+        {/* TIPS, now and then — "tips popping up on random", general or the
+            product's own; on or off here. See lib/tips. */}
+        <TipsButton />
 
         <a
           href={WALL_APP_URL}
@@ -1035,7 +1080,7 @@ export default function TopBar({ spin, setSpin, onOpenFabrics, startup = null })
           Wall<span className="hidden min-[1320px]:inline"> configurator</span> ↗
         </a>
 
-        {me && <Account me={me} />}
+        <Who session={session} />
       </div>
     </header>
   )

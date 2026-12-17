@@ -347,15 +347,161 @@ async function build(file) {
   }
 }
 
+/**
+ * THE SINGLE FLY — "1 single fly.fbx", one wing on its own fitting — built as
+ * Fly-1.glb, so the manifest reads it as the Fly of size 1 like the others.
+ *
+ * Asked for: single flies, placed one at a time in sixes. The file is not
+ * drawn the way Fly-4 and Fly-8 are, so it is turned and labelled here rather
+ * than simplified (it is 0.14 M triangles; there is nothing to save):
+ *
+ *   - It is modelled lying in X-Y with its fitting going off along -Z, where
+ *     the two Flys stand Y-up. Turned a quarter about X, so up is up — the
+ *     fitting on top, the wing under it — and checked (`problems`).
+ *   - Its wing is on "Material_2" and its fitting on "Metal": no "Blue felt".
+ *     So every part that is not Metal is the wing, flagged as the others are.
+ *   - The top of the fitting is a 50 mm ceiling plate. Flagged `flyCanopy`:
+ *     the app keeps it on the ceiling and hangs the rest at the suspension
+ *     height, the rod between them — see loadFlyModel.
+ */
+const SINGLE_FLY = '1 single fly.fbx'
+
+/**
+ * Box-projected UVs, in metres (the geometry is in millimetres): a face
+ * looking up or down takes its plan (x, z), one looking along x takes (z, y),
+ * one along z takes (x, y). Every triangle then has as much UV as it has
+ * surface, so cloth laid by it is true to size on every face, edges too.
+ */
+function trueScaleUv(geometry) {
+  const g = geometry.index ? geometry.toNonIndexed() : geometry
+  const pos = g.attributes.position
+  const uv = new Float32Array(pos.count * 2)
+  const a = new THREE.Vector3(); const b = new THREE.Vector3(); const c = new THREE.Vector3()
+  for (let t = 0; t + 2 < pos.count; t += 3) {
+    a.fromBufferAttribute(pos, t); b.fromBufferAttribute(pos, t + 1); c.fromBufferAttribute(pos, t + 2)
+    const n = b.clone().sub(a).cross(c.clone().sub(a))
+    const ax = Math.abs(n.x); const ay = Math.abs(n.y); const az = Math.abs(n.z)
+    for (let k = 0; k < 3; k++) {
+      const x = pos.getX(t + k) / 1000; const y = pos.getY(t + k) / 1000; const z = pos.getZ(t + k) / 1000
+      const [u, v] = ay >= ax && ay >= az ? [x, z] : ax >= az ? [z, y] : [x, y]
+      uv[(t + k) * 2] = u
+      uv[(t + k) * 2 + 1] = v
+    }
+  }
+  g.setAttribute('uv', new THREE.BufferAttribute(uv, 2))
+  return g
+}
+
+/**
+ * Turn a geometry's triangles the other way round — after a mirror, which
+ * would otherwise leave every face showing its back.
+ */
+function flipTris(g) {
+  if (g.index) {
+    const ix = g.index.array
+    for (let t = 0; t + 2 < ix.length; t += 3) { const k = ix[t + 1]; ix[t + 1] = ix[t + 2]; ix[t + 2] = k }
+    g.index.needsUpdate = true
+    return g
+  }
+  for (const name of Object.keys(g.attributes)) {
+    const a = g.attributes[name]
+    const n = a.itemSize
+    for (let t = 0; t + 2 < a.count; t += 3) {
+      for (let c = 0; c < n; c++) {
+        const p = a.getComponent(t + 1, c)
+        a.setComponent(t + 1, c, a.getComponent(t + 2, c))
+        a.setComponent(t + 2, c, p)
+      }
+    }
+    a.needsUpdate = true
+  }
+  return g
+}
+
+/**
+ * THE MIRRORED SINGLE FLY — "u will have to create a new mirrored model ...
+ * if someone has chose 6 fly quantity, 3 of them would be mirrored, and 3 of
+ * them would be non mirrored". The same fly, mirrored across its length (x),
+ * so its wing points the other way: Fly-1-mirrored.glb, read by the manifest
+ * as the mirrored variant of the Fly of size 1. Built from the same file by
+ * the same steps, mirrored after the turn upright, its faces turned back out.
+ */
+async function buildSingle(file, mirror = false) {
+  const { FBXLoader } = await import('three/examples/jsm/loaders/FBXLoader.js')
+  // It names texture files; nothing here draws them, so none is fetched.
+  THREE.TextureLoader.prototype.load = () => new THREE.Texture()
+  globalThis.window ??= globalThis
+  const b = fs.readFileSync(path.join(SRC, file))
+  const root = new FBXLoader().parse(b.buffer.slice(b.byteOffset, b.byteOffset + b.byteLength), '')
+  root.updateMatrixWorld(true)
+  const out = new THREE.Group()
+  out.name = 'Fly'
+  const problems = []
+  let tris = 0
+  root.traverse((o) => {
+    if (!o.isMesh || !o.geometry?.attributes?.position) return
+    let g = o.geometry.clone()
+    g.applyMatrix4(o.matrixWorld)
+    g.rotateX(Math.PI / 2)
+    if (mirror) { g.scale(-1, 1, 1); flipTris(g) }
+    for (const k of Object.keys(g.attributes)) if (!['position', 'normal', 'uv'].includes(k)) g.deleteAttribute(k)
+    const isWing = materialNameOf(o) !== 'Metal'
+    // THE WING'S UVs, AT TRUE SCALE. The file stretches its unwrap to fill
+    // 0..1 each way — 633 mm one way, 505 the other — so cloth laid by it came
+    // out 0.86 by 0.67 of its size (measured: verify's "a metre of wing shows
+    // a metre of cloth"). Re-projected here, each face along its own facing,
+    // one unit of UV to a metre both ways: wingCrop then reads a scale of 1
+    // and the fabric goes on true, as it does on Fly 4 and 8.
+    if (isWing) g = trueScaleUv(g)
+    g = mergeVertices(g, 1e-4)
+    tris += trisOf(g)
+    const mesh = new THREE.Mesh(g, new THREE.MeshStandardMaterial({ name: isWing ? 'FlyWing' : 'FlyHardware' }))
+    mesh.name = o.name
+    mesh.userData.flyWing = isWing
+    out.add(mesh)
+  })
+  const box = (ms) => ms.reduce((bb, m) => bb.union(new THREE.Box3().setFromObject(m)), new THREE.Box3())
+  const wings = out.children.filter((m) => m.userData.flyWing)
+  const hardware = out.children.filter((m) => !m.userData.flyWing)
+  const all = box(out.children)
+  // The ceiling plate: hardware at the very top, as wide as a plate.
+  for (const m of hardware) {
+    const bb = new THREE.Box3().setFromObject(m)
+    const s = bb.getSize(new THREE.Vector3())
+    m.userData.flyCanopy = all.max.y - bb.max.y < 8 && Math.min(s.x, s.z) >= 40
+  }
+  const canopy = hardware.filter((m) => m.userData.flyCanopy)
+  if (!wings.length) problems.push('no wing found (every part was Metal)')
+  if (!canopy.length) problems.push('no ceiling plate at the top of the fitting')
+  if (wings.length && canopy.length && box(wings).max.y >= box(canopy).min.y) problems.push('upside down: the wing is not under its fitting')
+  const s = all.getSize(new THREE.Vector3())
+  if (!(s.x > 550 && s.z > 400 && s.y < 200)) problems.push(`not lying flat: ${s.x.toFixed(0)} x ${s.y.toFixed(0)} x ${s.z.toFixed(0)} mm`)
+  return {
+    out,
+    stats: { before: tris, after: tris, feltBefore: wings.reduce((n, m) => n + trisOf(m.geometry), 0), worstMove: 0, worstName: '-', worstLost: 0, worstLostName: '-', parts: out.children.length, hangs: 1 },
+    problems,
+    name: mirror ? 'Fly-1-mirrored.glb' : 'Fly-1.glb',
+  }
+}
+
 async function main() {
   if (!fs.existsSync(SRC)) { say(`no Fly folder at ${SRC}`); return [] }
-  const files = fs.readdirSync(SRC).filter((f) => /\.fbx$/i.test(f)).sort()
-  if (!files.length) { say('no Fly models to build'); return [] }
+  // Fly-4, Fly-8: the Fly sets. The folder holds other supplied models now —
+  // the single fly, built below, and a set of pebbles not yet used — which
+  // this simplifier would refuse, and refusing one writes nothing.
+  // `--single`: the single fly alone, leaving the two sets' builds as they are.
+  const onlySingle = process.argv.includes('--single')
+  const files = onlySingle ? [] : fs.readdirSync(SRC).filter((f) => /^Fly-\d+\.fbx$/i.test(f)).sort()
+  if (!files.length && !onlySingle) { say('no Fly models to build'); return [] }
 
   const results = []
   for (const file of files) {
     const r = await build(file)
     results.push({ file, ...r })
+  }
+  if (fs.existsSync(path.join(SRC, SINGLE_FLY))) {
+    results.push({ file: SINGLE_FLY, ...(await buildSingle(SINGLE_FLY)) })
+    results.push({ file: `${SINGLE_FLY} (mirrored)`, ...(await buildSingle(SINGLE_FLY, true)) })
   }
 
   // Nothing is written unless EVERY model passes. A half-built folder where one
@@ -375,7 +521,7 @@ async function main() {
     const glb = await new Promise((res, rej) => {
       new GLTFExporter().parse(r.out, res, rej, { binary: true })
     })
-    const name = `${path.basename(r.file, path.extname(r.file))}.glb`
+    const name = r.name ?? `${path.basename(r.file, path.extname(r.file))}.glb`
     fs.writeFileSync(path.join(OUT, name), Buffer.from(glb))
     const s = r.stats
     say(`  ${r.file}  ->  simplified/${name}`)

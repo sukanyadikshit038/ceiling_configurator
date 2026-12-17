@@ -14,6 +14,8 @@ npm run verify    # 2093 headless assertions over the domain layer
 npm run manifest  # rebuild the asset catalogue by hand — the API also does it on start and on change
 npm run build
 npm run share     # a public https link to a production build, through a Cloudflare tunnel — see "Sharing a link"
+npm run upload-files   # the models and textures to S3 — a dry run; add -- --go to upload. See "Deploying to S3"
+npm run deploy         # a release of the app to S3 — a dry run; add -- --go to upload
 ```
 
 The dev server runs under `/ceiling/` on purpose: it mirrors production
@@ -22,9 +24,38 @@ page after the first CloudFront deploy.
 
 ## Accounts
 
-The app is behind a sign-in. `npm run dev` starts the API and the dev
-server together; `npm run dev` on its own still works, but every request to
-`/api` will fail and the login form with it.
+**The configurator opens for anybody; an account is only for saving.** It was
+behind a sign-in. Asked for as "lets go with no password login for now", and
+decided with the user as *open, sign in to save*:
+- **Designing, downloading and Copy link need no account.** Anybody with the
+  address goes straight in.
+- **Save draft is in the bar for everybody.** Signed out, a press opens the
+  sign-in box (`ui/SignIn.jsx`) saying *Sign in to save this ceiling to your
+  drafts*. Once signed in, the box goes and the draft's name box opens as if
+  Save draft had been pressed again, so nothing is pressed twice.
+- **Signed out, the account button's place says Sign in**, in the bar and on
+  the product screen. Nothing is shown there until the server has said who
+  this is, so a signed-in person never sees Sign in flash into an avatar.
+- **The box** is over everything, the product screen included, with
+  everything behind it inert and the keyboard shortcuts stood down (Delete on
+  its focused link would otherwise remove the selection). Escape, the × or a
+  click beside it closes it, and the ceiling is exactly as it was; not while a
+  request is out. It is the same form as before: one for signing in and
+  signing up, the password kept across the swap.
+- **Signing out leaves the app open**, with the ceiling as it was, and closes
+  the drafts screen if it was up, since that is the account's.
+- **There is still no password reset**: the server has no way to send email.
+
+`npm run dev` starts the API and the dev server together. `npm run dev:web`
+on its own still works, but every request to the API will fail: the catalogue,
+and with it every product, and signing in.
+
+**The API is at `/ceiling/api`**, under the app's own path, as it will be in
+production (DEPLOY-CEILING.md, section 1): on the shared domain a root `/api`
+belongs to the whole site. `src/lib/api.js` is the one place the app says so;
+Vite proxies `/ceiling/api` to the API in development. The API answers `/api`
+as well, for anything still calling it there (the test suites log in that
+way).
 
 ```
 server/passwords.mjs   scrypt, and nothing about hashing written by hand
@@ -49,16 +80,13 @@ browser storage. Anything gated on data the server holds will be checked on
 the server; the copy in `lib/auth.js` only ever decides what is worth
 drawing.
 
-**The sign-in wears the same wordmark**, at 22px over the product name, rather
-than the name typeset in the app's own font — it is the first thing anybody
-sees of the product, so it should be the brand and not an approximation of it.
-It picks between the two brand files by exactly the rule the bar uses, and
-reads the theme from the store rather than assuming light: the theme is not
-persisted, so a reload does arrive at the door on the house theme, but signing
-out without reloading does not, and that door would have had an invisible logo
-on it.
+**The sign-in box wears the same wordmark**, at 20px over the product name,
+rather than the name typeset in the app's own font. It picks between the two
+brand files by exactly the rule the bar uses, and reads the theme from the
+store rather than assuming light: the theme can be switched before the box is
+opened, and the dark ink of the logo would vanish on the dark theme.
 
-**Right after signing in, a product screen** comes up over the configurator
+**On arriving, a product screen** comes up over the configurator
 (`ui/ProductLanding.jsx`). It holds five cards, one per product: Baffles, Ceiling
 Tiles, Clouds, Fly and Pebble, in the product list's order. Each shows a room
 view and the product's name and range.
@@ -87,14 +115,19 @@ view and the product's name and range.
   (`chooseProduct` → `setProduct`), and the screen goes. The ceiling is left
   as it is.
 - **Decided with the user:**
-  - it comes up only right after signing in through the form. A reload while
-    still signed in goes straight to the configurator;
-  - the logo in the top bar opens it again, marking the current product;
+  - it comes up on arriving: signed out, on an empty ceiling, and not
+    following a shared link (`main.jsx`). It used to come up right after
+    signing in, while signing in was the way in. Signing in mid-work does not
+    bring it up over the work, and a reload while signed in, or with a ceiling
+    picked up from last time, goes straight to the configurator;
+  - the logo in the top bar opens it again, marking the current product. A
+    house beside it, added as a Home button, was taken off again ("remove
+    the home button"); the logo is as it was;
   - there is no skip; a product is picked.
 - **The account button, top right**, as in the bar, asked for as "landing
   page should have the user icon on the top right too, so that they can
   access their drafts from there". It is the bar's own button and menu (who
-  you are, Drafts, Sign out). The menu is portalled over the screen. Drafts
+  you are, Drafts, Sign out), or Sign in when signed out. The menu is portalled over the screen. Drafts
   from here comes back here, not to the ceiling, so the drafts are no way
   round choosing a product. Opening a draft is a way in, though, because a
   draft brings its own product.
@@ -142,8 +175,16 @@ ringed: "can we have a live preview of the model being built here"; then
   sets"), which is what the next click lays down. It's built by the same code
   the ceiling's sets are, so it has the same geometry, finish and rods. It
   changes as each field does: more fins, another colour, a deeper drop. All
-  five products. With a Runs X × Y of more than one it shows one and says
-  *One of 2 × 3 on a click*.
+  five products. With an X × Y of more than one (clouds, Fly, Pebble) it
+  shows one and says *One of 2 × 3 on a click*.
+- **A baffle run lies the way it will on the ceiling,** as asked: "vertical
+  horizontal direction needs to be visually represented in the product view,
+  right now, either its horizontal or vertical, it looks the same". The run
+  is turned by its Direction just as a placed run is, under a camera that
+  stays where it is, so choosing Horizontal swings it a quarter round in
+  front of you. A note on the view names it (*Vertical run*, *Horizontal
+  run*) once Direction is answered. The suspension ruler turns with the run
+  and stays at the front fin's end.
 - **Live from the first answer,** as asked: "as soon as you select a model,
   it appears without color if not selected any color, so it should appear
   live wherever possible". Decided with the user:
@@ -153,7 +194,8 @@ ringed: "can we have a live preview of the model being built here"; then
     1200 where its shape comes in it, else its middle size. A Fly is drawn at
     its first size, and a tile block at its usual size and grid.
   - **No colour yet** is a plain light grey, on the product's faces only (its
-    rods, rails, grids and fixings, and a Pebble's white edge, keep theirs),
+    rods, rails, grids and fixings, and the soft white edges of a Pebble or
+    a cloud, keep theirs),
     with *No colour yet* on the card.
   - **Which question is next** shows at the bottom, and the header names the
     product until the set is complete.
@@ -185,7 +227,8 @@ ringed: "can we have a live preview of the model being built here"; then
   fades and minimizes". In use means:
   - the pointer or keyboard focus in the sidebar, where its questions are;
   - on the card itself, looking or dragging to turn;
-  - or the set being built changing, from an answer, a key or a preset.
+  - or the set being built changing, from an answer, a key, another product
+    or Reset settings.
 
   Three seconds out of use, it **rests**: it fades as it slides back into the
   sidebar, both over 0.7 s, and leaves its **Product view** tab on the edge.
@@ -193,17 +236,25 @@ ringed: "can we have a live preview of the model being built here"; then
   sidebar, any change to the set, or a click on the tab brings it out again
   (0.3 s). The pointer crossing the tab doesn't, since the tab sits on the
   edge between sidebar and ceiling. Resting, it draws no frames.
-  - **A fold by hand** is remembered, as before, and stays folded however
-    the sidebar is used, until its tab is clicked.
+  - **A fold by hand** stays folded however the sidebar is used, until the
+    set next changes or its tab is clicked. It isn't remembered: every visit
+    starts with the card out.
   - `IDLE_MS`, `FADE_MS` in `ui/BuildPreview.jsx`.
+- **It comes back out by itself,** as asked: "the product view is not opening
+  automatically in many scenarios, fix that". Walking each one with a mouse
+  found it stayed in after a product was picked on the start screen, after
+  the editor closed, after Preview, and for good once folded by hand (the
+  fold was written down per viewer and outlived every visit). Now it comes
+  out when the start screen or the sign-in box goes, when the editor closes,
+  when Preview ends, and whenever the set changes, a hand fold included.
+  Then it rests again three seconds later unless it's in use, as above.
 - **Always there, folding sideways:** asked for as "when it collapses, it
   should collapse horizontally towards the sidebar instead of vertically".
   The chevron slides it back into the sidebar, clipped at its edge so it
   goes in rather than over it. A slim **Product view** tab is left on the
   edge where it went in, and clicking it pulls the card out again. Nothing is
-  drawn while it's in. Folded or open is remembered per viewer, like the
-  BOM's. It goes into the sidebar in Preview and while the editor is open,
-  tab and all, as the product card goes.
+  drawn while it's in. It goes into the sidebar in Preview and while the
+  editor is open, tab and all, as the product card goes.
 - **Its height:** its view is 300 px tall where there is room, less on a
   short window (never under 140 px), so it stops short of the BOM lines at
   the bottom of the same edge.
@@ -272,7 +323,8 @@ under the same container when you click your profile").
     A ceiling that is exactly a draft is recognised as one after a reload, or
     on another computer.
 - **The API**, signed in or 401, and only ever the account's own drafts: one
-  saved by somebody else is "no such draft", like one that never existed.
+  saved by somebody else is "no such draft", like one that never existed. The
+  app calls these under `/ceiling/api` (see Accounts); `/api` is the same.
   ```
   GET    /api/drafts              the list, newest first — no documents, no pictures
   POST   /api/drafts              { name, doc, brush, background, thumb }
@@ -413,6 +465,13 @@ each into `assets/textures/clouds/cloud-series/previews/`: 64 in all, about
 - **When the assets move to a bucket,** `previews/` goes with the rest of
   the folder.
 
+**The Statement Solution pictures** (`node scripts/shoot-statements.mjs`, with
+the dev server running) go in `assets/previews/statement/fly/` and
+`assets/previews/statement/pebble/`, one WebP per design. That is 27 in all,
+363 KB, of each Fly and Pebble design seen from below. The View in detail of
+a Fly's or Pebble's Statement Solution loads them; see *View in detail, each
+design seen from below*.
+
 **The Pebble's Statement Solution** (`python scripts/build-pebble-statement.py`).
 The supplied "Statement Solution (Fly & Pebble Series)", renamed
 `assets/textures/pebble/statement_solution/`, is 14
@@ -516,10 +575,10 @@ manifest the API serves as `/api/catalog/pebble-statement`:
     Sets spread front to back are a column and get their left edges, centres
     or right edges lined up. It picks whichever moves them least, onto the
     line where most of them already are. A note under the bar says which.
-  - The selection's editor (the pencil) has a **Line up** panel: Auto align,
-    plus the six edges by name. These work like a drawing program's Align:
-    Left puts every left edge on the leftmost, and Centre puts every centre
-    on the middle of the selection.
+  - The selection's editor (the pencil) had a **Line up** panel too (Auto
+    align and the six edges by name). It was removed, as asked: "remove
+    alignment from edit modal when grouped together". Auto align stays on the
+    selection bar.
   - Only the line moves; nothing is spread out along it. A line that would
     put one set on another, an obstruction or off the ceiling is refused, and
     the note says why (Auto align tries its next-best line first). One undo
@@ -542,14 +601,41 @@ manifest the API serves as `/api/catalog/pebble-statement`:
   u add a slider for suspension height"). A placed Pebble, Fly or baffle set's
   editor shows the height as a slider over the box, the way the cloud's always
   was: drag it and the set rises or falls in front of you, or type an exact
-  number in the box. One drag is one undo step. The sidebar keeps the box
-  alone. (`HeightStepper` in `ui/bits.jsx`.)
+  number in the box. One drag is one undo step. (`HeightStepper` in
+  `ui/bits.jsx`.)
+  - **The sidebar too,** now: "make the suspension on the sidebar a slider".
+    `HeightStepper` is the slider over the box everywhere, so a baffle set's,
+    a Fly's and a Pebble's Suspension height in the left sidebar (and the
+    right-hand panel) can be swept. On baffles, the product view's ruler
+    follows it as you drag. The cloud's was a slider already.
 - **One pebble or wing can be turned on its own** ("can we make the pebble's
   and fly's set's individual pebble and fly rotatable - both horizontally and
   vertically"), then in more than one direction with handles like Fusion's
   Move/Copy ("for the tilting functionality, can u use fusion as a reference").
   Three angles: **Tilt X** tips it front to back, **Tilt Z** side to side
-  (each ±45°), and **Spin** turns it about where it hangs (0–359°).
+  (each ±30°), and **Spin** turns it about where it hangs, all the way round
+  (0–359°).
+  - **The tilt limit** was ±45°. Then: "blue and red line can only tilt 30
+    degrees, green can 360". Dragging a handle, typing in a box, or loading
+    a saved design all hold Tilt X and Tilt Z at ±30°; an older design
+    turned further comes back at 30° (`PIECE_TILT_MAX` in
+    `lib/pieceTurns.js`).
+  - **30° is measured from the ceiling.** "it looks more than 30 degree, are
+    u taking the right plane of reference?" It wasn't: each angle was
+    counted from how the piece hangs in its model, so:
+    - a Fly wing, which already leans 6.4°, went to 36.4°;
+    - with both tilts at 30°, any piece sloped 41.4° (a Fly wing 46.4°).
+
+    Now the panel's face is held to 30° from the ceiling, its own lean and
+    both tilts counted (`PIECE_SLOPE_MAX`, `slopeOf`, `heldAngle`).
+    - A tilt stops at the nearest whole degree that keeps the face within
+      30°. A Fly wing tips 23° the way it leans and 30° the other way;
+      with Tilt Z at 20°, Tilt X goes to 22°.
+    - The drag's angle box and the angle panel both show how far the face
+      slopes from the ceiling.
+    - Each piece's face is measured when its model loads (`normal` on its
+      outline; `lib/pieceBase.js`).
+    - Spin never changes the slope; it stays free all the way round.
   - **On the ceiling: double-click a pebble or wing.** Fusion's handles come
     up on it: a short arc for each angle in its colour (Tilt X red, Tilt Z
     blue, Spin green) with a round handle in the middle, on the side facing
@@ -567,11 +653,37 @@ manifest the API serves as `/api/catalog/pebble-statement`:
     - The drag goes on. Let go red and the piece is back where the drag
       began, with no undo step left behind. Back out of the red before
       letting go and it is kept.
-    - It is **swept**: tipped on right through a rail, the piece stays red
-      on the far side.
+    - **Only where it is when let go counts.** Turned on past a rail until
+      it is clear again, it stops being red, and let go there it is kept.
+      Asked for: "while holding it, i turn it more and now its not hitting,
+      but when i leave it, it will still return to the position because we
+      hit the hardware previosly while we were holding it, we dont want
+      that". Before this, the test was swept: a piece turned through
+      anything stayed red for the rest of that drag.
     - **Typed angles are not tested.**
+    - **The piece is tested as its real shape:** its convex hull in 3D, the
+      wing or pebble itself. Before, it was its outline seen from above,
+      stretched from its lowest point to its highest. That wrongly reported
+      touches: "even tho it can rotate, its very limited, even tho the
+      fly/pebble is not touching any hardware it says its touching", with a
+      photo of real Flys overlapping without touching.
+      - A Fly wing hangs 6° off level, so its old box was 81 mm deep around a
+        39 mm panel.
+      - A pebble is cushion-shaped, thinner at its edge than in the middle.
+      - So rails, rods and neighbours 13–60 mm clear were called touching.
+        Measured on a Fly 4 and a Pebble: 32 of 38 stops weren't real. Now
+        all 36 are, at a gap of 0–3.3 mm.
+    - **How far they turn now** before something is really in the way,
+      measured per piece:
+
+      | | Tilt | Tilt Z | Spin |
+      |---|---|---|---|
+      | Fly wing | 5–17° (was 3–6°) | 24–27° (was 11–12°) | −30°, into the next wing |
+      | Pebble | mostly free | 14–24° (was 11–17°) | mostly free |
+
     - `lib/turnClash.js` does the test; `three/turnClash.js` gathers what is
-      near the piece when the handle is pressed.
+      near the piece when the handle is pressed, and builds each piece's
+      solid (three's `ConvexHull`).
   - **The same angles as boxes** in a small panel under the selection bar,
     each with its handle's colour, with **Done**. **Escape** or Done takes the
     handles off and leaves the set selected; any other selection, the editor,
@@ -971,26 +1083,119 @@ That watcher now covers **everything the builder reads**. The dev server's only
 watched some model folders, so a new printed tile, cloud or Fly model sat on
 disk unlisted until something restarted.
 
-### Moving the files to S3
+### Deploying to S3
 
-Planned, not done. When the bucket exists:
+The whole plan is `DEPLOY-CEILING.md` at the top of the repository. In short:
+one CloudFront distribution for `configurator.univicoustic.com`, shared with
+the wall configurator; the ceiling app at `/ceiling/`, its models and textures
+at `/ceiling/files/`, its API at `/ceiling/api/`. One origin, so no CORS.
 
-1. Upload `assets/` to it, keeping the folder layout.
-2. Build the frontend with `VITE_ASSET_BASE` set to the bucket's URL. That is
-   the only place the frontend says where files are (`src/lib/assets.js`).
-3. **Give the bucket a CORS rule** allowing `GET` and `HEAD` from the app's
-   origin. Not optional: a texture handed to WebGL, or an image drawn into the
-   tile-thumbnail canvas and read back, from another origin without CORS is
-   refused by the browser. The one image the app creates by hand already asks
-   for CORS, so nothing else in the code has to change.
-4. The catalogue stays on the API — a bucket cannot build anything — so the API
-   still needs a copy of the files to measure. Point `ASSET_DIR` at it.
+**The bucket is `univicoustic-ceiling`** (`ap-south-1`, private, created 23
+November 2026), holding the app under `ceiling/` and the files under
+`ceiling/files/`. Database backups go to `univicoustic-ceiling-backups`.
+Nothing is served from them yet: CloudFront is not set up.
 
-Or keep one origin: serve the bucket at `/assets/*` on the same CloudFront
-distribution as the app and `/api/*`, and step 3 goes away.
+**`npm run upload-files`** puts exactly the files the app loads there: 686
+files, 773 MB, of the 2.4 GB asset folder (`scripts/upload-files.mjs`).
+- **Uploaded:** the models the catalogue lists, except the room (it cannot be
+  picked); `textures/` without the Pebble print sources; the tile previews;
+  the web copies of the product pictures; the two Colour Core lists.
+- **Left behind:** `fixed_presets/`, `helper/`, `inspiration/`, the
+  product pictures as supplied, `textures/pebble/statement_solution/`, and the
+  FBX originals the catalogue does not list.
+- **A dry run unless `-- --go`**: it lists what would go up, compares that with
+  what should, and with what the bucket already holds, file by file and size
+  by size. With `--go` it is an `aws s3 sync`, so only what changed goes up,
+  with a day's cache.
+- **The two catalogue lists in `textures/ceiling-tiles/`** always show as
+  "would upload": the API rewrites them with a new time whenever it rebuilds
+  the catalogue, and only that time changes.
+
+**`npm run deploy`** is a release of the app (`scripts/deploy-app.mjs`).
+- It builds with `VITE_ASSET_BASE=/ceiling/files` into `dist-release/`, not
+  `dist/`, which `npm run share` serves.
+- It uploads the hashed JavaScript for a year, the rest for a day, and
+  `index.html` uncached, then clears CloudFront's copy of `index.html` when
+  `CEILING_DISTRIBUTION_ID` is set.
+- **It never deletes**: the models live under `ceiling/files/` in the same
+  bucket, so a sync of `ceiling/` with `--delete` would remove every one of
+  them. And a tab opened before a release still asks for that release's
+  files.
+- A dry run unless `-- --go`.
+
+Both use the AWS CLI's own credentials (`AWS_PROFILE` picks a profile), and
+`CEILING_BUCKET` overrides the bucket. Neither reads or stores a key.
+
+**The catalogue stays on the API**: a bucket cannot build anything, so the
+API still needs a copy of the files to measure (`ASSET_DIR`). Where it is
+built in production is still open (DEPLOY-CEILING.md, 6.6).
 
 The builder needs the frontend's `node_modules` (it measures models with
 three.js), so the machine the API runs on needs `app/` installed too.
+
+### The chooser at the domain's root, and the wall at `/wall`
+
+Asked for: "can we have the wall configurator route be /wall and ceiling be
+the usual /ceiling", and at the root "a small chooser page". The plan is
+section 14 of `DEPLOY-CEILING.md`. It moves the live wall app, so its owner
+does that half; this side's half is done.
+
+**`home/index.html`** is the page at `configurator.univicoustic.com/`:
+- **Two cards:** Wall Configurator (`/wall/`) and Ceiling Configurator
+  (`/ceiling/`), two to a row and one on a phone. They lift on hover, as the
+  product screen's cards do.
+- **One file, about 14 KB.** The pictures are drawn in SVG: one room, with
+  panels on its back wall in one card and hexagonal clouds hung from its
+  ceiling in the other, in the ceiling app's colours. There are no
+  photographs of the wall panels in this repository, and a photograph beside
+  a drawing would not match.
+- **One small script, the hand-off to the wall app**, which the wall side
+  asked for. Its sign-up tracking reads where a visitor came from, and
+  arriving through the chooser would make every visitor come from the
+  chooser.
+  - **A visitor who reached the page from another site:** the Wall card
+    carries that site's host as `?uv_ref=`.
+  - **A query on the page** (a campaign's `utm_*`, a `?dl=`) is carried on as
+    well. CloudFront normally sends such links straight to `/wall/`, so this
+    is the fallback.
+  - **The Ceiling card is never touched.**
+- **Generated:** edit `home/build.mjs` and run `node home/build.mjs`, which
+  works out the room's perspective and the clouds. To look at it, use
+  `node home/preview.mjs` (http://localhost:4291/), which also serves the
+  wordmark from `/ceiling/brand/` as the live site does.
+- **Beside it,** the root's `robots.txt`, a sitemap listing `/`, `/wall/` and
+  `/ceiling/`, and the Google verification file, carried over from the wall
+  app's root.
+- **`npm run deploy`** uploads them to `home/` in the bucket, never cached.
+  Two CloudFront functions (in the doc) serve them at the root. They send
+  every old wall address on to `/wall/…`, and `/` with a query (a campaign
+  link) straight to `/wall/?…`, keeping the query and the visitor's referrer.
+- **The wall side's questions** about tracking, shared storage, refreshes and
+  Search Console are answered in the doc (14.5). None of the ceiling app's
+  browser storage or cookie names clashes with the wall app's.
+
+**The ceiling app's "Wall configurator" link is `/wall/`** (`TopBar.jsx`). It
+should not go live before the wall app moves, or that link leads nowhere; the
+doc says what to do if it must.
+
+### The API behind CloudFront
+
+In production the API sits behind CloudFront on the shared domain
+(`server/edge.mjs`):
+- **It answers on `/ceiling/api/*`**, and on `/api/*`, the same routes.
+- **With `ORIGIN_SECRET` set, only CloudFront gets in.** CloudFront adds
+  `X-Origin-Verify` with the secret, and a request without it, or with a wrong
+  one, is answered 403 before anything else is looked at. The comparison is
+  constant-time. Unset (local, the test server), nothing is asked.
+- **The login limit counts the visitor, not CloudFront.** Behind CloudFront
+  every connection comes from CloudFront's own addresses, so ten wrong
+  passwords from one person would have locked out everybody on that edge. The
+  visitor's address is read from `CloudFront-Viewer-Address` (IPv4 or IPv6,
+  the port taken off), but only with the secret set: anybody can send that
+  header, so without the secret it is ignored.
+- **The session cookie is `Path=/ceiling`**, so the wall app's pages do not
+  receive it. It was `Path=/`; a cookie from then is cleared on the next
+  sign-in or sign-out, or signing out would leave it behind, still signed in.
 
 ## Sharing a link: `npm run share`
 
@@ -1211,6 +1416,73 @@ reports both** — because the real fix is a corrected re-export:
 `npm run verify` asserts these hold for *every* room in the folder: a believable
 ceiling size and height, centred on the origin, and a usable grid.
 
+### Baffles mapped to the collection sheet
+
+Asked for, on a picture of the baffle collection sheet: "map baffle fields
+according to it". Decided with the user: only the listed heights, and "with
+edge band" is a rename only. Flow kept a range to type in at first; then "the
+75-300 needs to be a button, actually 75 is height of shorter end 300 the
+height of longer end", so it is one profile and one button. At first Box and Embossed
+stayed and the finishes kept their extras; then "remove box and embossed
+baffles option. also the colored blade will have only colored pet panels and
+vmt will only have the wood finished in the series like in the excel" — so
+the two types on the sheet are the only ones, in its finishes alone.
+
+| | VMT Baffles (with edge band) | Coloured PET Blade |
+|---|---|---|
+| **Button** | VMT | PET Blade |
+| **Thickness** | 25 mm HD, 40 mm PET Wool | 12, 25 mm |
+| **Standard** | 25 mm: 100, 150, 200; 40 mm: 150, 200, 250 | 100, 150, 200, 250 |
+| **Tapered** | 100-200, 125-225, 150-300 | 100-200, 125-225, 150-300 |
+| **Flow** | 75-300 (75 shorter end, 300 longer), one button | 75-300 (75 shorter end, 300 longer), one button |
+| **Length** | 1200, 2400, 2780 | 1200, 2400, 2780 |
+| **Finish** | Wood Classic alone: WD-NC-12, 34, 36, 21, 13, 07, 22, 33 | Coloured HD PET alone (Solid Coloured PET) |
+
+- **Names:** the two types are called by the sheet's names. Their buttons
+  use a short one (`short`), since the first word of "Coloured PET Blade"
+  named no product; the whole name is in the button's title and the closed
+  field. VMT's thicknesses are shown by their material, "25 mm HD" and
+  "40 mm PET Wool" (`thicknessLabels`, `baffleThicknessLabel`).
+- **Heights:** the listed heights only, as buttons with no "Other — typed
+  below". **Flow is one button, 75-300:** its one profile, 75 mm at the
+  shorter end and 300 mm at the longer, written `'75-300'` as a taper's are.
+  It was a stepper over 75–300 (`depthRange`, which no shape has now). Its
+  button is a third of the panel wide, like a taper's, and its help says what
+  the two ends are. A set saved at a height no longer offered (a typed 175, a
+  VMT at 80 mm, a Flow at a typed 200) opens at the nearest listed one, by its
+  deepest end; for a Flow that is 75-300, built 300 deep as before.
+- **Lengths:** 1800 is gone from both, so a saved 1800 opens at a length they
+  come in. A new set, and an imported model, open at 2400 now
+  (`OPENING_LENGTH`; it was 1800).
+- **Finishes:**
+  - VMT's Wood Classic is the sheet's eight codes, in the sheet's order
+    (`swatchCodes`, `baffleSwatches`). A VMT saved in another wood opens in
+    the first of them, and the Paint tool won't put another on one and says
+    why. The "Perimeter band" preset wears WD-NC-21 (it wore WD-NC-15).
+  - The Blade's Solid Coloured PET reads "Coloured HD PET" on the Blade alone
+    (`familyLabels`, `baffleFamilyLabel`). Pebble wears the same family under
+    its own name.
+  - **Each type has its one series.** VMT is Wood Classic alone (Designer
+    Textiles and Concrete went) and the Blade Coloured PET alone (Colour Core
+    Fabric and Ombre went); the Series question still shows, with its one
+    answer. **On its own model file too:** the form puts a Blade on its file
+    (`blade-standard` and so on) the moment its shape is picked, and a model
+    set wears its TYPE's finishes (`modelFinFamilies`), not the longer list
+    an imported model had (`MODEL_FIN_FAMILIES`, kept only for a model of no
+    type) — which had offered all five on a Blade. A set saved in a finish that went opens in the type's series, at
+    its first colour, and a single fin's own finish in one is taken off that
+    fin, its other edits kept (`reconcile`). Paint's Custom list no longer
+    names them for baffles.
+  - **The Ombre run preset is a Flow run now** (same key, so a saved ceiling
+    still finds it): Coloured PET Flow blades at 75-300 in Blue Fog, alternate
+    mirrored so the wave reverses, as the fade did. Hidden from the bar since,
+    with the rest of the baffles' presets.
+- **Box and Embossed are withdrawn** (`withdrawn: true` in `BAFFLE_TYPES`):
+  defined as they were, every part of them, and one flag away from coming
+  back, but not offered. The type field lists only VMT and the Coloured PET
+  Blade (`baffleTypesOffered`), and a set saved as either opens as a Coloured
+  PET Blade, Box's model file let go (`reconcile`).
+
 ### Using a baffle model
 
 A file in `assets/models/baffles/` appears in the **Geometry** dropdown, at the
@@ -1256,14 +1528,13 @@ ends stay inside the range, which is what the range means.
 publishes. It is where the stepper starts, not a value written into the spec:
 depth stays a question the staircase asks.
 
-**And it is offered under both names.** Edge to edge is the clear gap the
-workbook quotes; centre to centre is the pitch a setting-out drawing quotes.
-They differ by what one object measures across the run — `acrossUnitMm`, the
-fin's thickness or the model's measured width, which is the same split
-`baffleExtent` makes when it chooses a pitch. Only the gap is stored; the pitch
-is derived through `pitchOf` and written back through `gapOf`, so the two can
-never drift apart and the figure on screen is always the one the scene is built
-to.
+**Edge to edge only.** Spacing is asked as the clear gap the workbook quotes.
+A second box for centre to centre (the pitch a setting-out drawing quotes) sat
+under it for a while, and was taken out as asked: "Remove centre to centre
+spacing input field in baffles". Only the gap is stored. The pitch, the gap
+plus what one object measures across the run (`acrossUnitMm`, the fin's
+thickness or the model's measured width), is still worked out where the
+geometry needs it (`pitchOf`, `gapOf`, `baffleExtent`).
 
 ### Fins inside an imported model
 
@@ -1370,6 +1641,20 @@ Filenames with spaces and brackets are fine; the path is URL-encoded.
   plus *Custom zone — the room itself is unchanged.* when the zone has been
   changed from the room's. A click on a name changes nothing.
 
+  **The camera stays where it is** when the Width, Length or Ceiling height
+  changes, when the zone is reset to the room's, and when a zone change is
+  undone or redone: "dont let the camera move from wherever it is". The
+  ceiling changes under the view, and Home frames it again when you want.
+  - **What moved it:** the camera rig re-framed to Home on every new
+    ceiling, and the orbit's centre was a live prop at 80% of the ceiling's
+    height, so a new Height also put the centre back on the middle of the
+    room.
+  - **Now:** the store asks the rig to hold the view (`viewHeld`, read once)
+    from `_applyZone` and, on undo and redo, from `roomFor` when only the zone
+    changed. The orbit's centre is taken once, at start (`orbitStart` in
+    `three/Scene.jsx`).
+  - **Choosing another room** still frames the view, and so does undoing one.
+
   **The room's geometry never follows the zone.** A zone is an area on the
   ceiling, not a resize of the building. Following it would shrink a procedural
   room's walls while its furniture stayed where it was authored — measured at
@@ -1378,35 +1663,82 @@ Filenames with spaces and brackets are fine; the path is URL-encoded.
   obstructions that no longer fit, reports how many, and one Ctrl+Z restores
   them; the zone is cleared when you change room, because a 15 m zone is not a
   boardroom.
-- **Pick baffle parameters**, in this order:
+
+  **Or drag an edge.** Asked for: "we should be able to increase decrease the
+  size of the ceiling through arrows on the edge of the ceiling. it shouldnt
+  decrease further if it there is a model in ur decreasing path".
+  - **The arrows:** a small, flat red two-headed arrow (an arrow outline with
+    a little thickness, not a round barrel) sits just outside the middle of
+    each of the ceiling's four edges, 22 px on screen whatever the zoom. Its
+    grab area is wider than it, so it is easy to catch. Hover one and it gives
+    the width or length and "drag to resize".
+  - **Dragging:** the edge follows the pointer in 100 mm steps, with the new
+    size beside it. The strip it adds is shaded green, the strip it takes
+    away red. Letting go resizes the ceiling in one undo step.
+  - **It stops at a set.** Coming in, the edge goes no further than the
+    nearest set's footprint on that side, to the 100 mm step short of it. It
+    says "stopped at a product" rather than dropping anything, as the boxes
+    above would. Nor does it go past 3–30 m.
+  - **Nothing you didn't drag moves on screen.** The zone stays centred, so
+    the camera moves by the half it re-centres. Dragging the left or front
+    edge also moves every set and obstruction mark by the same distance, so
+    each stays where it was on the ceiling. The camera rig doesn't re-frame
+    after a drag, nor after a change in the boxes.
+  - **Where they show:** hidden in Preview and from the downloaded plan. In
+    the opening view the far two edges are off-screen; turn or zoom out, or
+    use the cube's Bottom view, to reach them.
+  - **Code:** `ceilingEdgeRange` and `resizeCeilingEdge` in the store;
+    `three/CeilingEdgeHandles.jsx`.
+- **Pick baffle parameters**, in this order, below the ceiling zone and X × Y,
+  which stay at the top. Asked for as "the order of fields for baffles will be
+  — type, shape, thickness, length, height, alternate direction option, and
+  everything after that":
   1. **What the run is:** type (VMT / Blade / Box / Embossed) and shape.
-  2. **Which way it lies:** direction.
-  3. **The fin's thickness and length**, before the spacing, as asked:
-     "thickness and length of the baffle needs to be asked before baffle
-     spacing distance".
-  4. **How it is set out:** fins in the set, and spacing.
-  5. **The fin's face depth** (Baffle height).
-  6. **Its finish:** series, colour, and the pattern (mirroring) for a fading
-     finish.
+  2. **The fin:** thickness, length and height (Baffle height, its face
+     depth).
+  3. **Pattern:** all straight, or alternate mirrored, above the finish.
+     - **On the left panel** it shows for a **Flow (wave) or Tapered** run
+       whatever its finish, and for a finish that fades: where mirroring does
+       something you can see. Asked for: "Alternate Mirrored Option needs to
+       be activated and placed in the side bar for the wave and the tapered".
+     - **On a wave or taper it turns every other fin half round**, so the
+       wave or taper runs one way, then the other (`shapeMirrors` in
+       `lib/catalog.js`). It does this on runs drawn from the model files, as
+       every VMT and Blade set is, and on the catalogue's own geometry, for
+       VMT as well as Blade.
+     - **Elsewhere it mirrors the finish only.** That covers a Standard fin,
+       which looks the same either way round, and an imported model, whose
+       own profile may be curved.
+     - **Why it looked dead before:** on the model files it only ever flipped
+       the finish, so on a plain-coloured wave it did nothing you could see.
+  4. **Which way it lies:** direction.
+  5. **How it is set out:** fins in the set, and spacing. The spacing still
+     comes after the fin's thickness and length, as asked before: "thickness
+     and length of the baffle needs to be asked before baffle spacing
+     distance".
+  6. **Its finish:** series and colour.
   7. **Suspension height**, last, because it is optional.
 
-  This applies the 6 September meeting's rule for ceiling tiles ("that
-  finishes all of your technical stuff. Now it comes to the product"), agreed
-  with the user, with the spacing set against the fin it separates:
-  - **Centre-to-centre spacing** is the gap plus the fin's thickness, so with
-    the thickness already chosen it shows the moment a gap is.
+  It was direction first, then thickness and length, the set-out, the height,
+  and the finish with the pattern; the rule below still holds. It began as the
+  6 September meeting's rule for ceiling tiles ("that finishes all of your
+  technical stuff. Now it comes to the product"), agreed with the user, with
+  the spacing set against the fin it separates:
+  - **Spacing** is set against the fin it separates, so it waits for the
+    thickness. (It used to show a centre-to-centre figure as well, which
+    needed the thickness; that box has been taken out.)
   - **The ceiling-fit limits on count and spacing** depend on the fin and on
     each other. On the left panel, a count or spacing that no longer fits
     (the count raised after the spacing, or the fin changed afterwards) is
     brought down to what does, in step with the "Limited by the ceiling"
     warning, so Place never silently refuses.
 
-  The set editor keeps its finish at the top, beside the fin picker, because
-  the finish is the one thing a single fin can have of its own. Its
-  "Dimensions & run" panel follows the order above.
+  The set editor keeps its finish at the top. Its "Dimensions & run" panel
+  follows the order above. (A fin picker and a fin's own suspension height
+  were here too, until single-fin editing was removed: see **No single fin**.)
 
   **Baffle height has a default**, given in its turn: it stays locked until
-  shape, direction, thickness, length and spacing are chosen, and then
+  shape, thickness and length are chosen, and then
   opens already set to the published size nearest a twelfth of the length —
   1200 → 100, 1800 → 150, 2400 → 200, 2780 → 200 — which can be changed like
   any other answer. One you choose yourself is never replaced. Every baffle opens at 1800 mm, imported models
@@ -1419,14 +1751,17 @@ Filenames with spaces and brackets are fine; the path is URL-encoded.
 
   **VMT is drawn on Blade's models, plain. Blade has the white top edge.**
   VMT has no model files of its own, so it is drawn on Blade's
-  (`modelsFrom: 'blade'` in `BAFFLE_TYPES.vmt`). It is finished on every side,
-  as its name says ("all sides VMT").
+  (`modelsFrom: 'blade'` in `BAFFLE_TYPES.vmt`). It is finished on every side.
+  It was called "VMT Baffles (all sides VMT)"; it is "VMT Baffles (with edge
+  band)" now, as the baffle collection sheet names it, a rename only (see
+  *Baffles mapped to the collection sheet*).
   - **Shapes:** the same three as Blade: Standard, Tapered and Flow.
   - **Sizes and finishes are VMT's own:**
-    - 25 / 50 / 80 mm thick;
-    - Standard's heights by thickness (100–200, 150–250, 200–300);
+    - 25 mm HD and 40 mm PET Wool (was 25 / 50 / 80 mm);
+    - Standard's heights by thickness (100/150/200 and 150/200/250);
     - Tapered and Flow take Blade's profiles, because VMT publishes none;
-    - Wood Classic, Designer Textiles, Concrete and Signature Ombré;
+    - Wood Classic alone, the sheet's eight codes (Designer Textiles and
+      Concrete went too, and Signature Ombré before them; see below);
     - the catalogue's 50–200 mm spacing.
   - **VMT's finishes come from the handoff** in
     `assets/textures/baffles/vmt/PANEL_URLS_HANDOFF.md`:
@@ -1440,7 +1775,19 @@ Filenames with spaces and brackets are fine; the path is URL-encoded.
       - Until a panel arrives, the fin shows a plain stand-in colour.
       - Both are cut from the panel at true scale, model fin or not
         (`cutToScale`).
-    - **Signature Ombré** is the 55 colours (BL-01 … YL-05), drawn with the
+    - **Signature Ombré: no longer offered.** Asked for: "remove signature
+      ombre finish from baffles". VMT was the only type that offered it, and
+      its finish list no longer does (`BAFFLE_TYPES.vmt.families`), so
+      neither the Series dropdown nor the paint panel shows it. The family
+      and the code that draws it are kept, as described below.
+      - **A saved VMT set in it** opens in VMT's first finish, Wood Classic,
+        in a real wood colour and with no blend (`reconcile`). This is the
+        same fallback a withdrawn finish has on an imported model.
+      - **The Ombre run preset**, which was a Signature Ombré VMT, became a
+        Colour Core Ombre Blade (Blue Fog), and is a Coloured PET Flow run
+        now, since the Blade is Coloured PET alone (see *Baffles mapped to the
+        collection sheet*).
+    - **Signature Ombré** (as it was) is the 55 colours (BL-01 … YL-05), drawn with the
       handoff's own fade (`ombreStops`). It runs once along the fin, from a
       pale tint (22% colour) to the full colour.
       - **Both sides match.** Every point along a fin is the same colour on
@@ -1462,12 +1809,13 @@ Filenames with spaces and brackets are fine; the path is URL-encoded.
     files it is two up-facing triangles, exactly length × thickness. From
     below it is out of sight; from the side it is a white line along each
     fin. VMT, Box and Embossed have none.
-  - **Named and ordered as VMT,** for example *VMT Baffles (all sides VMT) ·
+  - **Named and ordered as VMT,** for example *VMT Baffles (with edge band) ·
     Standard*, never as the Blade file it is drawn with.
 
   **Box is drawn on its own model**, on the same footing as VMT
   (`modelsFrom: 'box'`): Box's sizes, finishes, run and order line, with the
-  shape from the file.
+  shape from the file. (Box is withdrawn now, not offered, but kept whole: see
+  *Baffles mapped to the collection sheet*.)
   - **The supplied file** (`assets/models/baffles/Box/box.fbx`) is a whole
     installation: 19 MB, 973,321 triangles, in centimetres. Besides the eight
     panels it has cross rails, twelve 76,000-triangle rods and a loose bolt.
@@ -1505,7 +1853,8 @@ Filenames with spaces and brackets are fine; the path is URL-encoded.
       - The least drop is what the fittings need, 59 mm on a 150 mm fin
         (`railHangerMinDrop`).
       - The supplied rods were one length, 257 mm, the file's one drop.
-    - **Isolate:** a single fin is shown without the rails.
+    - **Isolate:** a single fin was shown without the rails (Isolate no
+      longer offers a single fin: see **No single fin**).
   - **The catalogue reads a type's `simplified/<shape>.glb`** wherever it is
     there and not older than the file it was built from. Delete the folder
     and the original is read again.
@@ -1544,7 +1893,9 @@ Filenames with spaces and brackets are fine; the path is URL-encoded.
 
   They were fixed 24 or 28 px squares, nine or ten to a line. Two exceptions:
   - **The five Designer Textile weaves** sit on one row, a fifth each. At
-    44 px they had wrapped four and one.
+    44 px they had wrapped four and one. For clouds they are three to a row
+    now, about twice the size (see *Cloud Designer Textiles by colour
+    family*).
   - **A 2:1 tile chip** (a 1200 × 600 panel) kept its 74 × 36 px at first,
     since five to a row would have made it smaller.
 
@@ -1579,6 +1930,22 @@ Filenames with spaces and brackets are fine; the path is URL-encoded.
     - Colour Core's Structure pictures and the cloud Design pictures, already
       larger;
     - the old `TextilePicker`, which nothing uses.
+- **Reset settings,** at the right of the product panel's header (Cloud,
+  Ceiling tiles, Fly, Pebble, or Defaults for new sets): "Add an option to
+  reset settings, like reset to nothing, but DOESNOT clears up the ceiling".
+  - **What it does:** it blanks every answer in the form, as the product
+    starts (`resetBrush` in the store, `emptyParamsFor`), and the form starts
+    again from its first question.
+  - **What it leaves:** everything placed, the ceiling zone, the selection,
+    the undo history and the view. Clear all, in the top bar, is still what
+    empties the ceiling.
+  - **Undo:** the form's answers aren't in the undo history, so the reset
+    leaves a note, "Settings reset. The ceiling is unchanged. Undo", which
+    puts them back (`restoreBrush`). It goes after ten seconds, on another
+    product, or once an answer is given, since Undo would then overwrite it.
+  - **Off** while nothing is chosen yet.
+  - **A batch of single flies part-placed** asks first, as changing product
+    does.
 - **The sidebar's form for a new set asks one question at a time** (`Steps`
   in `ui/bits.jsx`). Each question is a section: a header with its label and,
   once answered, its value, such as *Shape · Standard*.
@@ -1659,18 +2026,78 @@ Filenames with spaces and brackets are fine; the path is URL-encoded.
 - **Place** by clicking the ceiling. Sets snap to 300 mm cells and centre on the
   cursor; a green/red ghost shows whether the footprint fits before you commit.
   Overlapping placements are rejected.
+  - **Changing the sidebar's form turns Place on,** as asked: "ON the place
+    mode automatically whenever u change something on the sidebar".
+    - Any answer in the product's form, the X × Y included, puts the tool on
+      Place. It lets the selection go (as Place does) and closes an editor
+      left open on a placed set.
+    - Opening or closing a section doesn't count. Only a change does.
+    - `answer` in `ui/LeftPanel.jsx`.
 - **Move** by dragging, or nudge one cell at a time with the arrow keys. A drag
   is one undo step, not one per cell crossed.
-- **Edit with the pencil.** Hover over a placed set and a chip appears on it:
-  a pencil, its name and the design code of what it wears — *Hexagon cloud
-  1200 · CL-04 Blue*, *Univic Strip 600 × 600 · Alpine Frost*, *WD-NC-05 +
-  PF-NC-08* for a veneer tile, with *+1* when a block has an accent tile in it.
-  Click **the pencil** and the editor opens **as a modal**, beside the set rather
-  than on top of it, so every change is visible as it is made. Only the pencil:
-  the name and code are a label that lets the pointer through, so a click or a
-  drag on them is a click or a drag on the set underneath. The **pencil** sits
-  on the middle of the set, with the label running off to its right. The middle
-  of a set is always inside its outline on screen, so the pencil can be reached
+  - **Several selected move together:** "if multiple are selected, they will
+    move together". Select them (Shift-click, or drag a box), then drag any
+    one of them, and the lot moves by one distance, grouped or not.
+  - **How:** a press on one of several selected keeps them all (`select`'s
+    `press`, which every product's set passes on pointer-down). The drag then
+    takes everything selected (`dragSet`, moved by `moveItems`, on the
+    coarsest snap step among them, the ceiling edge holding).
+  - **Let go somewhere taken** by a set not selected, the lot goes back
+    together.
+  - **A click, not a drag,** on one of them still picks it out alone when it
+    is let go.
+  - **Alt-click** singles one out at once, as before.
+- **The product view is supersampled.** "these pixels are getting distorted":
+  on a 1x or 125% screen the sidebar's product view was drawn at about the
+  screen's own pixels (`dpr` [1, 2]), and its suspension wires — under a
+  pixel wide at that size — broke into dashes, the fins' edges into steps. It
+  draws at twice the screen's pixels at least, three at most (`PREVIEW_DPR`
+  in `three/BuildPreviewView.jsx`), shrunk to fit: 638 × 598 behind a
+  319 × 299 card. Still antialiased. Cheap at that size; the main view is
+  unchanged.
+- **A zoomed-in pop on a swatch.** "when we hover over colors or prints a
+  zoomed in pop on hover should appear on it". Rest the pointer on any colour
+  or print — a baffle's wood or PET, a Colour Core colour, a Designer Textile,
+  a cloud's colour or design picture, a tile's veneer, perforation or print, a
+  Fly's or a Pebble's colour, a Statement Solution design — and after a moment
+  (140 ms, so passing over a row shows nothing) a 184 px copy of it appears
+  beside it (twice as wide for a 2:1 swatch), with its name under it. To the
+  swatch's right where there is room, else its left, level with it, kept on
+  screen. Where a sharper picture exists than the swatch's thumbnail — a tile
+  face's built preview, a Cloud Series design's 480 px picture (fitted, a
+  shape on white) — it is laid over the copy once loaded.
+  - **One for the whole app** (`ui/SwatchZoom.jsx`, mounted once in `App`): a
+    swatch is zoomable by the class `swatch-zoom`, which the shared swatch
+    classes carry (`SWATCH`, `WIDE_SWATCH`), so every picker built on them has
+    it; a tile set's four panels and a cloud's design pictures carry it
+    themselves. A swatch may name a sharper picture (`data-zoom-src`), a label
+    (`data-zoom-label`) and `data-zoom-fit="contain"`.
+  - **The copy** is the swatch's own element, cloned with no ids, data or
+    aria attributes (so nothing looking for the swatch finds the copy) and no
+    ring.
+  - **Never in the way:** no pointer events; gone on the next press, key,
+    scroll or wheel; not for a touch; the browser's own tooltip is held back
+    while it shows (the title is set aside and put back); an unnamed
+    placeholder (a field still waiting) does not zoom.
+- **Edit from the hover.** Hover over a placed set and an **Edit** button
+  appears on it, and nothing else: "only edit should be seen when hovering
+  over model, and make that button a lil bigger". It was a chip: a small
+  pencil saying Edit, with the set's name and design code beside it (*Hexagon
+  cloud 1200 · CL-04 Blue*). The name and code are gone from it (a screen
+  reader still hears them, and the editor's header shows them). The button is
+  28 px high with 12 px type, where it was 20 and 10 (`three/EditChip.jsx`).
+  Click it and the editor opens **as a modal** at the **far right** of the
+  workspace, wherever the set is ("when opening the edit modal, the edit
+  modal will open on the far right by default"; it stood beside the set
+  before), so every change is visible as it is made. **And the camera comes
+  in on the set:** "when i click on edit on hovering them, it should
+  automatically zoom into the view". That is the editor's own **Zoom into
+  view**, pressed for you once the editor stands where it will, so the set is
+  framed in the space it leaves free (`openEditor(id, anchor, { zoom: true })`
+  sets `editZoom`; `EditDialog` spends it). Only that button zooms: the E key,
+  Duplicate and the group panel open the editor where the camera is. The
+  button is centred on the middle of the set, which is always inside its
+  outline on screen, so it can be reached
   without the pointer ever leaving the model. Escape, the close button
   or a click on the scrim closes it; it closes by itself if the set is deleted
   or undone away.
@@ -1681,7 +2108,8 @@ Filenames with spaces and brackets are fine; the path is URL-encoded.
   low down (another tab, a field that opens more) it slides up rather than out
   of the window. A tab as tall as the workspace can only move across. A press
   that moves less than 3 px is a click, and the close button stays a button.
-  Each opening starts beside its set again.
+  Each opening starts at the far right again (`placement` in
+  `ui/EditModal.jsx`).
 
   **Zoom into view**, in its header beside the close button, as asked: "add a
   button that says zoom into view, which zooms into the model we are editing".
@@ -1690,8 +2118,9 @@ Filenames with spaces and brackets are fine; the path is URL-encoded.
   - **How:** the camera keeps the direction it looks from and comes in until
     they fill most of the view (`frameView` in `lib/views.js`). It measures
     the sets as drawn, rods and all.
-  - **Beside the editor, not under it:** the editor stands beside the set, so
-    the set is framed in the wider part of the view the editor leaves free.
+  - **Beside the editor, not under it:** the set is framed in the part of
+    the view the editor leaves free, to its left now that it opens at the far
+    right.
   - **Either camera:** perspective comes closer; orthographic zooms. Asking
     again frames them again.
 
@@ -1709,7 +2138,21 @@ Filenames with spaces and brackets are fine; the path is URL-encoded.
     the rest takes the same tint, so the seams don't show (`lib/spotlight.js`,
     `three/Spotlight.jsx`).
 
-  **There is no right panel.** Everything it held is in the modal, in two tabs:
+  **There is no right panel.** Everything it held is in the modal, in two tabs.
+  **Which one you're in is plain to see**, as asked: "improve UI so as to
+  users can determine better if they are in edit mode or BOM". The tabs are a
+  two-part switch across the editor, the chosen half in red with its icon (a
+  pencil, a list). The header's small heading says *Editing* (*Editing 2
+  together* for several) over the set's name, or *Bill of materials* over
+  *This ceiling*. A line under the switch says what the tab does: changes show
+  on the ceiling as you make them, or a read-only count of the whole ceiling.
+  - **Isolate is hidden for now** ("have we hid isolate options from
+    everywhere?" — it wasn't, and then it was asked to be). The editor shows
+    no Isolate button, and a double-click on a baffle run or a tile block opens
+    nothing. `ISOLATE_OFFERED` in `lib/store.js` is the switch: the views,
+    the chooser and the store's `askFocus` / `openFocus` are all still there,
+    and true brings them back. The Paint panel no longer sends anyone to
+    Isolate to paint one tile. What follows describes it as it was.
   - **Edit**: the set's **Isolate** (the close-up view of that one set, which
     was called Focus; on every product but the Pebble; no box drawn round the
     model, as asked: "remove the red border for when models go in isolate";
@@ -1720,30 +2163,47 @@ Filenames with spaces and brackets are fine; the path is URL-encoded.
     the set afresh each time it opens, and for a switch to or from one part),
     Rotate / Duplicate / Delete, and the
     product's
-    own fields. **Every field with several options to pick from is a
-    dropdown here** (type, shape, direction, thickness, length, spacing,
-    height, pattern, size, grid, range…), as asked: "if there are multiple
-    options to choose, just use dropdown". Colour and fabric swatches stay
-    swatches, and the sidebar keeps its buttons: it is the same fields, told
-    by `DropdownChoices` (`ui/bits.jsx`) which way to draw. A greyed option
-    says why on its row ("no model yet", "40 mm only"); a typed spacing or
+    own fields. **A ceiling tile's editor shows its print and nothing else**
+    — "users should only be able to edit the print in a ceiling tile, nothing
+    else, in editing modal": the pattern, or the veneer and perforation, or the
+    fabric; not the size, quantity, X × Y, grid, thickness, VMT Print Series or
+    Arte collection (`printOnly` on `TileFields`, `TileEditor` and the group's
+    tile fields), and one tile has no print series of its own there. Rotate,
+    Duplicate and Delete stay (decided with the user). **They look as Isolate
+    showed them** — "make the edit view ui
+    mimic to the isolate view ui (if there are some fields present in edit
+    view and not isolate view, keep them too, we are just focused on UI
+    here), like buttons and all wherever applicable": every field open, its
+    options as buttons (type, shape, thickness, length, height, size, grid
+    colour…), its help under it, section headings over them. Lists that are
+    dropdowns in Isolate too (Series, Grid type, Range) stay dropdowns, and
+    colour and fabric swatches stay swatches. The editor's own fields that
+    Isolate leaves out — a baffle's type, shape, direction and pattern, the
+    actions above — are kept. It is closed by **Done**, as Isolate is, where
+    the × was. It had been every choice a dropdown ("if there are multiple
+    options to choose, just use dropdown", `DropdownChoices` in
+    `ui/bits.jsx`) in folded sections ("collapse the fields in edit modal by
+    default for better UI", `Folds`); the editor uses neither now, and a
+    group's shared fields still fold. A greyed option
+    says why on its row ("no model yet", "600 × 600 only"); a typed spacing or
     height that is none of the presets reads *Other — typed below*. If the
     pencil is on a set that is one of several selected (a group, a marquee,
     shift-clicks), Edit holds the group tools instead (group, rename,
-    ungroup), plus the fields applied to all of them at once, as dropdowns
-    too. The chip
+    ungroup), plus the fields applied to all of them at once. The chip
     says so (*· 2 selected*).
-  - **Schedule / BOM**: the bill of materials for the whole ceiling, with what
-    the selection takes of it.
+  - **Schedule / BOM**: the bill of materials **of what is being edited** —
+    this set, or the several together — not the whole ceiling: "bom should
+    only show the bom of the module in the edit modal" (`Schedule`'s `only`).
+    Its units, its area ("This set takes 1.26 m² of the 52.5 m² ceiling —
+    2.4%") and its lines; the line under the switch reads "Read only: this set,
+    counted". It was the whole ceiling, with what the selection takes of it.
 
   **E** opens the editor on the current selection without hovering, for a
   keyboard or a marquee pick. While the editor is open the item shortcuts
   (arrows, R, D, Delete) are off, so Backspace on a focused button cannot delete
   the set being edited.
 
-  The code is read off the schedule row, so the chip and the BOM cannot name
-  one finish two ways. The chip is kept small (10/9 px type, a 20 px pencil) so
-  it labels a set without covering it. It holds the hover while the pointer is
+  It holds the hover while the pointer is
   on it, and leaving a set keeps it hovered for 220 ms (`HOVER_GRACE_MS`), which
   is what lets the pointer cross onto the chip at all. It is hidden while
   dragging, while Space-panning, in preview, and with the mask tool.
@@ -1756,7 +2216,19 @@ Filenames with spaces and brackets are fine; the path is URL-encoded.
     - The sidebar, the view cube and the other controls over the view all
       work.
     - A plain click on bare ceiling closes the editor, as a click beside it
-      always did.
+      always did. So does a click on the space round the ceiling (below).
+- **A click on the space round the ceiling lets the selection go,** as asked:
+  "if model selected, deselect it even if click outside on the space around
+  ceiling grid".
+  - **Before:** only a click on bare ceiling deselected; past the ceiling's
+    edge nothing took the click.
+  - **Now:** a click that hits nothing at all deselects and closes an open
+    editor, as bare ceiling does. That covers the background, and the floor
+    and walls when Walls is on.
+  - **What doesn't:** a drag there still just turns the camera (r3f counts
+    a miss only within 2 px), and neither does a right-click or a click
+    while Space is held to pan.
+  - `onPointerMissed` on the view's Canvas in `three/Scene.jsx`.
 - **Hold Space to pan** — left-drag translates the camera instead of orbiting,
   and the cursor changes so the mode is visible. While Space is held the ceiling
   and the placed sets ignore the pointer entirely, so a pan cannot place a set
@@ -1768,6 +2240,36 @@ Filenames with spaces and brackets are fine; the path is URL-encoded.
   ceiling, and picking a fin or tile in Isolate all take the left button. The
   right and middle buttons are the camera's everywhere, over a set too:
   right-drag pans, and the middle button or the wheel zooms.
+  - **The wheel zooms to the pointer,** not the middle of the screen: "when
+    zooming in, zoom into where the arrow is, not the centre of the screen".
+    What is under the pointer stays under it as the view closes in or backs
+    off, and the point the view turns about moves with it, so the next turn
+    is about where you zoomed. The same in Ortho (the zoom is about the
+    pointer) and in the focus editors. The build preview has no zoom, so it is
+    unchanged.
+  - **All the way to what you point at.** Asked again: "zoom where the arrow
+    is, not to the centre of the ceiling". Each notch used to be a share of
+    the camera's distance to the orbit's centre (the middle of the ceiling),
+    not to the spot under the pointer. Aimed at a far corner, the zoom stalled
+    metres short; aimed near, it went on through the ceiling.
+    - **Now it measures what is under the pointer:** the first thing shown
+      that the pointer's ray meets (`depthUnder`). Before each step, the
+      orbit's centre slides to that depth along the line the view looks down,
+      so nothing on screen moves.
+    - **So each notch takes the same share of the way to that spot** (about
+      6%). It slows as it nears it, stops 0.4 m short, and never passes
+      through. On a 7.5 × 7 m ceiling, forty notches at the far corner bring
+      the camera from 8.1 m to 0.7 m, with the corner under the pointer to
+      the pixel.
+    - **Over nothing** (past the ceiling's edge), it zooms as before.
+  - **A two-finger pinch on a touch screen zooms toward the fingers.** It
+    used to zoom toward the middle: three-stdlib's controls never read where
+    the fingers were.
+  - **The controls are three.js's own now** (`three/pointerOrbit.js`,
+    `PointerOrbitControls`), given to each canvas by `three/OrbitControls.jsx`
+    in place of drei's three-stdlib copy, in `three/Scene.jsx` and the four
+    `*FocusView.jsx`. That file also fixes a slip in three.js r183: a
+    middle-button zoom read the pointer's x for both coordinates.
   - Before this a right-drag on a set moved it, and a right-click in Place put
     a set down.
   - Each handler asks first and does not stop the event, so the camera still
@@ -1775,6 +2277,23 @@ Filenames with spaces and brackets are fine; the path is URL-encoded.
 - **Rotate** in place (a cloud 45°, anything else 90°), **duplicate** into the
   nearest free slot, **delete**, and **undo** (see below). Rotate works on
   several selected at once too: see the selection bar.
+- **Ctrl/Cmd+C copies the selection and starts placing it,** as asked:
+  "ctrl/command C copies the current selection and start the placing
+  functionality for them, so they don't have to ctrl/command V".
+  - **How it works:** select one set, several or a group, then press
+    Ctrl/Cmd+C. A green or red ghost of the copy follows the pointer over
+    the ceiling, like Place's. Each click lays a copy there, as one undo step,
+    and you can keep clicking. Esc (or Stop on the notice) ends it, and
+    Ctrl/Cmd+V starts placing the same copy again.
+  - **Duplicate's rules:** the copies keep their layout and move in whole
+    snap steps. A group copied whole comes as a group of its own (*Group 1
+    copy*). Single flies go in batches and aren't copied.
+  - **What it leaves alone:** text chosen on the page is still copied as
+    text, and nothing is copied while Isolate is open.
+  - **The sidebar's Shortcuts list** names it (*Ctrl+C copy, then click to
+    place it*).
+  - `copySelected`, `pasteAt`, `pastedItems` and `pasteDelta` in
+    `lib/store.js`; `PasteGhost` in `three/CeilingGrid.jsx`.
 - **Undo and redo keep history by memory, not by count** (`keptHistory` in
   `lib/store.js`). Each step is the whole ceiling written out, about the size
   of its saved file: 4–15 KB on the shipped layouts, about 70 KB on 300 sets.
@@ -1790,14 +2309,43 @@ Filenames with spaces and brackets are fine; the path is URL-encoded.
     drag used to take a step per pixel (61 for one drag of a cloud's
     Suspension height), which pushed out the whole 40-step history and took
     sixty presses to undo. Separate presses and drags are still a step each.
-- **Edit one fin** — in a catalogue set or inside an imported model. Click it in
-  the 3D view or pick it by number: finish, drop, shift along the run, rotation,
-  or hide it entirely. Each shows as its own line in the schedule, and a hidden
-  fin drops out of the quantities.
+- **No single fin.** A baffle run is edited as one, as asked: "remove single
+  fin edit functionality altogether in baffles". There was a way to pick one
+  fin (a click on it in the 3D view, or its number in the editor) and give it
+  a suspension height of its own. Removed:
+  - **On the ceiling:** a click on a fin selects the run, never the fin.
+  - **In the editor:** no fin picker (All, 1, 2, 3 …) and no fin panel. The
+    set's finish and its "Dimensions & run" are always there.
+  - **In Isolate:** a run opens whole, with no *Whole baffle / Single fin*
+    question and no *Single fin* switch. A click in its view picks nothing.
+    Tile blocks keep their *Single tile*.
+  - **Older ceilings and presets:** a fin with a height (or finish) of its
+    own still renders that way. Changing the run's type clears the heights
+    (below).
+  - `ui/FinEditor.jsx` is kept, but nothing imports it, so single-fin editing
+    can come back quickly if wanted.
+  - **The set's suspension height is a slider** in the editor and in Isolate
+    ("make the suspension height in the modal a slider"). The sidebar has it
+    too (see *Suspension height has a slider in the editor*).
+  - **No painting a fin:** the Paint tool paints whole sets. Isolate's Paint
+    toggle is for tile blocks only.
+  - **A new baffle type hangs afresh,** as asked: "reset suspension height for
+    all the fins in the baffle when the type of baffle is changed". Changing
+    a placed run's type puts the run back to the standard 450 mm and takes
+    every fin's own height away. A fin keeps anything else it has, and one
+    left with nothing is cleared. A change that names a height itself keeps
+    that height. It's one undo step (`withoutFinDrops` in `lib/store.js`).
 - **Obstruction mask** — paint cells blocked by lights, sprinklers, HVAC or
   beams. Nothing places on them and auto-fill skips them.
-- **Univic Strip** — a ceiling-tile range on the same 600 × 600 lay-in tile
-  the CT ranges use. It asks for a **Style**, then a **Colour**.
+- **Univic Strip — WITHDRAWN.** "Vic Strip is no longer an option for ceiling
+  tiles" (the "big strip" the 23 November meeting said would be removed).
+  - **Not offered anywhere a range is chosen:** the Range list, the range
+    viewer and the Paint tool (`TILE_RANGES_WITHDRAWN` in `lib/tiles.js`).
+  - **Its folder stays on disk.** A ceiling saved with it still draws it, and
+    that block's Range field shows it greyed as "no longer offered".
+  - **As it was, for those saved blocks:** a ceiling-tile range on the same
+    600 × 600 lay-in tile the CT ranges use. It asks for a **Style**, then a
+    **Colour**.
   - **The styles** are Single Groove and Double Groove, in 16 colours each.
     They come from
     `assets/textures/ceiling-tiles/univicstrip/panels/<style>/<colour>.jpg`.
@@ -1843,27 +2391,193 @@ Filenames with spaces and brackets are fine; the path is URL-encoded.
   top-left corner (see *The product is chosen over the canvas's top-left
   corner*). The layout presets are a carousel along the bottom of the canvas
   (see *Layout presets, a carousel along the bottom*).
-  2. **Tiles X × Y** — two typed boxes with axis icons, no − / +. The arrow
-     keys still nudge them.
-  3. **Grid type** — one dropdown: Tegular 15 mm, Tegular 24 mm, Silhouette
-     15 mm.
-  4. **Grid colour** — black or white, with "The grid is for visualisation
-     only and is not supplied." under it. The same line is printed under the
+  Then, as asked: "the order should be, size, quantity, type, color, and
+  everything after that. ceiling zone will remain as it is":
+  2. **Tile size** — 600 × 600 or 600 × 1200. The long one is still keyed
+     `1200x600` in files; only the label changed. A fresh tile brush opens on
+     this alone.
+  3. **Quantity** — how many tiles of this size to place now, laid in
+     X × Y blocks until they are all up. Asked for: "before tiles xy input
+     field, put in a quantity input field where the user puts in the
+     quantity it wants, it will start from minimum 8 and then increase by 4,
+     user can also custom put but these conditions should still apply". It
+     was first the ceiling's total. Then: "no the quantity flow wouldnt be
+     like that, even if there are 40 on ceiling, u can still place lesser
+     quantities, it should just be that the total should be eligible". So it
+     is a batch, counted from the tiles of its size on the ceiling when it
+     is set (`quantityFrom`, `tileBatch` in `lib/tiles.js`).
+     - **The total stays eligible:** what is up plus the Quantity is the
+       size's minimum (8) or more, in its multiples. With 40 of 600 × 600 up,
+       16 is fine (56); with 40 of 600 × 1200 up, 4 is (44); with 7 of
+       600 × 600 up (one deleted), 8 is taken to 9, so the total is 16.
+     - **The stepper:** a stepper with − / +, starting at the least that may
+       go up now — 8 on an empty ceiling, for either size ("the minimum
+       quantity for ceiling tiles is 8, so we will start from 8 only";
+       600 × 1200 started at 4 before) — and moving by the size's step: 8 for
+       600 × 600, 4 for 600 × 1200. A number typed between is taken up to the
+       next it may be (on an empty ceiling 10 becomes 16 of 600 × 600 and 12
+       of 600 × 1200; 4 or 5 becomes 8 of either). **It starts empty**: "when i select a size,
+       the quantity and tiles xy fields are coming pre filled, we dont want
+       that". It opened at 16 (and the X × Y at 4 × 4); now the first − or +
+       lands on the size's minimum, 8 (`tileQuantity` in `lib/tiles.js`; 8 is
+       also what an unreadable number falls back on, `TILE_QUANTITY_DEFAULT`,
+       which was 16).
+     - **Set again, it starts again:** setting the Quantity (or the size)
+       counts from the tiles up at that moment. Reported: "suppose some tiles
+       are placed lets say 16, and then i selected 40 as quantity and then
+       placed it and then i selected 16" — the X × Y said "All 16 of the
+       Quantity are placed" with 40 up. Now 16 means 16 more.
+     - **All placed:** the field says "All 16 placed (72 on the ceiling)",
+       with a **Place 16 more** button: the stepper would not take the number
+       it already shows.
+     - **Nothing left to place:** the X × Y modal says "No tiles to place
+       now" and why, in the room the presets take (it was a red line over an
+       empty box).
+     - **No block past it:** with 8 of 16 placed, a 4 × 4 warns "only 8 more
+       of the quantity, 16, to place — make the block 8 or fewer" and a click
+       lays nothing. Once it is all up, "set a quantity again to place more".
+     - **The block follows it** (`tileBlockFit`). Asked, with a picture of a
+       sidebar all answered and no Place: "why no place button here". The
+       quantity had been stepped down to 8 under the opening 4 × 4, and the
+       reason sat in the folded X × Y step. Now the block is fitted to what
+       is left of the quantity, so Place stays:
+       - when the quantity or the size changes, so 8 makes the 4 × 4 a
+         4 × 2 (and, of 600 × 1200, 12 makes it 4 × 3);
+       - after each block goes down: with 24 ordered and a 4 × 4 placed,
+         the next block is the 4 × 2 still to place.
+
+       It keeps the most tiles the count rule allows, keeping X, then Y, as
+       near as it can. A block typed bigger than what is left is left as
+       typed, and the X × Y says why.
+     - **Counted as you go:** the field says "8 of 16 placed — 8 more to
+       place", and while placing, the notice over the canvas says "Ceiling
+       tiles: 8 of 16 placed — 8 more". Tiles deleted below where the batch
+       started count from there.
+     - **What counts:** the ceiling's tiles of this size, every range
+       together, as the minimum is counted. The brush's own: a placed block
+       carries no quantity, and the Fill buttons lay their own blocks
+       without it.
+  4. **Tiles X × Y** (each block) — a table picker in a modal, as every
+     product's X × Y is (see *The X × Y as a table picker, in a modal*): the
+     Quantity each way, whatever it is (24 gives 24 × 24), a block green when
+     it can be placed and red when it can't; Presets and Custom tabs; Confirm
+     sets it. **Asked, not given:** it waits for the Quantity and opens with
+     nothing chosen ("Not chosen", Choose…), and Place stays off until a block
+     is confirmed. The brush's chain is `tileBrushRequired` (the size, the
+     Quantity, the X × Y, then the rest); the store keeps an unanswered X × Y
+     unanswered rather than taking the 4 × 4 a placed block falls back on.
+     Fill, which lays its own blocks, asks neither. Then it stays open. A block may be as long
+     as the Quantity (`TILE_FIELD.max`, 2,000, the Quantity's own limit); one
+     too big for the ceiling isn't placed. Fill still lays blocks of at most
+     16 a side (`TILE_FILL_MAX`).
+     - **How many, counted on the whole ceiling, starting 4 × 4.** Asked
+       for in turn:
+       - "in ceiling tiles, u should only be able to put minimum 8 tiles plus
+         multiples of 4 ... keep the x y default as 4 by 4";
+       - by size: "600x600: has to be 8, and then they can increase it by 4
+         at a time; 600x1200: has to be 4 and then they can keep on
+         increasing by 4; print has no limit, can be varied for all";
+       - then, as the ceiling's total: "we want minimum 8 and if there are 8
+         total ceiling ones on the ceiling then only u can do stuff like 2x2,
+         total should be multiple of 4";
+       - then "600x600 ceiling tiles will have tiles in multiples of 8 and
+         1200 ones in multiples of 4". The 600 × 600 step is 8 now;
+       - then "the minimum quantity for ceiling tiles is 8, so we will start
+         from 8 only". 600 × 1200 is 8 at least now too, still in fours.
+
+       | Tile size | The ceiling's total of that size |
+       |---|---|
+       | 600 × 600 | a multiple of 8: 8, 16, 24 …. So the first block is 8 or more, and with 8 up the next is 8 or 16 (a 2 × 4, not a 2 × 2). With 7 up (one deleted) a single tile brings it back to 8. |
+       | 600 × 1200 | 8 at least, then a multiple of 4: 8, 12, 16 …. So the first block is 8 or more (a 2 × 4, not a 2 × 2), and with 8 up the next may be a 2 × 2. |
+
+       - **Every range counts, printed too.** "Print has no limits means the
+         prints of each tile can be changed after placing them": the
+         printed ranges' freedom is each tile's own artwork, not the count.
+       - **The two sizes are counted apart**; within a size, every range
+         adds up.
+       - **Before the size is chosen,** the 600 × 600 rule applies.
+       - **Where it lives:** `TILE_COUNT_RULES`, `tileCountRule`,
+         `tilesOnCeiling`, `tileCountAllowed(n, rule, onCeiling)` and
+         `tileShortfall` in `lib/tiles.js`. The store's `productMissing` /
+         `productReady` take the ceiling's items.
+     - **On the brush:** a count that can't go up yet stays typed, with a
+       note naming why: "4 tiles can't be placed: the ceiling needs 8 of
+       600 × 600 at least and has none — the first block is 8 or more", or
+       "4 tiles can't be placed: the ceiling's tiles of 600 × 600 go in
+       multiples of 8 — with 8 up, a block of 8, 16, 24 …". "Tiles X × Y" is then still to answer, so the product view says
+       "Next: Tiles X × Y", and a click on the ceiling lays nothing.
+     - **Deleting is allowed below the minimum:** "they can delete, but
+       there will be reminder saying place X more to continue". While the
+       ceiling has some tiles of a size but fewer than its minimum, a notice
+       over the canvas says so: "Ceiling tiles: 12 of 600 × 600 on the ceiling
+       — place 4 more to continue (8 at least, in multiples of 8)"
+       (`TileMinimum`). It shows for a total that isn't a multiple of the step
+       too. It goes once
+       they're up, or the last is taken down.
+     - **On a placed block:** only its size's multiple is held (8s for
+       600 × 600, 4s for 600 × 1200).
+       - A count change that isn't one is refused ("Not changed: 6 tiles —
+         a block of 600 × 600 is in multiples of 8 …"), and so is a size or
+         range change that would leave one. The range viewer and the paint
+         tool refuse the same.
+       - A smaller block may take the total under the minimum; the reminder
+         then says so.
+     - **A new block** opens at 4 × 4 (`TILE_FIELD.default`), 16 tiles.
+     - **Exempt:** a range whose file is already a block keeps its own count.
+       The Fill buttons and the tile layout presets lay their own wall-to-wall
+       blocks, so the count isn't asked of them.
+  5. **Grid type** — one dropdown: **15 mm Exposed T Grid, 24 mm Exposed T
+     Grid, 15 mm Shadow Line Grid**. They were Tegular 15 mm, Tegular 24 mm
+     and Silhouette 15 mm: "tegular name change to 15/25mm exposed t grid"
+     (decided with the user: the widths stay 15 and 24) and "silhouette name
+     change to 15mm shadow line grid" (`gridLabel` in `lib/tiles.js`). Names
+     only; the keys and models are as they were.
+  6. **Grid colour** — black or white, with "The grid is for visualisation
+     only and is not supplied." under it. **A Silhouette grid is white
+     only,** as asked: "in ceiling tiles, there should only be white grid
+     option when silhouette". The field offers White alone there, and a
+     Silhouette set black is put right (`gridColoursFor` in `lib/tiles.js`).
+     The Silhouette preset is white too. The same line is printed under the
      BOM on the downloaded sheet whenever there are tiles. The grid is never
      on the schedule.
-  5. **Tile size** — 600 × 600 or 600 × 1200. The long one is still keyed
-     `1200x600` in files; only the label changed.
-  6. **Thickness** — 12, 25 or 40 mm.
-  7. **Range** — and its own options (base colour, perforation, artwork, sets)
-     directly under it, only once a range is chosen.
+  7. **Tile thickness** (it was "Thickness": "thickness field name needs to
+     changed to tile thickness") — 25 or 40 mm. There was a 12 mm board too, until "remove
+     12mm tile thickness option"; a block saved at 12 mm comes back with its
+     thickness to choose again.
+  8. **VMT Print Series** (it was "Range": "the input field range name's will
+     be changed to vmt print series"; its lists read "Choose a print series…",
+     and the viewer View in detail opens is titled so) — **four main ranges: Arte, Wood Classics, Wood Perforations
+     and Nest**. Asked: "four main categories in ceiling tiles are arte, wood
+     classics, wood perforations, and nest (herraboard name change) — all the
+     other textures come under arte". **Arte** is every printed range but
+     Nest — Artwork, Arabic, Heritage, Ornamental, Floral, Embossed — and
+     choosing it asks a ninth question, **Arte collection**, in a field of its
+     own under Range (decided with the user). The other three are ranges, so
+     choosing one chooses its range. Then the range's own options (base
+     colour, perforation, artwork, sets) directly under it.
+     - **How it is kept:** a param of its own, `category` — `'arte'` or the
+       range's id — written by `reconcileTile` off the range whenever there is
+       one. With none, Arte is kept while its collection is still to choose
+       (chosen in the field, or left when a size drops the collection
+       chosen), and nothing else is. `tileCategoryOf`, `tileCategoriesOffered`,
+       `arteFamiliesOffered`, `tileCategoryMisfit` in `lib/tiles.js`. Arte is
+       greyed out only where none of its collections is made in the size or
+       board. Choosing Arte again keeps the collection already chosen.
+     - **Names:** Wood Classic and Perforation are called **Wood Classics** and
+       **Wood Perforations** now, and HeraBoard is Nest (see below).
+     - **One tile's own Range** (in the editor's map) is still one list, every
+       range grouped: an "— Arte —" caption over Arte's six, then Wood
+       Classics, Wood Perforations and Nest. The range viewer (View in detail)
+       lists them in the same order, under "Arte" and "Other ranges".
 
   Because the range comes last, a range not made in the chosen size or board
-  is greyed out in the list with the reason: Floral "600 × 600 only",
-  Embossed "40 mm only". Changing the size or board under a range that no
+  is greyed out in the list with the reason: Floral "600 × 600 only".
+  Changing the size or board under a range that no
   longer fits drops the range and its artwork, not the size. Changing the
   range keeps the X × Y count. Grid type and colour are per block, like every
   other answer. The edit modal asks the same questions in the same order.
-- **Three grids: Tegular 15 mm, Tegular 24 mm and Silhouette 15 mm**, each at
+- **Three grids: the 15 and 24 mm Exposed T Grids and the 15 mm Shadow Line
+  Grid** (Tegular and Silhouette before the rename above), each at
   600 × 600 and 600 × 1200, in black or white. The grid models are the three files in
   `assets/models/ceiling_tiles/new/`, and the tile blocks hang from that
   folder's `Suspension Rod.fbx`, four to a block.
@@ -1888,10 +2602,41 @@ Filenames with spaces and brackets are fine; the path is URL-encoded.
   - **Silhouette** is a 15 mm tee with a reveal, offered as its own grid. Its
     thin black reveal strips are told apart from the tees by depth, so they
     don't skew the measured module or tee width.
+    - **Black on a white grid, white on a black one:** first "The border has
+      a thin line running in middle of it, its slightly dark, we have to make
+      it darker, make it black", then "now if the grid color is black, it
+      will be white lines, silhoutte only". The colour is
+      `revealColourFor(gridColour)`: the white is the white grid's own, and
+      an unanswered grid counts as black, so its reveal is white. Each block
+      has its own reveal material (`revealMat` in `useTileBlock`), set with
+      the grid's colour, so changing the grid colour repaints it. The strips (about 3 mm, in the slot down each rail)
+      were drawn in the grid's colour with the tees, so on a white grid the
+      reveal showed only as a faint grey line.
+    - **How:** the loader finds them by shape (`revealStrips` in
+      `lib/tiles.js`): a grid piece no wider across than 6 mm, inside a wider
+      rail on the same edge. It untags them as grid, so the grid's colour
+      doesn't paint them; the block gives them the reveal colour instead
+      (`REVEAL_COLOUR`, #050505, on a white grid). Each
+      keeps its rail's edge, so a field drops it with its rail.
+    - **The Tegular grids** have no such piece and are unchanged.
+    - **The corners don't overextend:** "the corners dont overextend". Each
+      strip runs the whole length of its rail, out to the far edge of the
+      rail across it, so at a block's outer corner and edges it stood about
+      6 mm proud of the strip it meets.
+      - **Measured at load:** `revealTrim` (`lib/tiles.js`) measures how far
+        each strip runs past the one across it.
+      - **Cut on each tile:** `useRevealTrim` (`three/useTileBlock.js`) cuts
+        that end back to the other strip's outer edge, but only where the
+        line ends. Each placed tile asks the ceiling (`revealEnds`,
+        `lib/tileReveal.js`) whether another tile on the same grid abuts that
+        side; across one on another grid, or nothing, the line ends.
+      - **The result:** outer corners meet as a clean L, edges as a T, and
+        inner crossings still cross as a +.
   - **The rod** is 828 mm on an 11.8 × 12.8 mm section, modelled standing, and
     scaled to the block's hanging height. It replaces `Grid Support.fbx`,
     which stays on disk.
-- **Wood Classic and Perforation are two ranges.** They are the same lay-in
+- **Wood Classic and Perforation are two ranges** (named **Wood Classics**
+  and **Wood Perforations** since, two of the four main ranges). They are the same lay-in
   tile, veneers and models, offered as two choices in the Type list:
   - **Wood Classic** is the veneer alone. It asks for a Base colour and never
     a perforation; a single tile of it is offered veneers only.
@@ -1910,7 +2655,9 @@ Filenames with spaces and brackets are fine; the path is URL-encoded.
   are taken at their word.
 
 - **Printed tile families** — CT1 Artwork, CT2 Arabic, CT3 Heritage, CT4
-  Ornamental, CT5 Floral, CT6 Embossed and CT7 HeraBoard, each a Type of its
+  Ornamental, CT5 Floral, CT6 Embossed and CT7 Nest (it was HeraBoard:
+  "Change heraboard name to nest in ceiling tiles" — a rename only, the codes
+  and files are CT7's as before), each a Type of its
   own beside Wood Classic. A printed tile's face is ONE image, so the range
   asks for a Pattern and nothing else: no base colour under it, no perforation
   over it. 595 mm square, one size.
@@ -1949,6 +2696,28 @@ Filenames with spaces and brackets are fine; the path is URL-encoded.
     it: `600×600 · CT5-NC-01_3 · Pattern 1 · C`.
   - **One tile on its own.** In the editor, a tile can be given any single
     panel, which wins over the set.
+  - **One tile in another range.** Asked: "in ceiling editing modal, we
+    should be able to change the range too not just the textures of the
+    tiles". A tile picked in the editor's map (or in Isolate) has a **Range**
+    above its textures, with the same list as the block's
+    (`tileRangeOptions` in `TileFields.jsx`, shared). The store's
+    `setTileRange` does the change:
+    - **A tile placed by hand** is its own piece already, so it takes the
+      range.
+    - **A tile of a block** (a Fill's, a preset's, or one saved before
+      blocks went down as their tiles) is not. The block first goes down as
+      its tiles, each keeping its finish, in the block's group or a new one,
+      as placing a block does. Then that one tile takes the range, centred
+      where it was.
+    - **The new range's first face goes on at once** (`tileFirstFace`), so
+      the tile is never blank. The prints are straight under the Range to
+      change it.
+    - **One undo step.** The editor and Isolate follow the tile onto its
+      piece.
+    - **Refused, nothing changed,** if the range isn't made in the tile's
+      board or the tile wouldn't fit beside its neighbours. A file that is
+      a block already (Univic Strip) is one model, so its tiles aren't
+      offered a range.
 
   Sets are read off the codes (`<design>_1` … `_4`), so any family supplied
   that way gets the same treatment. The edges of a set do not wrap perfectly
@@ -1981,19 +2750,21 @@ Filenames with spaces and brackets are fine; the path is URL-encoded.
   cache keys on the panel as well as the code, because the same artwork is two
   different textures on two different boards.
 
-  **A range may be made in fewer boards than the catalogue sells.** Embossed is
-  a moulded 40 mm board and comes in nothing else — the Embossed BAFFLE says
-  the same in its own entry, which is what makes it a property of the product
-  rather than a rule about tiles. `thicknessesForType` is read by the panel and
-  by `reconcileTile` both, so a board the range is not made in cannot survive
-  by being set from somewhere else, and switching to it drops one that does not
-  apply. A range that narrows nothing is offered all three.
+  **A range may be made in fewer boards than the catalogue sells**
+  (`PATTERN_THICKNESSES`). None is now: Embossed was held to 40 mm, as the
+  Embossed baffle is, until "embossed tiles are not only for 40mm its for
+  every thickness". Embossed tiles come in 25 and 40 mm like every range.
+  The rule stays for a family made in fewer. `thicknessesForType` is read by
+  the panel and by `reconcileTile` both, so a board the range is not made in
+  cannot survive by being set from somewhere else, and switching to it drops
+  one that does not apply. A range that narrows nothing is offered every
+  board.
 
   **The range is a dropdown**, not a grid of buttons. Three ranges fitted two
   columns; ten do not, and seven of those ten arrived by dropping folders in,
-  so the list grows again whenever artwork does. The printed families sit under
-  a `— printed —` caption inside the list, shown only when both kinds are
-  present.
+  so the list grows again whenever artwork does. It lists the four main ranges
+  now, Arte's collections in a field of their own (see **Range** above); it was
+  every range, the printed ones under a `— printed —` caption.
 
   **View in detail** sits under the list, beside the range's hint ("veneer
   lay-in tile"). It opens the range viewer (`ui/TileRangeViewer.jsx`), a big
@@ -2007,15 +2778,43 @@ Filenames with spaces and brackets are fine; the path is URL-encoded.
   - **A click picks at once.** The range and that face change in one go,
     through the field's own `onChange`, so the sidebar (or the editor of a
     placed block) shows it behind.
+  - **The chosen card is a little bigger,** as asked: "enlarge the selected
+    textures a lil". It is 6% up, above its neighbours, and grows into the
+    gap so nothing else moves. A new pick takes it over, eased. A set chosen
+    whole grows as one; a single panel picked out of a set grows 8%. The
+    Cloud Series viewer's chosen colourway does the same (`CHOSEN_CARD` in
+    `ui/viewerCards.js`).
   - **Stays open until Done, ✕, Escape or a click outside**, so several
     prints can be tried in turn. Escape closes only the viewer, not the editor
     behind it. When it closes after a pick, the sidebar's form moves on to the
     face chosen.
   - **A range not made in the chosen size or board is greyed,** with why
-    ("40 mm only" for Embossed at 12 mm). Its prints can be looked at but not
+    ("600 × 600 only" for Floral on a 1200 × 600 tile). Its prints can be looked at but not
     picked.
   - **Its pictures are web copies** from `scripts/build-tile-previews.py` (see
     Assets). A face with no copy falls back to the sidebar's small thumbnail.
+  - **Downloads,** as asked: "have a download functionality for single or
+    multiple textures ... when a texture is selected a download button comes
+    in the same panel as where the close button is, and every sub category
+    should have a download all button which downloads the zip".
+    - **Download, beside the ×,** once something is chosen. It saves that
+      texture's full-size file, the one the 3D view is drawn from (not the
+      web copy), under its own name: *WD-NC-21_595x595.jpg*. When the choice
+      is several files — a set chosen whole, or a veneer with its
+      perforation — it saves them as one zip.
+    - **Download all on every sub-category:** Base colour, Perforation, each
+      Univic Strip style, a printed range's sets and its single panels. A
+      range that is one group has it by its title instead. It saves a zip of
+      every file in it, at the size shown: *Wood Classic - Base colour - 600 ×
+      600.zip*. A greyed range still downloads.
+    - **How:** the files are fetched from the asset folder and zipped in the
+      browser (`lib/download.js`), stored rather than compressed, since JPEGs
+      don't compress further. No library, no server step, and it works the
+      same once the assets are on their own bucket. The button counts the
+      files in ("Zipping 3 / 8…"), then says Saved, or Failed — retry, naming
+      the file that couldn't be fetched; one failure saves nothing, rather
+      than a zip short of what it says. Its tooltip gives the weight
+      ("26 MB").
 
   **One texture per artwork, not per block.** A printed block is a single tile,
   so a field of them asks for the same picture once per block; the cache that
@@ -2035,34 +2834,194 @@ Filenames with spaces and brackets are fine; the path is URL-encoded.
   - **Fill rest of the ceiling** lays one regular grid across the whole
     ceiling and skips the places a set, or an obstruction, is in the way of.
     So the new sets stay in line with each other, and a whole fill and a
-    rest fill share the same grid.
+    rest fill share the same grid. Each place is tested as the set it would
+    be, with the placement check's own footprint, so it skips only what
+    placing by hand would refuse (a round or hexagon cloud's real outline,
+    not its box).
   - **The grid** is the most that fit, centred on the ceiling, on the 100 mm
     step a dropped set snaps to.
   - **Tiles** are laid as modules on the ceiling's module lattice (the one a
     placed block snaps to, so filled and placed tiles share their tees). The
     free modules are gathered into blocks of at most 16 a side, split evenly,
     so a 33-module run is three of 11 (`fillPlacements`).
-  - **What you get:** one undo step; the new sets land as one group, or each
-    on its own if **Ungrouped** is chosen above the buttons (see below), and
-    are selected; a line under the buttons says what was done ("Filled the
-    rest: 24 runs", "No room left for another run"). Tile blocks always fill
-    as one group: the choice isn't offered beside their buttons.
+  - **What you get:** one undo step; the new sets land ungrouped (see
+    *Placed ungrouped* below), tile blocks too, and are selected; a
+    line under the buttons says what was done ("Filled the rest: 24 runs",
+    "No room left for another run").
   - **Faded until the product is fully chosen,** like Place, with the next
     question in the tooltip.
   - **A known fault, not from this:** a Fly or a Pebble turned a quarter
     already had its footprint the wrong way round (its own size and the grid
     both turn it). The X × Y and these fills inherit that; it's flagged to be
     fixed separately.
-- **Clouds X × Y** — the first field in the cloud panel: two typed boxes with
-  axis icons, the same as the tiles' Tiles X × Y, from 1 to 12 each way. A
-  click then places X × Y clouds at once.
+- **Clouds X × Y** — the first field in the cloud panel: a table picker in a
+  modal, the same as the tiles' Tiles X × Y, from 1 to 12 each way (first two
+  typed boxes). A click then places X × Y clouds at once.
   - **Separate clouds, one group.** Each is its own cloud: its own BOM unit
     and its own DXF outline. They land as one group, so they move, turn and
-    delete together. Ungroup to move or edit one on its own, or choose
-    **Ungrouped** before placing (see below).
+    delete together. Ungroup to move or edit one on its own.
   - **Edge to edge, with no gap.** Each cloud is a footprint from the next. A
     cloud turned 45° is stepped by the box it takes once turned, so turned
     clouds never overlap.
+
+**Layered clouds** (`lib/layers.js`). Asked for with the Sunburst cluster's
+picture, and decided as "layered, as drawn": two clouds may overlap in plan
+when one hangs clear above the other. Before this, no two sets could overlap
+in plan whatever their heights, because every placement check compared flat
+rectangles. Two clouds may share plan space when both hold:
+- **100 mm of air between them** (`LAYER_GAP_M`): the upper one's underside
+  is at least that far above the lower one's top. A cloud is taken as 50 mm
+  deep, panel and backing disc.
+- **The upper one clears the lower one's wire.** A cloud hangs from a bridle:
+  legs from feet near its rim (349 mm from the centre on the 900 circle) up
+  to a point over its centre at the ceiling. They pass up through whatever
+  hangs above, so the upper cloud has to stay outside the cone they make at
+  its underside, with 30 mm to spare. The legs were measured off every
+  supplied file (`scripts/probe-cloud-wires.mjs`, at the models' measured
+  sizes: a "1200" circle is 1149 mm).
+
+Also:
+- **Round clouds are measured as circles**, discs included (590, 869 and
+  1186 mm across), so two side by side touch only where their discs do, not
+  where the squares around them would. Diagonal neighbours that used to be
+  refused now fit.
+- **Hexagon clouds are measured as hexagons** (`hexOutline`), for the Green
+  hive's picture. The files are regular (1046 × 1208 mm for the "1200",
+  corners along the long side), so the footprint's box gives the outline.
+  - **Nested hexagons may hang side by side** at one height: honeycombed
+    50 mm apart, their boxes overlap by 498 × 259 mm and they no longer clash.
+  - **The wire is measured from the hexagon too,** so a lower cloud's legs
+    can pass close to an upper hexagon's slanted edge where its box corner
+    would have been in the way.
+  - **Turned a quarter,** its corners lie across. **At any turn** it is
+    measured as itself turned (`bx`, `bz`, its own half-extents before the
+    turn), inside the footprint's box around it.
+- **Triangle clouds are measured as triangles** (`triOutline`), for the Blue
+  triangles' picture. The panel is an equilateral triangle rounded at its
+  corners (113 mm on the 1200, 89 on the 900, worked out from its box). Its
+  outline is the triangle its straight sides make, clipped by the box: it
+  holds the whole panel, and is no more than the rounding off it at a corner.
+  - **Which way it points** (`tri`) follows the file and the turn: the 1200
+    file points to +z, the 900 to -z (`TRIANGLE_BRIDLE.apex`). At 45° it is
+    measured as a triangle turned 45°, not the 1.2 m box around a 900.
+  - **Nested point to flat,** two may hang side by side at one height: a
+    1200 up and a 1200 down, 780 mm apart, have their straight sides 43 mm
+    clear though their boxes overlap by 386 mm.
+- **A triangle's wire is measured from where its legs meet.** It hangs from a
+  bridle of four legs that meet over a point toward its flat side: 189 mm
+  from the box's centre on the 1200 and 46 mm on the 900. The legs spread
+  36-39 mm there and 394-428 mm at the feet (`TRIANGLE_BRIDLE`, measured off
+  the suspension's vertices). `CLOUD_WIRES` had it as a cone round the
+  centre, 213 mm wide even at the ceiling, which no layered triangle could
+  clear. The meeting point turns with the cloud.
+- **Everything else is as it was:** two clouds at about one height, a cloud
+  and a baffle, two tiles all clash as rectangles; squares are measured as
+  their boxes.
+- **It is one rule in one place.** A cloud's footprint carries its layer
+  (`grid.js footprint`), and `overlaps` asks it, so placing, dragging,
+  moving a group, presets, clean-up and align all follow it. So does a height
+  changed in the editor: lowering a layered cloud into the one below is
+  refused, like any clash.
+
+**Soft white edges, and only the edges.** First: "the edge lining and edges
+of all the clouds and pebble are to be soft white". One finish, `EDGE_FINISH`
+in `lib/catalog.js` (`#f1eee8`, a warm white, matte), shared with the
+Pebble's edge band. Every cloud panel is a cushion: a flat face, a rim
+rolling up to the board behind, and on the hexagon and triangle a flat lip at
+the top, facing down. The circles and squares sit on a backing disc that
+overhangs the panel by 9-19 mm. Then, on a screenshot of a cloud's band — A,
+the slope next to the face, and C, past it — "a should be filled with
+pattern, c should be white": the rim printed, the lip and the disc white.
+From below that was a white ring round every cloud. Then "the clouds product
+(all of them) won't have a white border, only white edge". So everything seen
+from below wears the panel's finish — the print, the colour, the fabric or the
+Colour Core crop — and only the sides are soft white:
+- **The rim** is the slope that runs up from the face: every edge triangle
+  (turned more than 20°, `CLOUD_EDGE_TILT_DEG`) reached from the face without
+  crossing a LIP — a band flat at the top, at least 2% of the face in plan
+  (`CLOUD_LIP_MIN_SHARE`):
+  - On the circles and squares this is the whole roll, the last 6-21 mm, up
+    to the backing disc (a sliver flat at its top is part of it).
+  - On the hexagons it is the bevel from its 25° facet out, about 33-68 mm,
+    up to the lip's crease.
+  - On the triangles it is the slope up to the lip.
+
+  Cut first by height (the top tenth white), the bevel's upper slice stayed
+  white and stepped at each corner — "its looking weird now"; cut by facing
+  alone, the triangle printed a red line round the outside of its lip.
+- **The lip** on the hexagons and triangles, 8-30 mm out to the panel's
+  outline, role `lip`.
+
+  The picture is mapped across the whole panel before it is split, so it runs
+  on over the rim and the lip to the panel's outline at its true scale.
+- **The backing disc's underside** on the circles and squares, role
+  `underside`, tagged `cloudFinish` (not `cloudPanel`, so the DXF outline and
+  the parts list still read the panel, not its backing):
+  - It is the disc's top, turned over and laid at its bottom
+    (`splitUnderside`). The squares' files model the underside as a frame
+    with square inner corners round a panel with rounded ones, so the
+    ceiling showed through at each corner.
+  - It is mapped by the panel's own plan (`cloudUVFrame`), so a print runs on
+    to it; a square's print takes its edge pixel past the outline, a cloth
+    carries on.
+  - On a circle it is pulled in to the panel's outline (`pullUVIntoCircle`,
+    `CIRCLE_UV_REACH`): a Cloud Series circle is a disc of artwork on a paler
+    square, so past the outline it read pale, with a dotted light line.
+- **Soft white:** what is past the lip (the triangle's roll down over its
+  outer edge), the cap's sides, and the disc's side and top. From straight
+  below that is nothing on a circle, square or hexagon, and under 1% of a
+  triangle.
+- **The Cloud Series pictures are cropped 1.5% at every edge**
+  (`SERIES_EDGE_CROP`, the texture's repeat and offset). Each carries its
+  artboard's outline at the shape's edge: a light one-pixel line round the
+  hexagons and triangles, a light ring round the circles. With the lip
+  printed, that would have been a thin light border.
+
+The wire and the triangle's ceiling fixture stay steel. `splitCloudEdge` in
+`lib/clouds.js` gives the face, the `rim`, the `lip` and what is `past` it;
+the loader paints the rim and the lip with the face and what is past soft
+white (`cloudEdge`). All of the panel stays tagged as panel, so the DXF
+outline and the parts list still read the whole panel. The build preview's
+"no colour yet" grey takes the rim, the lip and the disc's underside with the
+face, and leaves the soft white alone.
+
+**Colour Core on a cloud — removed since.** "colour core fabric is not in
+clouds" — asked where it was missing, "we have to remove it". A cloud's
+Series is Cloud Series and Designer Textiles (`CLOUD_FAMILIES`); one saved in
+Colour Core opens in the Cloud Series, in its default colour. The presets
+from pictures that wore it wear the nearest Designer Textile (FB1) by colour:
+Oat → Neutral 11, Straw → Neutral 10, Arabian Spice → Rust 5, Coral Haze →
+Rust 3, Smoke Blue → Blue 3, Mushroom → Grey 7. The crop and the picker below
+stay, unused, for a range that may come back. As it was:
+
+**A cloud hangs 1500 mm at the most.** "1500 is the maximum suspension
+height for clouds" — 50 to 1500 mm from the slab to the top of the panel,
+480 to start (`CLOUD_DROP`; it went to 2000). The field's slider stops there,
+and a cloud saved hanging lower comes back at 1500. No cloud preset hangs
+below a metre. The Fly and the Pebble keep their 2000.
+
+**A cloud's colour, chosen for it.** "add a default colour for clouds when
+none is selected" — decided with the user, pre-chosen: a new cloud brush is
+Cloud Series CL-01 Blue, so a cloud may go up as soon as its shape and size
+are; the Colour field changes it. Whenever a cloud has no colour — a series
+changed (which clears it), a colour the series does not have, a file from
+before — it takes its series' default: CL-01 Blue (or, in a shape it is not
+drawn in, the first design that is), or Designer Textiles' first panel
+(`CLOUD_DEFAULT_COLOUR`, `defaultCloudColour` in `lib/clouds.js`).
+
+Colour Core Fabric was a cloud finish, third
+after Cloud Series and Designer Textile, because the Sunburst cluster's
+picture has two clouds in it.
+- **It is cropped true to size**, as the fabric is: a cloud shows as much of
+  the 1200 × 2800 mm panel as it measures (1149 mm of it on the "1200"
+  circle), centred (`colourCore.js cloudCoreTexture`).
+- **Each cloud has its own clone of the shared panel,** for its own crop. A
+  clone shares the source, so it is still one upload.
+- **Loading:** the thumbnail shows first and the panel when it lands, on both
+  faces.
+- **Picking:** it uses the baffles' own Colour Core picker, colour first,
+  then the weave.
+- **Colour Core Ombre is still not offered on clouds.**
   - **The preview shows each cloud.** The placement preview draws a patch per
     cloud, from the same helper the click uses (`brushBlock` in the store), so
     what you see is what lands.
@@ -2070,16 +3029,59 @@ Filenames with spaces and brackets are fine; the path is URL-encoded.
     placed. One Ctrl+Z takes back the whole block and its group.
   - **On the brush only.** A placed cloud has no count of its own, so the
     pencil's editor and group editing do not show X × Y.
-- **X × Y for every product,** as asked: "the xy thing needs to be added for
-  all products". Baffles (**Runs X × Y**), Fly (**Fly X × Y**) and Pebble
-  (**Pebble X × Y**) have the clouds' field now, first on their form.
-  - **Always open,** as asked: "the x y thing is collapsed by default in all
-    the products, we don't want that". It is pinned: its two counts always
-    show, with no header to fold it by, while the other questions open and
-    shut beside it. Answering a question moves on to the next question,
-    never to the X × Y. The same goes for a tile block's **Tiles X × Y**.
-  - **The same rules:** separate sets in one group (or none, see below); all
-    or none; one undo; the preview a patch per set; on the brush only.
+- **No X × Y now but the tiles'.** First asked for as "the xy thing needs
+  to be added for all products": the clouds, Fly (**Fly X × Y**), Pebble
+  (**Pebble X × Y**) and baffles (**Runs X × Y**) each had one.
+  - **The baffles' went first:** "remove x y thing from baffle altogether".
+    Their two Fill buttons stay where the X × Y was, under Direction.
+  - **Then the rest:** "remove x y thing from fly, pebble and clouds too".
+    No product offers the count (`XY_OFFERED`, empty, in `lib/xy.js`). A
+    click lays one cloud, Fly or Pebble, whatever count an old saved brush
+    holds. Each form now opens on its first real question (Shape, Size or
+    Series).
+  - **Their Fill buttons stay,** last, under the form: everything they fill
+    with has been chosen by then. They are faded until it has, and still lay
+    the pieces edge to edge. A single Fly still has none, being placed one
+    per click by its own "How many".
+  - **What is kept:** `XYField` is not rendered but stays, one list away
+    from coming back, and its words still name what the Fill buttons lay.
+  - **A ceiling tile keeps its X × Y.** It is the tile's own block, not a
+    count.
+  - Everything below about the X × Y describes it as it was.
+  - **Open to start with, and collapsible.** First asked for as "the x y
+    thing is collapsed by default in all the products, we don't want that",
+    then "make the X Y section collapsible too".
+    - **Opening:** it is pinned, so it opens open, with its two counts
+      showing.
+    - **Collapsing like the other inputs:** "the x y also has to collapse
+      automatically like other inputs". It is open beside the first question
+      as a form starts. It shuts as soon as anything else opens: another
+      section's header, or a choice moving the form on. After that it is one
+      of the one-at-a-time sections. Its header opens it and shuts the rest,
+      and a Fill button inside it moves the form on like any section. Folding the open question by its own header
+      leaves it as it is; only opening something shuts it. This is
+      `startOpen` in `Steps` (`ui/bits.jsx`). Folded, the header says what it
+      holds ("1 run", "4 clouds").
+    - **Shut as soon as it is set:** "The XY quantity option has to collapse
+      immediately after selection". Its counts are typed, so there is no
+      click to take as the choice:
+      - **Enter in Y** (the last box) is the choice. The count is set, the
+        section shuts, and the next question opens, as a click on an option
+        does.
+      - **Enter in X** sets X and leaves the section open for Y. It doesn't
+        jump the cursor to Y: a click into Y would then unselect its number,
+        and a typed digit would be added to it ("4" then "1" makes 41).
+      - **Focus leaving the section** shuts it, opening nothing: a click on
+        the ceiling, anywhere else in the sidebar, or Tab past the last box.
+        Tab from X to Y keeps it open.
+      - **A press inside it** (its own header, a Fill button) doesn't count
+        as leaving.
+    - **The form moving on** never stops at it: it always holds an answer
+      (1 × 1 to start), so it goes on to the next real question.
+    - The same goes for a tile block's **Tiles X × Y**. The baffles' sits
+      under their Direction now (see *Baffles: Fins in the baffle*).
+  - **The same rules:** separate sets in one group; all or none; one undo;
+    the preview a patch per set; on the brush only.
   - **Baffle runs keep their spacing.** Side by side, two runs stand a fin's
     spacing apart, so the fins stay evenly spaced across the lot; edge to
     edge, two runs would stand fin against fin. End to end along the fins
@@ -2091,24 +3093,174 @@ Filenames with spaces and brackets are fine; the path is URL-encoded.
     own block.
   - **Answered from the start (1 × 1),** so its section is folded to a
     header saying what one click places ("1 run"); click it to change.
-- **Grouped or Ungrouped,** as asked: "when multiple models are place together
-  through x y functionality, we want to give user either the option to keep
-  them grouped or in ungrouped manner". Two buttons under the X × Y counts,
-  **Place them: Grouped | Ungrouped**, above the fill buttons.
-  - **Grouped**, the default and how it always was: the sets land as one
-    group, so they move, turn and delete together. Ungroup frees them later.
-  - **Ungrouped:** the same sets in the same places, but each on its own from
-    the start, so each one can be dragged away by itself with no Ungroup
-    first. No group is made, and a group already on the ceiling is left as
-    it is.
-  - **Either way** all of them are selected once placed, and one undo takes
-    the lot back. Dragging one of an ungrouped lot moves that one only.
-  - **The fill buttons follow it** for clouds, baffles, Fly and Pebble.
-    Ceiling tiles have no such choice: a tile's X × Y is its own block, and
-    a tile fill is still one group.
-  - **One choice for every product, remembered per viewer** (in this
-    browser), not saved in the design. It is how sets are placed, not what
-    they are (`xyGrouped` in `lib/store.js`, `ui/XYField.jsx`).
+  - **An ⓘ beside the picker,** by its first line, in every product's X × Y
+    and the tiles':
+    "add info button in X Y section". The label's tooltip shows only to a
+    mouse resting on it; the ⓘ is pressed, by mouse, touch or keyboard (Tab
+    to it, then Enter).
+    - **What it opens:** a short list under the boxes. It says what X and Y
+      are with an example, the limits, how the pieces sit (edge to edge; a
+      baffle run's fin spacing; a tile block's true module), that each lands
+      on its own and Group makes several one, how the grid is used (a click
+      sets the count and moves on; the arrow keys and Enter too), and what
+      the two Fill buttons do. For tiles it adds the count rules,
+      taken from `TILE_COUNT_RULES`, and the Quantity.
+    - **It chooses nothing,** so pressing it leaves the X × Y open; pressed
+      again it shuts.
+    - **Code:** `InfoToggle` in `ui/bits.jsx` (its button is
+      `data-info-button`, which the Steps form doesn't take as a choice), and
+      the words in `xyInfo` in `lib/xy.js`.
+- **The X × Y as a table picker, in a modal:** first "instead of X Y thing,
+  can we have something like a table selector? like in word?", then "make it
+  a modal … make the default ones fixed, the rows and columns would be the
+  same as the quantity … green cells, and red cells if not in real time",
+  then "the modal will have two tabs, one is like custom and the other will
+  have options for presets" and "there should be a confirm button".
+  - **In the form,** every product's X × Y (the tiles' included) is one
+    button: a small grid with the count lit, "3 × 2 · 6 clouds" and
+    Change…. A click opens the modal. Opening it isn't an answer, so the
+    section stays open behind it. **Bigger** since "improve xy ui, the input
+    xy field, the grid selector needs to be bigger": a 44 px grid (30), the
+    count in 16 px (13), 12 px type (11), at least 68 px tall. With nothing
+    chosen yet (the tiles' brush) it says "Not chosen · Pick a block" and
+    Choose…, no square lit; the modal then selects nothing, and Confirm is off,
+    until a block is picked.
+  - **The modal is bigger too,** 420 px wide (360), its picture of the block
+    260 px tall (220). **No cell is cut off:** "when we get inside it, some
+    cells were being cutt of from edges". A tall block — 12 × 10 — was drawn
+    for more height than its frame had, because the caption under it was not
+    all taken off, and the frame squeezed it, clipping its bottom row. The
+    height is reckoned with the caption and its gap now
+    (`PREVIEW_H − 2 × PREVIEW_PAD − CAPTION_H − CAPTION_GAP`), and the picture
+    never shrinks (`shrink-0`) and would scale rather than clip (a `viewBox`).
+  - **The grid is fixed,** the same size from the moment it opens: the tiles'
+    Quantity each way, whatever it is ("the rows and columns will be the same
+    as the quantity i told u"): 8 shows 8 × 8, 16 shows 16 × 16, 24 shows
+    24 × 24, 200 shows 200 × 200. 12 × 12 for clouds, runs, Flys and Pebbles,
+    which have no quantity. `pickerSpan` in `lib/xy.js`.
+  - **Drawn as a pattern; the modal grows with it:** the grid is one SVG,
+    the squares a repeating pattern and the lit block one rect over its
+    corner, so a 200 × 200 grid is as light as a 4 × 4 one. The squares are
+    as big as fit 360 px, down to 15 px. A grid bigger than that widens and
+    heightens the modal to show it whole ("make the modal expand if the rows
+    are more"): 24 × 24 shows all of itself in a modal about 470 px wide. Only
+    a grid bigger than the screen scrolls, in what the screen leaves of the
+    modal once the rest is drawn, and the line under it says so ("40 × 40 ·
+    scroll for the rest"). A grid only too tall scrolls down, not sideways
+    as well (the window is widened by its scrollbar). Scrolling under a still
+    pointer moves the lit block with it, and the arrow keys scroll their
+    block into view.
+  - **Green or red, as the pointer moves:** the block from the top-left corner
+    to the square under the pointer is green when that count can be placed
+    and red when it can't. The line above the grid reads the count ("4 × 3 ·
+    12 clouds") and "Click to select", "Selected" or "Can't be placed", with
+    the reason under it.
+  - **The modal doesn't move.** It's centred on the screen, so a reason line
+    appearing used to make it taller and shift it up and down as the pointer
+    moved ("the modal is kinda shaking"). Now it is one width (360 px inside),
+    and the tab's tools, the count line and the reason each have a fixed
+    height, the reason cut to two lines.
+  - **Presets only, for now — with a picture of the block.** "dont show
+    custom for now": the Custom tab and its grid are switched off
+    (`CUSTOM_TAB` in `ui/TablePicker.jsx`), so the modal is the Presets alone,
+    with no tab bar. And "in presets, we dont have to show all cells, just
+    show a visual representation of what it might look like": instead of the
+    block lit on the whole grid, the modal draws the block itself — its
+    c × r squares, as big as a 220 px-high frame lets the whole of it be (up to
+    36 px), the gaps narrowing as they shrink and gone once the squares are
+    too small to draw apart (a 2000 × 1 is a line) — green, or red when it
+    can't be placed, the one moved over or else the one selected. Under it:
+    "4 across · 4 down", and for the tiles what it measures off their module
+    ("2400 × 2400 mm"). The modal is one size again, whatever the Quantity;
+    only Custom's grid made it grow (below, kept for when it comes back).
+    **In the tile's own shape:** a 600 × 1200 tile is drawn twice as wide as
+    deep (the `aspect` prop, `tileAspect` off the module), so a 4 × 1 is a
+    long strip and a 2 × 4 a square, as their 4800 × 600 and 2400 × 2400 mm
+    say. They were drawn as squares whatever the size.
+  - **Each preset over its turned twin:** "place the 1x80, and 80x1 under or
+    over each other, same for others". The presets are laid in columns of
+    two, 1 × 80 over 80 × 1, 2 × 40 over 40 × 2, and a square one (4 × 4)
+    alone (`pairsOf`). The rows of pairs sit further apart than a pair's two
+    buttons, so the pairs read as pairs; the area holds two rows of them (120's
+    eight pairs), and scrolls past that (2000's ten, with their wider
+    labels).
+  - **The two tabs, when Custom is on:** Presets on the left and Custom on the
+    right, opening on Presets ("default mode is preset in this"; "keep
+    presets tab on the left and custom on right"):
+    - **Custom:** move over the squares, click a green one to select it. It
+      starts empty and shows only what is done in it: the block under the
+      pointer, or its own pick once one is made. The count set before, or a
+      preset picked in the other tab, isn't lit there ("remove the
+      suggestion cells from custom").
+    - **Presets:** a count and every block of exactly that many that fits
+      the grid. For the tiles the count starts at what's left of the
+      Quantity, so at 16 it lists 1 × 16, 2 × 8, 4 × 4, 8 × 2 and 16 × 1. −
+      and + step only through counts that may go down (8, 16 …); the count
+      can be typed too. For the other products it starts at the count set
+      and goes 1 to 144. Moving over a preset shows it on the grid; a click
+      selects it. The grid in this tab only shows.
+  - **Select, then Confirm:** a selection stays until another is made, and
+    switching tabs keeps it (named under the grid, "Selected: 4 × 4 · 16
+    tiles"); only one block is ever lit on the grid. Nothing
+    is set until **Confirm**: then the count is set, the modal closes and the
+    form moves on to its next question. Confirm is off while the selection
+    is red (it can be, when the count set before can't go down any more). A
+    click on a red square selects nothing. Cancel, Escape or a click on the
+    dimmed page close it without setting anything. **Cancel and Confirm are
+    at the top**, beside the title, where the × was ("have the confirm cancel
+    button on top of modal"); what Confirm will set is under the grid
+    ("Selected: 4 × 4 · 16 tiles").
+  - **What's green:** for the tiles' brush, a block no bigger than what's left
+    of the Quantity that keeps the ceiling's total of its size at the minimum
+    or more, in its multiples (`tileCountAllowed`). At a quantity of 16 with
+    none up, 4 × 2, 2 × 4 and 4 × 4 are green; 3 × 3 (9, not in eights) and
+    5 × 4 (past the 16) are red. A placed block keeps to the multiples alone.
+    The other products have no such rule, so their whole grid is green.
+  - **Touch and keys:** a tap selects the square tapped. The arrow keys move
+    the lit block, Home goes to 1 × 1, Space selects it, Enter confirms (the
+    lit block if it's green, else the selection). Tab stays inside.
+  - **Code:** `ui/TablePicker.jsx` (`blocksOf` lists a count's blocks), used
+    by `XYField` and `TileFields`. The modal is a portal; it stops every
+    press, click and focus change at its edge, so the form's section doesn't
+    read a click in it as its answer. Confirm calls `steps.chose` itself.
+- **Placed ungrouped; presets grouped.** First asked for as "whenever we
+  are placing models as a group, they should be grouped on placing (they can
+  be ungrouped later on)", then changed: "when placing models, make them
+  ungrouped by default".
+  - **Ungrouped:** an X × Y of any product, a tile block (laid as its tiles,
+    each its own piece) and both Fill buttons land as separate sets
+    (`landLoose`). They're all selected once down, so a drag straight away
+    still moves them together, and one undo takes the lot back. A click
+    afterwards takes one, to edit or move alone. Select several and **Group**
+    makes them one.
+  - **Presets stay grouped:** a layout preset lands as one group named for
+    it ("Green hive", "Blade field"), with nothing selected
+    (`landAsGroup`). **Ungroup** in the selection bar frees its sets.
+  - **One alone is no group:** a tile preset's single block.
+  - **A click on any of a group picks up the whole group.**
+  - **A second click on one picks it alone,** as asked: "make users be able
+    to edit individual clouds in presets too (or move them too)". It works
+    as groups do in a drawing program:
+    - **With the whole group selected,** a press on one of it keeps the
+      group, so a drag still moves the whole preset. Let go without moving,
+      and that one is selected alone, to edit with its pencil (*One of …*)
+      or to drag on its own.
+    - **With one of a group selected,** a click on another of the same group
+      picks that one alone too.
+    - **Clicking off and back** starts again from the whole group. Alt-click
+      still singles one out at once.
+    - **The hint:** while a whole group is selected, a line under the
+      selection bar says *Click one again to edit or move it on its own*.
+    - `select`'s `press` and `pressHeld: 'one'`, with `endDrag`, in
+      `lib/store.js`.
+    **Clean up and Auto align** move a group whole.
+  - **Two helpers:** `landLoose` in `lib/store.js`, called by `placeAt`
+    (an X × Y and a tile block), `fillCeiling` and a tile changing range;
+    `landAsGroup`, called by `applyPreset`.
+  - **The Grouped | Ungrouped buttons are gone.** They sat under the X × Y
+    counts ("we want to give user either the option to keep them grouped or
+    in ungrouped manner"); grouping on placing replaced them, and the setting
+    this browser kept (`univ.xyGrouped`) is no longer read.
 - **Cloud thickness** is fixed text, *40 mm*, not a dropdown. Clouds are made
   in one thickness, so there is nothing to choose.
   - **Where it shows.** The same text is in the sidebar, the pencil's editor
@@ -2122,7 +3274,54 @@ Filenames with spaces and brackets are fine; the path is URL-encoded.
   asked: "For the Cloud Series as well, keep the 'view in detail' CTA". It sits
   under the Series list beside what the range holds (*4 designs × 4
   colourways*), in the sidebar and in the editor, and only while the series
-  is Cloud Series. Designer Textiles has its own colour-first picker.
+  is Cloud Series. Designer Textiles has its own colour-first picker, and
+  its own View in detail (below).
+- **View in detail on every product.** Asked for: "we want a view in detail
+  modal for every product". The tiles' print series, the Cloud Series and
+  Statement Solution already had one. Everything else now has the same thing,
+  `FinishViewer` (`ui/FinishViewer.jsx`): a button beside the swatches that
+  opens a big modal of every finish.
+  - **Baffles:** every finish of the series chosen, so VMT's eight Wood
+    Classics and the Blade's Coloured HD PET.
+  - **Designer Textiles,** wherever it is offered (a cloud, a fabric tile):
+    all 275 panels under their colour families, every colour in every weave.
+    It is offered under the Colour family dropdown until a family is chosen,
+    then under the colours.
+  - **The Fly and the Pebble:** their ten shades, beside the Statement
+    Solution viewer they already had.
+  - **How it works:** as the other viewers do. A click picks at once, so the
+    form and the ceiling behind show it, and the viewer stays open with the
+    card ticked. Done, the ×, Escape or a press outside closes it. It opens
+    scrolled to the finish chosen, which the footer names. It works in the
+    editor too, where Escape closes the viewer and leaves the editor open.
+- **The Cloud Series colour chips show the print's own colour,** as asked:
+  "make the thumbnails' colors not-faded in color section". They were the
+  average of each print. A print is mostly white cloth, so the averages were
+  pastels, and the Red chip read pink. Now each chip is the print's **ink**,
+  the most coloured quarter of its pixels (for example CL-04 Red is
+  `#9e4123`, where its average was `#be755c`).
+  - **Which design's ink:** the design in hand's. Before one is chosen, the
+    strongest ink that colour is printed in.
+  - **Where it's measured:** off the built images by
+    `build-cloud-series.py` (`ink_hex`). `--ink-only` measures it into the
+    manifest without rebuilding anything.
+  - **What still uses the average:** a placed panel while its image loads,
+    and the plan pictures.
+  - `seriesInk`, `seriesChip` in `lib/cloudSeries.js`.
+- **Cloud Designer Textiles by colour family,** as asked: "designer textiles
+  -> color -> family -> choose fabric … a dropdown to select color and only
+  those color thumbnails will be shown … also make the fabric options thumb
+  larger".
+  - A **Colour family** dropdown comes first, with the map's eight groups
+    (Blue, Green, Grey, Neutral, Yellow, Rust, Brown, Pink).
+  - **Colour** then shows that family's shades alone.
+  - **Fabric** then shows the five weaves of the picked shade, three to a
+    row, about twice the size they were. Each zooms on hover, as the colours
+    do ("the fabric in designer textile also needs to have the zoomed
+    popup"), named "FB1 · Green_5".
+  - **Baffles and tiles** keep every colour on screen. The family is the
+    picker's own state, read off the chosen colour, so nothing is saved
+    with it (`byFamily` in `ui/TextileColourPicker.jsx`).
   - **A big modal** (`ui/CloudSeriesViewer.jsx`) with every design (CL-01,
     CL-03, CL-04, CL-05) in every colourway, one scroll, the designs listed
     down the left to jump to. It opens at the design already chosen.
@@ -2136,8 +3335,27 @@ Filenames with spaces and brackets are fine; the path is URL-encoded.
     can be tried in turn. Escape closes only the viewer, not the editor
     behind. Closed after a pick, the sidebar's form moves on past the Design
     the pick answered.
+  - **Downloads, as the tiles' viewer has them:** Download beside the × saves
+    the chosen design's full-size artwork in the cloud's shape, named for all
+    three (*CL-04_hexagon_Blue.jpg*, since the files themselves are each just
+    *Blue.jpg* in their design's folder). Download all by each design's title
+    saves a zip of its colourways in that shape (*CL-01 - Hexagon.zip*).
 - **Pebble** — a product placed like the Fly: one fixed assembly, chosen
   under Add product.
+  - **No Solid PET**: "in pebble, no solid pet". Its Series is Designer
+    Textiles (the Fly's ten FB3 shades) and Statement Solution
+    (`PEBBLE_FAMILIES`). A new Pebble is in Designer Textiles; one saved in PET,
+    or mixed by hand in Statement Solution, opens in the default fabric, the
+    first of the ten (`PEBBLE_RESET_FINISH`; it was PET Dune), its pebbles'
+    own colours gone. Paint refuses PET on a Pebble. What follows of PET is
+    how it was.
+  - **Statement Solution in its editor**: "in pebble edit modal, there is no
+    statement solution, it should be there". The editor offers the series as
+    the sidebar does. Chosen there, it shows the presets and writes nothing
+    until one is picked, so a placed Pebble is never bare; a preset Pebble
+    shows its series and its preset, which can be changed (it was a locked
+    view of the design alone). Leaving Statement Solution in the editor gives
+    the Pebble the new series' first colour.
   - **What it is.** Eight felt pebbles on two rails, 2,207 × 1,100 mm in plan
     and 370 mm deep, hung from four fixings.
   - **Squared to the grid.** The supplied model is drawn turned 5.00° in plan:
@@ -2182,6 +3400,86 @@ Filenames with spaces and brackets are fine; the path is URL-encoded.
     shade's sheet at the same place. The white edge band stays white. While a
     sheet loads, a pebble shows its shade's flat colour. Pebbles read the ten
     shades off disk, as the Fly does.
+  - **View in detail, each design seen from below.** Asked for: "Statement
+    solutions need a view in detail where each has a pictorial reference of
+    it shown of what the statement solution would look like in the bottom
+    view".
+    - **Where:** the Preset field (the Fly's and the Pebble's) has a "View in
+      detail" button, as the Cloud Series and the tiles' Range have
+      (`StatementDetailButton`).
+    - **What it opens:** `ui/StatementViewer.jsx`, every design as a card.
+      Each card's picture is one Fly or Pebble in that design, rendered from
+      straight below as the room sees it, with its name, its size or pebbles,
+      and how many textures.
+    - **How it works:**
+      - A click chooses the design, as a swatch does. The form and the ceiling
+        behind show it.
+      - The viewer stays open until Done, the ×, Escape or a click outside.
+    - **Saved once, not drawn in the browser.** Asked for: "in fly and
+      pebble, instead of drawing in real time for statement solutions just
+      take pics. save in device in appropriate folder and use it."
+      - **Before:** every card was drawn as the viewer opened. That meant a
+        spinner each for a few seconds, every texture file fetched, and the
+        graphics card busy.
+      - **Taking them:** `node scripts/shoot-statements.mjs` takes them once,
+        with the same renderer described below, and saves them as
+        `assets/previews/statement/fly/<design>.webp` and
+        `…/pebble/<design>.webp`. That is 14 + 13 pictures, 480 px wide,
+        363 KB in all.
+      - **Showing them:** the viewer only loads them (`lib/statementPictures.js`,
+        `statementPictureUrl`). They are served at `/assets/` like every
+        asset, uploaded with `previews/` by `upload-files`, and kept out of
+        the repo with the rest of `assets/`.
+      - **What each shows:** the design itself, on a fresh brush, unturned,
+        at the default ceiling colour (`statementPictureParams`), not
+        whatever the brush holds.
+      - **Run it again** when a design is added or changed. One offered
+        with no picture saved shows its textures and says "Picture not
+        available". `verify.mjs` names any that are missing.
+      - **Running it:** against the dev server (`npm run dev`). The camera
+        is put on the page there only (`window.__statementShots`, from
+        `main.jsx`), so a build carries no renderer for these at all. It
+        needs `puppeteer-core`, which is deliberately not one of the app's
+        dependencies: install it anywhere and point `PUPPETEER_CORE_DIR` at
+        it. Give Chrome as `--chrome` or `CHROME`, and the app as `--app`
+        (default `http://localhost:5190/ceiling/`).
+      - **What it leaves alone:** the picture of a design no longer offered
+        is reported, never deleted. A design it could not picture fails the
+        run.
+    - **The renderer** (`lib/statementShots.js`), which the script drives, is
+      the layout presets' own shooter (`shootOnce`), untouched.
+      - **The room:** a ceiling cut to the one assembly with 120 mm round it,
+        so the design fills its picture.
+      - **Long ways:** a design longer than it is wide, a Fly 8, is turned a
+        quarter for its picture, so it fills the landscape card.
+      - **Pace:** three are shot at a time, and one that comes back empty is
+        tried once more. All fourteen of the Fly's at once had the shooter
+        lose one.
+      - **Brightened** ("can u please brighten the thumbnails"): each picture
+        is lifted once as it comes back, by a gamma curve (`STATEMENT_GAMMA`
+        0.72). The darks and middles rise most; white stays white, so nothing
+        washes out. The shooter's lighting, shared with the layout cards, is
+        untouched.
+      - **Its textures held:** a design's textures are loaded before its
+        picture and held until it is taken (`holdStatement` in
+        `lib/pebbleStatement.js`). The ceiling's clean-up (`retainStatement`)
+        doesn't free them mid-picture. They're let go after, so the viewer
+        doesn't leave every design's 22 MB sheets loaded.
+      - **Never black:** a picture with more than 3% pure black is a design
+        drawn without its textures. It isn't kept, and is taken again.
+        Lit cloth is never pure black; a dark ceiling behind is let be.
+      - **Kept in the browser** (IndexedDB, `univicoustic-statement-shots`),
+        so a second opening is instant, a reload included.
+        - The key covers all that shapes the picture: the scene, each
+          texture's file, the ceiling colour and `STATEMENT_SHOT_VERSION`.
+          It leaves out the ceiling height, which doesn't change the view
+          from below.
+        - Past 120 pictures kept, the store is emptied.
+      - **While one is taken,** its card is a pulsing tile with a spinner,
+        and the footer counts "N of M ready". It had been the swatch, which
+        read as the old thumbnails.
+      - **No picture after its tries:** the card shows the swatch, saying
+        so, and the next opening tries it again.
   - **Statement Solution is the presets, for now.** Asked for: "put them
     all under statement solutions for both pebble and fly … the finishes we
     already have in statement solutions — we dont want that for now". So
@@ -2235,8 +3533,8 @@ Filenames with spaces and brackets are fine; the path is URL-encoded.
       Pebble's. It is of the Pebble's series: another PET colour on a PET
       Pebble, another of the ten shades on a textile one. (A preset's
       pebbles aren't picked at all.) One pebble can't
-      change series, as one tile can't change range; painting it with the
-      other series says so, and paint the whole Pebble to change it.
+      change series, as painting one tile can't change its range; painting it
+      with the other series says so, and paint the whole Pebble to change it.
     - **Painting, on the ceiling.** With the paint tool, a **left click**
       paints the pebble under the pointer, which is lit while the pointer is
       over it. A **right click** paints the whole Pebble. A right drag still
@@ -2539,8 +3837,8 @@ Filenames with spaces and brackets are fine; the path is URL-encoded.
           `designProductOf`). Its card is the Pebble's fourth
           (`pebble-sea-glass`), and a placed one is called a Pebble
           everywhere the product is named (`shownType`). Like every design
-          card it lays one, and it leaves the brush alone (`adopts: false`):
-          the sidebar cannot specify a design.
+          card it lays one, and it leaves the brush alone (`adopts: false`,
+          now true of every preset): the sidebar cannot specify a design.
       - **2 Module Chandelier · Ash Fade** ("now this, model: 2 module
         changelier(fly)").
         - **The model.** The chandelier folder's **2 Module Chandelier**:
@@ -2664,11 +3962,13 @@ Filenames with spaces and brackets are fine; the path is URL-encoded.
   - **Drawing it.** The pebbles are a flat matte colour, drawn from both sides
     because their domed shells are open surfaces. The rails and fittings are
     steel.
-  - **A white edge.** Each pebble is six parts stacked: a domed shell, a thin
-    sheet, two 2.5 mm boards, another sheet and a deeper domed shell. Seen side
-    on, it is a lens. The one surface facing sideways is the boards' side wall,
-    a 5 mm band round the middle that stands about 9 mm proud of the shells.
-    That band is always white, whatever colour is picked. It is found by which
+  - **A soft white edge.** Each pebble is six parts stacked: a domed shell, a
+    thin sheet, two 2.5 mm boards, another sheet and a deeper domed shell. Seen
+    side on, it is a lens. The one surface facing sideways is the boards' side
+    wall, a 5 mm band round the middle that stands about 9 mm proud of the
+    shells. That band is always soft white (`EDGE_FINISH`, `#f1eee8`, the same
+    as every cloud's edges), whatever colour is picked. It was pure white
+    until the edges were asked for in soft white. It is found by which
     way each triangle faces (`splitPebbleEdge` in `lib/pebble.js`). Every band
     triangle is within 0.113 of horizontal, and every other panel triangle is
     0.922 or more, so the split is exact.
@@ -2685,6 +3985,169 @@ Filenames with spaces and brackets are fine; the path is URL-encoded.
     It loads `pebble/simplified/Pebble.glb` (see `build-pebble.mjs`), or the
     supplied FBX if there is no simplified copy, splitting the edge band itself
     in that case.
+- **Baffles: Fins in the baffle, the X × Y under Direction, and the
+  suspension as a ruler.** Asked for: "baffles in the set name change to
+  fins in the baffle. the x y thing will shifted below baffle direction. the
+  suspension will be represented visually, like a visual ruler will be there
+  in the product view in both of the extreme fins (one only if there is only
+  1 fin ofcourse)".
+  - **Fins in the baffle:** the count of fins in a run, which was "Baffles
+    in the set".
+  - **The X × Y** (Runs X × Y) moved from first on the Baffles form to right
+    under Direction, and then went altogether: "remove x y thing from baffle
+    altogether". A click lays one run. The two Fill buttons that sat in it
+    stay where it was, under Direction and above Fins in the baffle
+    (`LeftPanel` hands them to `BaffleFields` as `fill`), faded until the run
+    is fully chosen; a fill still lays runs a fin's spacing apart. Fly and
+    Pebble keep their X × Y first.
+  - **The ruler** in the product view (`BuildPreviewView`). It was first one
+    beside each end fin. Then: "keep the ruler on just one fin? and improve
+    its ui a lil".
+    - **Where:** now **one**, beside the **front fin**, which is the run's last.
+      That fin is the nearest to the view a baffle is first seen from (front
+      and to the right).
+    - **Turned a quarter:** "rotate this arrow 90 degrees on the horizontal
+      plane, like it would be on the other side of the baffle". It stood off
+      the fin's end, with its lines running along the fin. Now it stands in
+      front of the fin's **face**, and its lines run out from the face toward
+      the eye. Nothing is in front of it. From the starting angle it is seen
+      partly edge-on; turned toward the side, it reads flat.
+    - **Just outside the baffle:** "keep the ruler slightly outside of the
+      baffle", so it stands just past that right-hand end, not over the fin.
+    - **What it measures:** from the ceiling to the top of that fin, which is
+      what Suspension height measures. If that fin has a height of its own,
+      the ruler reads it.
+    - **How it looks:** "change the color back to the first variation of
+      the ruler and thin it a lil bit". It is a dimension line in the first
+      ruler's dark ink (`#2b3340`), 1.25 px wide (drei's `Line`). An
+      arrowhead at each end meets a line out from the fin's face, at the
+      ceiling and at the fin's top. Light ticks mark every 100 mm, with a
+      longer one every 500 mm.
+    - **The label:** "u don't have to highlight the suspension number with a
+      solid background". "SUSPENSION / 350 mm" is plain dark text with a pale
+      halo. It sits above the ruler's top arrow, because nothing hangs above
+      the ceiling to cross it. Beside the ruler, the rods ran through it from
+      one angle or another. The framing keeps room for it.
+    - **Short rulers:** an arrowhead never takes more than a third of one.
+    - **The sums** are `suspensionRuler` and `rulerSegments` in
+      `lib/buildPreview.js`. They floor the height as the field does
+      (`baffleMinDropMm`).
+- **A Fly 8's wings turned at random as it is placed.** Asked for: "when
+  placing fly 8 module, the xyz tilt (should be valid) will be randomized for
+  each fly each time u place it".
+  - **What happens:** every Fly 8 placed — by a click, an X × Y, or a fill —
+    has its eight wings turned (spin, tilt and Tilt Z, as the turn handles set
+    them). Each Fly 8 gets its own set, picked at random, so no two need hang
+    alike. They are ordinary turns afterwards: the turn handles and angle
+    boxes change or level them. A Fly 4 and a single fly are placed level, as
+    before.
+  - **Valid:** no wing touches anything — the rail, a rod or clamp, another
+    wing — by the same clash test the turn handles use. Every wing also stays
+    inside the Fly 8's outline, so a Fly 8 beside it in an X × Y, edge to
+    edge, can't be touched either.
+  - **How:** that test needs the model's geometry, so it was run once, in a
+    browser, to build sixty sets of turns that pass (`FLY8_TURN_SETS` in
+    `lib/flyTurns.js`). A placement picks one (`placedFlyTurns`).
+    - **Made stronger:** "can u intesify the randomisatino of xyz rotation
+      in fly". The sets are drawn large and repaired rather than thrown out:
+      a wing that touches is drawn again, then turned less until clear.
+      Then the clash test was fixed to test each wing as its real shape (see
+      the turn handles). That left far more room, so the sets were made again
+      with that test, from spin ±45°, tilt ±16° and Tilt Z ±30° (a tilt's
+      limit now: "blue and red line can only tilt 30 degrees").
+
+      | On average, a wing | Spin | Tilt | Tilt Z |
+      |---|---|---|---|
+      | First | 6.7° | 0.9° | 4.2° |
+      | Drawn large | 13.7° | 2.7° | 9.7° |
+      | Now: true test, face within 30° of the ceiling | 22.6° | 9.4° | 17.5° |
+
+      The steepest face is 29.9° from the ceiling, its 6.4° lean counted, and
+      no wing is left level.
+    - **Checked:** in the browser, every set beside another Fly 8 edge to
+      edge (960 wings), and placed Fly 8s; none touching. The real gap was
+      also measured wing by wing on 10 of the sets (80 wings): at least
+      2.9 mm.
+    - **Why not further:** wider ranges (±50°, ±20°, ±45°) had more wings
+      turned back, and ended up no stronger.
+    - **If the Fly 8 model changes,** the sets need making again (see ISSUES).
+
+- **The single fly is hidden for now.** Asked: "hide the single fly option
+  for now". The Size step offers Fly 4 and Fly 8 only (`flySizesOffered`,
+  `FLY_SIZES_HIDDEN` in `lib/fly.js`), and the build preview's typical Fly is
+  a Fly 4.
+  - **Hidden, not gone:** a brush taken from an opened ceiling, a saved
+    layout or a preset drops the single fly and asks the size again (the
+    store's `brushable`). Single flies already on a ceiling open, draw, edit,
+    schedule and delete as before. The custom single-fly designs in the
+    Fly's bar still place theirs.
+  - **To bring it back,** take `1` out of `FLY_SIZES_HIDDEN`. Everything
+    below still applies when it is shown.
+
+- **Single flies, placed one by one, in batches of 6, 8, 10 …** Asked for:
+  "the user will choose the single fly in the multiples of 6 and then he will
+  place the fly one by one. if they doesnt place them in the number they have
+  decided, nothing would be applied". Then: "the fly model quantity should be
+  minimum 6 and then it can increase by 2. so 6 8 10 12 ... are allowed".
+  - **The model:** `Fly/1 single fly.fbx`, one wing on its own fitting, is
+    built as `Fly/simplified/Fly-1.glb` (`node scripts/build-fly.mjs
+    --single`). The build stands it the right way up (it is modelled lying on
+    its side), tags its wing, re-maps the wing's UVs to true scale so cloth
+    goes on at real size, and flags its 50 mm ceiling plate. The manifest
+    then lists it as the Fly of size 1, **Single fly**: 633 × 505 mm, one
+    wing.
+  - **Choosing:** Size offers Single fly beside Fly 4 and Fly 8, then **How
+    many**, a stepper in twos up to 48 (`SINGLE_FLY_MIN`, `SINGLE_FLY_INC`,
+    `SINGLE_FLY_MAX`). A typed count goes to the nearest allowed one (11 to
+    12, 60 to 48; `singleFlyCount`). Every count is even, so it halves. There
+    is no X × Y for it.
+  - **At least 6 on the ceiling, then top up in twos.** Asked for: "lets say i
+    have put 6 and want to put 2 more, i dont want to remove the previous
+    ones ... the total on the ceiling should be minimum 6 (fly single) and if
+    they are six or more, u can put them in multiples of 2 starting from 2".
+    - **The first batch** is 6, 8, 10 …
+    - **With 6 or more already up,** a batch can be 2, 4, 6 …
+      (`singleFlyBatchMin`, counting `singleFliesOn` the ceiling: whole
+      batches, not the one being placed). How many's − stops at that minimum.
+      Its note says how many are up already and the total with these. A
+      batch asked as 2 on an empty ceiling is placed as 6.
+    - **On finishing,** a top-up's note adds the total ("8 on the ceiling").
+    - **Deleting:** one deleted still takes its batch. A delete that would
+      leave 1 to 5 is refused, and says so: "removing those would leave 2.
+      Remove them all together, or the newer batch first". Anything else in
+      the same delete still goes.
+  - **Placing:** each click places one, all in the brush's finish. The Place
+    notice counts them: "Single flies: 3 of 6 placed". After the last, the
+    batch is one undo step, with a note "All 6 single flies placed".
+  - **Stopping part-way** (Esc, Stop, another product, Clear all, a preset,
+    or a new size, count or finish) asks: "You've placed 3 of 6 … leaving now
+    removes the 3 placed".
+    - **Keep placing** carries on.
+    - **Remove them and leave** takes them off, with every step they took,
+      and then does what was asked.
+    - An undo part-way takes back just the last one.
+  - **Placed, they are separate flies:** each is moved, turned, hung and
+    finished on its own. They stay a batch for deleting, though: one deleted
+    takes its whole batch and says so. A single fly can't be copied, as that
+    would leave a batch one over.
+  - **Hanging:** the ceiling plate stays on the ceiling, and a **thin wire**
+    (2 mm, `SINGLE_FLY_WIRE_M`) runs from it to the fly at its suspension
+    height (`canopy` and `hangGap` in `loadFlyModel`). Fly sets keep their
+    rods.
+  - **Half of every batch is mirrored.** Asked for: "if someone has chose 6
+    fly quantity, 3 of them would be mirrored, and 3 of them would be non
+    mirrored". A batch of 8 is 4 and 4, of 10 is 5 and 5.
+    - **The model:** the build also writes `Fly-1-mirrored.glb`, the same
+      fly mirrored across its length. The manifest lists it as a variant of
+      size 1 (`fly-1-mirrored`), not a size of its own.
+    - **Placing:** by default the flies come in turn, plain then mirrored.
+      The Place notice has **Normal n/3** and **Mirrored n/3** buttons (n/4
+      for a batch of 8, and so on) to choose the next one. A kind whose half
+      is down is greyed out, and the rest are the other kind.
+    - **Placed:** a mirrored fly is labelled "Single fly · mirrored" and has
+      its own line in the parts list. Its editor doesn't offer a different
+      size or side, as that would unbalance the batch.
+  - The `1 set of pebbles.fbx` beside it isn't used yet.
 - **The Fly in Statement Solution, a wing at a time**, as asked: "have we
   applied statement solutions to fly too?", then "ok same like pebble".
   - **Two series.** A Fly's finish is now a **Series**, then a face of it:
@@ -2692,8 +4155,9 @@ Filenames with spaces and brackets are fine; the path is URL-encoded.
     - **Statement Solution** — *now the presets, see the Pebble's
       "Statement Solution is the presets"*. It first offered the same 14
       collections and 63 textures as the Pebble, as image swatches asked as
-      the **Texture**; that is withdrawn for now. A placed ordinary Fly is
-      left one series, so its editor shows no Series row.
+      the **Texture**; that is withdrawn for now. A placed ordinary Fly was
+      left one series, with no Series row in its editor. Now its editor has
+      one (see *A placed Fly's series, in the editor*).
 
     A colour doesn't carry over to the other series unless that series has
     it. FB3_Blue_2 is in both, so a Fly's finish is always looked up in its
@@ -2797,11 +4261,42 @@ Filenames with spaces and brackets are fine; the path is URL-encoded.
       Pebble's (see the Pebble's *Each preset is a swatch*). It was a card
       with the plan of the Fly's wings. A preset is made for one size and
       sets it; the Size field then says so instead of offering one.
-    - **Locked once placed,** as the Pebble's: the editor shows the design
-      and asks only the height, its plan of the wings offers nothing to pick,
-      the paint tool refuses it ("Sage & Slate is a preset — its wings keep
-      their textures"), and a group edit can't reach its finish. Moving,
-      turning, the height, copying and removing all work.
+    - **Its wings locked once placed,** as the Pebble's: its plan of the
+      wings offers no colour to give one, the paint tool refuses it ("Sage &
+      Slate is a preset — its wings keep their textures"), and a group edit
+      can't reach its finish. Moving, turning, the height, copying and
+      removing all work. The whole design can be changed in the editor,
+      though:
+    - **A placed Fly's series, in the editor:** "add options to change series
+      in edit modal". The editor has the Series row now, for an ordinary Fly
+      and a preset alike: Designer Textiles or Statement Solution.
+      - **It's a view until something is picked.** Choosing a series shows
+        its fabrics or its presets, with "Pick a preset below to change this
+        Fly to Statement Solution". The Fly changes only when a fabric or a
+        preset is chosen, so it's never left half-finished.
+      - **A fabric picked** takes a preset Fly out of its design, into
+        Designer Textiles. Its wings' own colours go with it (the store's
+        `update`). **A preset picked** replaces what the Fly wore, at the
+        preset's size.
+      - **Not for a placed single fly,** which keeps its batch's finish and
+        size.
+      - `seriesView`, `pickFabric` and `pickPreset` in `ui/FlyFields.jsx`.
+    - **The turn tip:** "add a disclaimer saying u can double click on
+      individual fly and rotate it". "Tip: double-click any single fly of a
+      placed Fly to rotate it on its own. Handles appear on it to turn it."
+      That's what a double-click on a wing does (`FlySet`, `TurnHandles`).
+      - **Over the ceiling, where it's seen:** under the selection bar at the
+        top right whenever a Fly is selected, which includes straight after
+        one is placed. It's gone while a wing has the turn handles on it,
+        since the tip is done then. `data-fly-turn-hint` in
+        `ui/SelectionBar.jsx`.
+      - **In the editor,** first in the Fly's fields (`TurnTip` in
+        `ui/FlyFields.jsx`).
+      - **How it got there:** first at the end of the sidebar's Fly form, then
+        "i cannot see the tip" (the form hides everything after its first
+        unanswered question), so it moved to the top. Then "the tip is on
+        sidebar, very few people could see it, put it somewhere else", so it
+        moved out of the sidebar onto the view.
     - **How:** a preset Fly is a Statement Solution Fly with each wing's
       texture set, plus `params.preset`. The lock is `reconcileFly`: a Fly
       naming a preset gets the preset's size and textures back every time it
@@ -2823,6 +4318,43 @@ Filenames with spaces and brackets are fine; the path is URL-encoded.
   as asked: "it will be removed from the left sidebar and be put into the
   bottom of the main preview screen like a carousel of previews of those
   presets in bottom view".
+  - **Scaled to the screen:** "it should not appear very small on big
+    screen sizes, it should scale according to screen sizes".
+    - **How much:** the whole strip (cards, header, arrows, dots) is drawn
+      larger on a bigger canvas, by its tighter side (`presetScale` in
+      `lib/dial.js`). It is 1 up to a 1060 × 600 canvas, then grows to at
+      most 1.8, and is never smaller. On a 1920 × 1080 window it is 1.51, so
+      the middle card is 158 px wide rather than 105; on 2560 × 1440 it is 1.8.
+    - **How:** it is drawn on a box of its own inside the strip, scaled from
+      its foot, so nothing in it moves relative to the rest. That box has no
+      transition, or the slide's would ease every resize in.
+      - It is laid out 1/k as wide, so drawn it still fits the canvas less
+        12 px a side.
+      - In Preview it is sent down by its height as drawn.
+      - It is measured as drawn for `presetStrip`, so the bill of materials,
+        the hardware note, the tiles' minimum and the single-Fly notes keep
+        clear of it.
+    - **A drag** turns the dial one card per card's width as drawn, so the
+      card stays under the pointer.
+  - **The hovered card enlarged, alone.** First "layout presets needs to
+    enlarge on hovering" (twice its size); then "like the dock of the mac"
+    (every card near the pointer, by how near); then "only the one which is
+    being hovered will be enlarged, make it a little more less enlarged".
+    - **Size:** the card under the mouse grows to 1.35× (`HOVER_SCALE` in
+      `lib/dial.js`), up from its foot over the canvas. It comes in front of
+      its neighbours, solid even when faded on the drum. The other cards
+      stay as they are.
+    - **Which card:** the one under the pointer, the topmost there
+      (`elementFromPoint`). So while the pointer is anywhere on the enlarged
+      card it stays enlarged, with no flicker at its edge.
+    - **How it is drawn:** written onto the card by the carousel (`magnify` in
+      its Dial), on its inner box (`[data-preset-zoom]`), because the dial
+      writes the outer wrap every frame it turns. A turn under a still pointer
+      enlarges the card it brings there.
+    - **Turning it off:** a mouse only, not touch, and not while a drag
+      turns the drum. Leaving the strip puts it back.
+    - **The strip** lets it grow above (its clip `inset(-200px 0 -8px 0)`).
+    - **Clicking:** a click on an enlarged card applies it as before.
   - **The cards:** the product's presets, each a card with a picture of the
     layout seen from below and its name. Then the saved layouts that hold this
     product, each tagged *Saved*.
@@ -2942,12 +4474,226 @@ Filenames with spaces and brackets are fine; the path is URL-encoded.
   - **Decided with the user, each "for now":** no toggle; drawn diagrams rather
     than rendered pictures (then the pictures, asked for); the full width,
     with the BOM's lines above it (then only as wide as the dial, asked for).
-- **Layout presets** — five one-click layouts for every product, in the
-  carousel while that product is the current one:
-  - **Baffles:** VMT field, Blade field (two alternating PET colours),
-    Tapered wave, Ombre run, Perimeter band.
-  - **Clouds:** Hexagon field, Circle drift, Chequer, Centre cluster,
-    Perimeter ring.
+- **Layout presets** — five one-click layouts for every product (thirteen
+  for the clouds, all from pictures),
+  in the carousel while that product is the current one:
+  - **Baffles — hidden for now:** "remove the current presets from baffles".
+    The bar shows none of them, and as there are no custom ones it shows saved
+    layouts only. Still defined, as the Fly's are (`PRESET_BARS_HIDDEN` is
+    `['fly', 'baffles']`): VMT field, Blade field (two alternating PET
+    colours), Tapered wave, Flow run (key `ombre-run`: an ombré run until the
+    Blade became Coloured PET alone), Perimeter band. A ceiling with one
+    placed still opens.
+  - **Clouds:** thirteen from pictures — the five plain layouts that came
+    first (Hexagon field, Circle drift, Chequer, Centre cluster, Perimeter
+    ring) are gone: "remove cloud presets until perimeter ring". The
+    **Sunburst cluster**, the
+    **Green trio**, the **Rust steps**, the **Green hive**, the **Blue
+    triangles**, the **Rust pinwheel**, the **Amber trio**, the **Blue
+    cascade**, the **Blue rings**, the **Rose hexagons**, the **Blue
+    arrows**, the **Teal sunburst** and the **Moss circles** (below).
+  - **Replace the ceiling, or add to it:** "in clouds presets, when they are
+    clicking a preset, it should ask if you want to replace the enitre
+    ceiling with it or u just want to add it as another set with the
+    existing ceiling". With sets up, a clouds card asks on a row over the
+    bar — "Green trio: replace the 5 sets up, or add it beside?" —
+    **Replace**, **Add** or **Cancel**. On an empty ceiling it places
+    straight away.
+    - **Add** keeps what is up and lands the preset as a group of its own.
+      Every composition is drawn for the middle of the ceiling, so it is
+      moved whole, as designed, to the nearest place it fits clear of the
+      sets up and the obstructions, in 100 mm steps outward
+      (`presetBeside`). With no room for all of it, what fits where it was
+      drawn goes up and the rest is counted.
+    - Only the clouds' bar asks; the others still replace (`applyPreset(key,
+      { add })` in the store).
+  - **The Sunburst cluster** is from a picture of five round clouds, asked
+    for as "we want it to go in the presets for the cloud ... make it similar
+    to in the picture and then use the given textures on it":
+    - **The five, finished as the picture labels them:**
+      - 1200, Cloud Series CL-05 Red;
+      - 900, Designer Textile FB4 Yellow 5;
+      - 1200, Colour Core Arabian Spice (FB-CC-01);
+      - 600, Colour Core Coral Haze (FB-CC-01);
+      - 900, CL-05 Yellow.
+    - **Laid out as drawn:** the picture's 1200 mm circles are 235 px, so each
+      centre is measured off it at 5.1 mm a pixel. They are placed as one
+      group in the middle of the ceiling, so they move, turn and delete
+      together, and Ungroup frees them.
+    - **Read from below,** as the presets are shot. The picture is mirrored
+      onto the plan, so from the room the red print is on the left. The cloud
+      drawn on top hangs lower.
+    - **Layered:** two pairs overlap in plan, the yellow fabric under the red
+      print and the yellow print under Arabian Spice. That is allowed because
+      they hang apart in height (see **Layered clouds** below). The heights
+      are 300 mm for the two 1200s, 500 mm for the Coral Haze, 650 mm for the
+      yellow fabric and 850 mm for the yellow print. Arabian Spice is high and
+      the yellow print low because the print's wire legs would otherwise pass
+      through it.
+    - **The models are the supplied round clouds**, 600, 900 and 1200; nothing
+      had to be modelled. Two of the finishes needed Colour Core on a cloud,
+      which is new (see **Colour Core on a cloud** below).
+  - **The Green trio** is from a second picture, asked for as "now make this
+    preset":
+    - **The three, finished as the picture labels them:**
+      - 600, Designer Textile FB3 Green 5;
+      - 900, Cloud Series CL-05 Green (the picture's "Green-CL-R-05");
+      - 1200, Designer Textile FB1 Green 6.
+    - **Laid out as drawn,** measured the same way as the Sunburst: circles
+      fitted to the picture's edges, 4.56 mm a pixel, mirrored onto the plan,
+      placed as one group in the middle of the ceiling.
+    - **Layered:** the picture draws the 600 under both others, so from below
+      it is the top layer. It hangs at 300 mm, the print at 500 mm and the
+      1200 at 650 mm. The 1200 overlaps the 600 by about 180 mm, well inside
+      its own wire legs at the panel; it clears them only because the 600
+      hangs high, where the legs are still close together.
+    - **Built from one helper** (`composition()` in `lib/presets.js`), shared
+      with the Sunburst cluster and the Rust steps. A new picture needs only
+      a list of clouds, each with a shape (round unless it says), size,
+      finish, height and place.
+  - **The Rust steps** is from a third picture, three SQUARE clouds, asked
+    for as "this now?":
+    - **The three, finished as the picture labels them:**
+      - 600, Cloud Series CL-05 Red, square (the picture's "Red-CL-S-05");
+      - 900, Designer Textile FB2 Rust 4;
+      - 600, Colour Core Oat (FB-CC-01).
+    - **Laid out as drawn,** at 4.55 mm a pixel (off the 900 and the Oat; the
+      print is drawn a little smaller but labelled 600, so it is placed at
+      600 by its centre). Mirrored onto the plan, one group, centred.
+    - **Stacked:** the Oat is drawn over the print's lower corner and the 900
+      over the Oat's upper one. So the print hangs highest at 250 mm, the Oat
+      at 550 mm and the 900 lowest at 750 mm. Squares are measured as their
+      boxes. The print clears the Oat's wire legs only because it hangs high;
+      the Oat clears the 900's with the 100 mm of air the rule asks for.
+  - **The Green hive** is from a fourth picture, five HEXAGONS, asked for as
+    "make this preset in clouds":
+    - **The five, finished as the picture labels them:**
+      - 600 and 1200, Cloud Series CL-04 Green, hexagon (the picture's
+        "Green-CL-H-04");
+      - 600, 900 and 1200, Designer Textile FB5 Green 5.
+    - **Unturned:** the picture draws them corners up and down, which is how
+      the hexagon files lie on the plan.
+    - **Laid out as drawn,** at 6.8 mm a pixel: the two 1200s are 176-178 px
+      corner to corner, and the file's "1200" is 1208 mm that way. Mirrored
+      onto the plan, one group, centred.
+    - **One overlap:** the 900 is drawn over the 600 print's lower corner,
+      so the print hangs highest at 250 mm and the 900 at 650 mm. At 500 mm
+      the 900's wire legs would cut the print. The others hang free: the 600
+      fabric at 300 mm, the 1200 print at 450 mm, the 1200 fabric at 550 mm.
+    - **It needed hexagons measured as hexagons** (see **Layered clouds**
+      below). As boxes, two more pairs overlapped where the picture has air
+      between them, and the 900 would have had to hang 1.85 m down.
+  - **The Blue triangles** is from a fifth picture, four TRIANGLES, asked for
+    as "now this":
+    - **The four, finished as the picture labels them:**
+      - two 1200s, Cloud Series CL-05 Blue, triangle (the picture's
+        "Blue-CL-T-05"), top right and bottom left;
+      - two 900s, Designer Textile FB5 Blue 6, one pointing down on the left
+        and one bottom right.
+    - **Turned half round where needed.** The two triangle files point
+      opposite ways (the 1200 at +z, the 900 at -z), so both prints and the
+      900 that points down are turned 180°. A preset from a picture turns a
+      cloud as drawn, in the 45° steps a cloud has, and centres it by its
+      footprint as turned.
+    - **Laid out as drawn,** at 6.7 mm a pixel, mirrored onto the plan, one
+      group, centred. **Except where it cannot be hung as drawn:**
+      - **The bottom print hangs lowest** (850 mm), though the picture draws
+        both 900s over it. Hung under it, either 900's wire legs would start
+        over the print's point or inside it.
+      - **The top print and the 900 pointing down are 110 mm further apart
+        each** than drawn. Where drawn, each one's legs meet at the other's
+        edge, so neither could hang under the other. The print hangs under
+        the 900 (800 mm against 250), as drawn.
+      - The other 900 hangs at 350 mm.
+    - **It needed triangles measured as triangles,** and their wires measured
+      from where their legs meet (see **Layered clouds** below).
+  - **The Rust pinwheel, the Amber trio and the Blue cascade** are from three
+    more pictures, asked for as "the previous one and these two". The
+    heights were found by trying every combination against the wire rule,
+    keeping the drawn front-to-back order wherever it can be.
+    - **Rust pinwheel**, five triangles turned about a centre, none touching:
+      - two 1200s in Cloud Series CL-04 Red (the picture's "Red-CL-T-04"),
+        pointing right (top) and down (bottom left);
+      - two 900s in Designer Textile FB2 Rust 4, pointing left (top left)
+        and down-left (bottom right);
+      - a 900 in Colour Core Coral Haze (FB-CC-01), pointing left (right).
+      - **One is drawn turned 45°,** and 45° is one of the eight turns a
+        cloud has (its corners sit at 105°, 225° and 345°), so it is built
+        turned. It needed hexagons and triangles measured as themselves at
+        any turn (see **Layered clouds** below).
+      - Heights 300-500 mm.
+    - **Amber trio**, three hexagons:
+      - a 600 in Colour Core Straw, FB-CC-02 (`FB-GY-28_CC-04`);
+      - a 900 in Cloud Series CL-05 Yellow ("Yellow-CL-H-05");
+      - a 900 in Colour Core Coral Haze, FB-CC-01.
+      - **As drawn:** the print over Coral Haze's corner, so it hangs under
+        it, at 700 mm to Coral Haze's 300. At 550 mm its wire would cut
+        Coral Haze.
+      - Straw hangs at 350 mm, about 100 mm clear of the print.
+    - **Blue cascade**, seven squares: three Colour Core Mushroom 600s, the
+      CL-04 Blue print at 1200 and at 900, and Colour Core Smoke Blue at 900
+      and 600.
+      - **Two labels disagree with the drawing, and it is built as drawn,**
+        as the user decided ("go with the drawing").
+        The Smoke Blue labelled 600 is drawn at 900 size. The 900 labelled
+        "Color Core - Mushroom" is drawn as the blue nested-frames print.
+      - **One pair is the other way round from the picture.** The 1200
+        print hangs under the Smoke Blue 900 (800 mm to its 350). The Smoke
+        Blue's centre is 75 mm from the print's edge, so its legs would rise
+        through the print from any height.
+      - **Two squares are moved 100 mm.** The Smoke Blue 900 goes further
+        left, so the print need not hang about 900 mm down. The bottom Smoke
+        Blue goes lower, so it can hang under the 900 print as drawn (850 mm
+        to 400).
+      - The rest hang as drawn, with the Mushrooms high (200-300 mm).
+  - **The Blue rings and the Rose hexagons** are from two more pictures,
+    asked for as "now these". A third sent with them was the Sunburst
+    cluster's own picture: re-measured, every centre is within 11 mm of the
+    preset, so it was not added twice. Both are built exactly as drawn.
+    - **Blue rings**, three circles:
+      - a 1200 and a 900 in Cloud Series CL-04 Blue ("Blue-CL-R-04");
+      - a 900 in Designer Textile FB2 Blue 6.
+      - **Stacking:** the fabric is drawn over the 1200 print, so it hangs
+        under it, at 650 mm to the print's 300. It clears the print's wire
+        from about 500 mm. The 900 print hangs at 450 mm.
+    - **Rose hexagons**, four hexagons:
+      - two 1200s in Cloud Series CL-01 Red ("Red-CL-01");
+      - two 600s in Designer Textile FB4 Brown 4.
+      - **Stacking:** the lower print is drawn over the middle Brown, so it
+        hangs under it, at 800 mm to the Brown's 250. It clears the Brown's
+        wire from about 720 mm.
+      - The top Brown and the upper print nest about 50 mm apart.
+      - The 600s are drawn at half the 1200s, where the files' 600 is 56%
+        of their 1200, so they come out a little bigger than drawn.
+  - **The Blue arrows, the Teal sunburst and the Moss circles** are from three
+    more pictures, sent with no words. Where a label and the drawing
+    disagree, the drawing wins (the user's rule from the Blue cascade).
+    - **Blue arrows**, four triangles:
+      - two 900s in Colour Core Smoke Blue (FB-CC-01), the top one pointing
+        down and the middle one left;
+      - two 1200s in Cloud Series CL-01 Blue ("Blue-CL-01"), both pointing
+        right.
+      - **Each Smoke Blue is drawn over a print,** so it hangs under it: the
+        top one at 650 mm to its print's 200.
+      - **The middle Smoke Blue and the bottom print are 75 mm further apart
+        each** than drawn. Where drawn, each one's legs meet within about
+        60 mm of the other's edge, so neither could hang under the other.
+        The Smoke Blue hangs at 800 mm to the print's 200.
+    - **Teal sunburst**, four squares: a 1200 Cloud Series CL-05 Blue
+      ("Blue-CL-S-05") with Designer Textile FB2 Blue 6 at 600 (left), 900
+      (right) and 600 (below).
+      - The print is drawn over the left and right squares, so it hangs
+        under them (400 mm to their 200 and 250).
+      - **The bottom 600 is drawn over the print** and hangs under it, at
+        800 mm. It is 75 mm lower than drawn: where drawn, it would have had
+        to hang about a metre down to clear the print's wire.
+    - **Moss circles**, four circles:
+      - a 900 in Cloud Series CL-01 Green ("Green-CL-01");
+      - 600s in Designer Textile Green 5, FB2 (top right) and FB1 (left);
+      - **a 900 in FB2 Green 5, bottom right, labelled 600 but drawn at the
+        print's size**, so built as a 900.
+      - **The left 600 is drawn over the print,** so it hangs under it, at
+        500 mm to the print's 250. Nothing else touches.
   - **Ceiling tiles,** as asked: "can you make some presets for the products
     that don't have them yet":
     - Wood ceiling (Wood Classic oak, WD-NC-37, Tegular 15 black);
@@ -2955,13 +4701,66 @@ Filenames with spaces and brackets are fine; the path is URL-encoded.
     - Perforated ceiling (WD-NC-21 with PF-NC-07, Silhouette grid);
     - Floral feature (Floral Pattern 2 in whole sets, a 4 × 4 island over
       the middle);
-    - HeraBoard bands (Oat and Latte by row, Tegular 24 white).
+    - Nest bands (Oat and Latte by row, Tegular 24 white; it was HeraBoard
+      bands, and keeps its key, `tile-heraboard`).
 
     All but the Floral feature are wall to wall: blocks of up to 16 a side,
     split evenly, edge to edge, so every whole 600 mm module that fits is
     laid. A chequer or a band is counted over the whole ceiling, so it
     carries on across the joins between blocks.
-  - **Fly:**
+  - **Fly — hidden for now.** Asked for: "remove all the presets currently
+    in the fly", then "just hide them all for now, or save them somewhere in
+    the local directory, statement solutions colors should not go". **And then
+    none at all**: "there will be no presets in fly and pebble" — its three
+    custom ones are hidden too, so a hidden bar shows none of its shipped
+    presets (`presetsShownFor`). Saved layouts still show.
+    - **Hidden:** the Fly's bar shows none of the 18 below (five
+      arrangements, thirteen designs). Instead it says "No presets for this
+      product yet — Save as preset keeps one here".
+    - **Still there:** every one is still defined in `lib/presets.js`.
+      `PRESET_BARS_HIDDEN` (`['fly', 'baffles']` now) is the switch. The bar reads
+      `presetsShownFor`, which leaves out a hidden bar's presets.
+      `presetsFor`, `getPreset` and `buildPreset` still have all of them. To
+      bring them back, take `'fly'` out of that list.
+    - **Unchanged:** a saved ceiling with one placed opens and draws as
+      before. Saved layouts still show in the Fly's bar. The **Statement
+      Solution colours** (Series › Statement Solution › Preset, 14 of them,
+      `lib/flyPresets.js`) are not layout presets and stay.
+
+    - **Except the custom designs of single flies** (three now), which the bar does show.
+      Asked for, with three pictures: "make 2 custom preset for now in fly
+      ... half of them would be mirrored and half non mirrored, minimum
+      number would be 6 fly models and they will be even models". The user
+      chose two of the three pictures:
+      - **Zigzag · Blue**, six single flies on a diagonal, each flipped from
+        its neighbour so the points run up and down. Navy FB5_Blue_2 at the
+        ends, the SR-NC-04 streak print (cut B) next in, grey-blue FB-BL-17 in
+        the middle. The lower three are plain and the upper three mirrored.
+      - **Two flowers · Blue**, two five-petal flowers, petals pointing in.
+        The pale TP-BL-03 flower is plain and the deeper TP-BL-01 flower is
+        mirrored.
+      - **Ring · Green**, added after: "make one more", the third picture.
+        Eighteen single flies round a ring, dark FB3_Green_4 and pale
+        TP-GR-03 by turns, each laid along the ring; the nine dark ones plain,
+        the nine pale ones mirrored. 2.11 m from the middle to each wing, the
+        least at which no two of the eighteen rectangles overlap, so about 4.9
+        m across. It fits every test room.
+      - **What each wing is:** a single fly (`Fly-1` or `Fly-1-mirrored`) in
+        its Statement Solution texture, turned by its spin (`pieceTurns`) to
+        the picture's angle. A single fly may wear a Statement Solution
+        texture now (`reconcileFly`); a Fly 4 or 8 still may not, outside its
+        colour presets.
+      - **Placed** as one group and one batch: they move together, deleting
+        one takes the design, and they count toward the ceiling's six. A
+        design is placed whole or not at all, and the brush is left as it
+        was.
+      - **Not as tight as the pictures.** No two sets may overlap their
+        rectangles (633 × 505 mm for a single fly), so the zigzag's wings are
+        790 mm apart along it and each flower's petals 700 mm from its middle.
+      - **Where:** `SINGLE_FLY_DESIGNS` in `lib/presets.js` (`custom: true`;
+        `presetsShownFor` keeps a hidden bar's custom ones).
+
+    What the bar offered:
     - Fly field (Fly 4s on a grid, FB3 Blue 4);
     - Fly flock (staggered Fly 8s, rust and yellow by row);
     - Fly row (Fly 4s down the middle);
@@ -2995,9 +4794,12 @@ Filenames with spaces and brackets are fine; the path is URL-encoded.
       - **Still "Pebble" in one place:** the saved-drafts list. The server
         names a draft's products by item type, and changing that needs an
         API restart.
-  - **Pebble:**
-    - Pebble field (PET Dune);
-    - Pebble drift (staggered, three heights, teal and sand by row);
+  - **Pebble — hidden for now**, all of them: "there will be no presets in fly
+    and pebble" (`PRESET_BARS_HIDDEN`). Still defined, in the Fly's cloth since
+    the Pebble has no PET:
+    - Pebble field (FB3 Neutral 11; it was PET Dune);
+    - Pebble drift (staggered, three heights, FB3 Green 7 and Neutral 11 by
+      row; it was teal and sand);
     - Centre cluster (five in the Fly's FB3 Blue 4);
     - then its design, **Way Flow Full · Sea Glass**: one, in the middle of
       the ceiling ("this model should be in pebble"). See Sea Glass under the
@@ -3012,8 +4814,14 @@ Filenames with spaces and brackets are fine; the path is URL-encoded.
   a pure function of the room's grid (`lib/presets.js`), so it scales from a
   boardroom to a sports hall, and each placement goes through the same
   `canPlace()` rules as a hand-placed set — a preset cannot produce an
-  overlapping or off-grid layout. A preset replaces the layout and adopts its
-  product as the brush; Ctrl+Z restores what was there.
+  overlapping or off-grid layout. A preset replaces the layout; Ctrl+Z
+  restores what was there.
+  - **It leaves the sidebar alone,** as asked: "when we click on some layout
+    preset, the fields get filled right, we dont want that". A preset used
+    to hand its sets' answers to the sidebar, so placing more by hand
+    continued its look. Now the sidebar's fields stay as they were, blank or
+    half answered, and the preset's sets are changed in the editor like any
+    others. A saved layout in the same bar does the same.
   - **No descriptions.** Asked for as "hide all the text in the layout preset
     section"; decided with the user, the descriptions only. Gone: a preset's
     own line, a saved layout's set count, *Each preset brings its own product
@@ -3099,6 +4907,19 @@ Filenames with spaces and brackets are fine; the path is URL-encoded.
   several and they are summed, not one of them shown. The area is the RECTANGLE each set reserves,
   gaps included: a run of eight 25 mm fins 100 mm apart is 0.36 m² of fin inside
   the 1.62 m² it occupies, and the 1.62 is what nothing else can be placed in.
+- **A note on the hardware,** over the bottom-right of the canvas, once
+  something is placed: "Show info box of how the hardware will be different
+  in reality", "it will be on the right bottom" (`ui/HardwareNote.jsx`).
+  - **Folded:** a chip, "ⓘ Hardware shown is indicative".
+  - **Pressed open,** the explanation shows above it. The suspension drawn
+    (wires, rods, rails, grids, fixings) is a guide, not the exact hardware
+    supplied. The real hardware's type, length, finish and fixing points
+    depend on the product, the ceiling and the site, so confirm the
+    specification with UniVicoustic before ordering or installing. The words
+    are in `HARDWARE_NOTE`.
+  - **Where:** in the corner beside the presets where they leave it room,
+    else lifted above them (`notePlace` in `lib/bom.js`), as the bill of
+    materials is in the other corner. It shows in Preview too.
 - **BOM tiles** over the 3D view, for the **whole ceiling** (never the
   selection), always on screen:
   - **Compact.** Every tile is a single 24 px chip.
@@ -3129,33 +4950,26 @@ Filenames with spaces and brackets are fine; the path is URL-encoded.
 - **Walls**, a toggle in the top bar, off at start, puts the room around the
   ceiling as a cutaway. It is sized to the ceiling zone (width × length ×
   ceiling height), in plain, neutral grey.
-  - **The pencil on Walls.** While the walls are on, Walls carries a pencil on
-    its right end. The label still toggles the room. The pencil opens a small
-    **Room** panel under it that holds Outline and the floor and wall colours
-    described below. They used to sit in the bar itself and push it into
-    scrolling. A click elsewhere, Escape, or the pencil again closes the panel.
-    Escape here does not also clear the selection. Turning the walls off takes
-    the pencil and the panel away with them.
+  - **Nothing to edit behind it,** as asked: "remove wall EDITING
+    functionality (keep walls button)". Walls had a pencil on its end while
+    the walls were on, opening a **Room** panel with Outline and TEMPORARY
+    floor and wall colour pickers. The pencil, the panel and the pickers are
+    gone. The room is always outlined, in the default colours below, and a
+    colour picked earlier and kept in the browser is no longer read.
   - **The floor** always shows. It is one-sided, so from below (the Bottom
     view) it is not drawn and never hides the ceiling. It opens in light oak,
     `#c9a97c`.
-  - **Outline**, a button in the Room panel behind Walls' pencil, and on at
-    start. It draws a dark slate line (`#4b5563`) round the floor and round
-    every standing wall.
+  - **Outline**, always on (its button went with the Room panel). It draws a
+    dark slate line (`#4b5563`) round the floor and round every standing
+    wall.
     - Each surface carries its own edges, so a wall that has turned its back
       to you takes its outline away with it.
     - The floor's outline is not drawn from below, where the floor is not.
     - The surfaces are pushed back a hair (`polygonOffset`), so the line on
       their edge does not flicker against them.
-  - **The floor and wall pickers** are TEMPORARY. They are two dashed rows
-    in the Room panel behind Walls' pencil: "Floor #hex ▪" and
-    "Wall #hex ▪". Each repaints its surface and shows the hex, and each
-    browser remembers them.
-    - The walls open in light grey, `#dfe2e6`. All four are repainted,
-      ghosts included.
-    - Once colours are chosen, they become `DEFAULT_FLOOR_COLOUR` and
-      `DEFAULT_WALL_COLOUR` in `store.js`, and `SHOW_FLOOR_PICKER` and
-      `SHOW_WALL_PICKER` in `TopBar.jsx` go to false.
+  - **The walls** are light grey, `#dfe2e6`, ghosts included. The floor and
+    wall colours are `DEFAULT_FLOOR_COLOUR` and `DEFAULT_WALL_COLOUR` in
+    `store.js`. Their temporary pickers went with the Room panel.
   - **Each wall** checks every frame which side of it the camera is on.
     - **Facing you:** the wall stands. From a corner outside, that is the two
       far walls.
@@ -3188,6 +5002,19 @@ Filenames with spaces and brackets are fine; the path is URL-encoded.
     - **Clouds laid edge to edge** (by X × Y) cannot turn 45° where they
       stand: a turned cloud takes a wider box and would cross its neighbour.
       One of them on its own cannot either; space them out first.
+    - **A turned square is measured as a square** — "some presets are not
+      rotating, i checked in clouds". Turned 45° it was the box round its
+      turned box, √2 its side, so in the layered presets (Rust steps, Blue
+      cascade, Teal sunburst) a square read as covering its neighbour's wire
+      and would not turn. It is measured by its outline now, as a hexagon and
+      a triangle already were (`squareOutline` in `lib/layers.js`): every
+      piece of Rust steps, the chequer and Amber trio turns. What still will
+      not is a real clash — a turned piece over the wire of a cloud hung
+      under it, or the chequer's squares all turned at once, tip to tip.
+    - **A refused turn says why**: the editor's Rotate, under its buttons, and
+      R, in the bar — "No room to turn it here — it would hit a neighbour,
+      the wall, or another cloud's wire" (`turnRefusedText`). The selection
+      bar's own Rotate already said so; those two said nothing.
     - **The group panel's Rotate** is different and unchanged: it turns the
       whole group about its shared centre, a quarter turn.
   - **Duplicate copies everything selected** (`duplicateSelected` in
@@ -3232,9 +5059,11 @@ Filenames with spaces and brackets are fine; the path is URL-encoded.
     its family does not publish, or a design missing in a shape is refused.
   - **On the ceiling a click paints the whole set**, clearing its fins' or
     tiles' own finishes (their other edits stay). It does not select, drag or
-    open Isolate, and it paints just the set clicked, not its group.
-    - **In Isolate**, the header's **Paint** toggle paints one fin or one tile
-      per click. With nothing in hand, the first click picks one up.
+    open Isolate, and it paints just the set clicked, not its group. The
+    panel's note says "Paint goes on whole sets." while Isolate is hidden.
+    - **In Isolate**, the header's **Paint** toggle paints one tile per click.
+      With nothing in hand, the first click picks one up. A baffle run has no
+      toggle: one fin takes no paint of its own, only its suspension height.
   - **Each click is one undo step.** Painting a set that already wears the
     paint is no step at all.
   - **Feedback:**
@@ -3249,18 +5078,174 @@ Filenames with spaces and brackets are fine; the path is URL-encoded.
   and one Ctrl+Z brings them all back (`removeMany` in `lib/store.js`). Before
   this it removed only the last set picked. The selection then fell back to the
   one picked before it, so each press took one more, last in, first out.
+- **Walkthrough,** a button in the top bar (a play icon, with "Walkthrough"
+  beside it from 1200 px), starts a guided tour. It is started only from the
+  button, never on its own.
+  - **What was asked:** first "make a walkthrough, there will be a button and
+    then on clicking on that button walkthrough will start". Then: "use a
+    product, lets say baffle and use that for walkthrough, go through its
+    fields and all the options and stuff, then edit modal too and all."
+  - **What it does:** it builds an example VMT baffle run in front of you,
+    in 34 steps.
+    - **The form, one question at a time:** Baffle type, Shape, Thickness,
+      Baffle length, Baffle height, Direction, Fins in the baffle, Baffle
+      spacing, Series, Colour (and its View in detail, opened), and
+      Suspension height. Each step opens the question, gives the example's
+      answer, and says what it is for and what else it offers.
+    - **Then:** the product view and the Fill buttons. Place is turned on
+      and the run is placed in the middle, selected (the selection bar) and
+      hovered (its Edit chip).
+    - **The editor:** opened, with its Rotate / Duplicate / Delete row, its
+      finish, its size and run, the Schedule / BOM tab, and Done.
+    - **The rest of the screen:** view controls, totals, layouts, Measure,
+      Preview, Walls, undo and Clean up, Save, Copy link and Download.
+  - **The steps:** `WALKTHROUGH_STEPS` in `lib/walkthrough.js`. Each step
+    says its `stage`: how many of `BAFFLE_ANSWERS` are given, the question
+    open, whether the run is placed, selected, hovered or in its editor.
+    `lib/walkthroughStage.js` puts the app there (`stageTo`, then
+    `stageDom` for what only the page can do), so Back and Next reach a step
+    looking the same.
+  - **Your work is kept safe.** As the tour opens, `setAside` takes the
+    ceiling, the form, the selection, the tool, the undo history, an open
+    editor, Isolate and Preview out of the way. `putBack` restores them
+    exactly when it ends, however it ends: Finish, ×, Esc. The camera too
+    (`lib/viewKeep.js`, registered by the scene). The browser's saved session
+    is held meanwhile (`holdSession`), so a reload mid-tour brings back your
+    ceiling, not the example.
+  - **The card:** "Step n of 34", a title, a line or two, a progress bar,
+    Back and Next (Finish on the last). It sits beside what it lights, on the
+    side asked for if it fits, and always in the window (`placeCard`).
+  - **Keys:** → / Enter next, ← back, Esc ends it. They reach nothing behind
+    it. A press outside the card does nothing.
+  - **Markers:** the parts it lights carry `data-tour`: the ceiling, form and
+    Tool panels, the 3D view, the view buttons, and the editor's actions,
+    finish and size-and-run panels. The rest use their existing markers.
+- **Technical sheet,** a button in the top bar beside Walkthrough, opens the
+  sheet for the product being built, in a new tab. Asked for: "we also have
+  to put techincal sheet in the top right in the toolbar … the buttons will
+  be according to the product". The links are the ones given
+  (`lib/techSheets.js`).
+  - **Baffles, Clouds, Fly, Pebble:** their Dropbox sheets (Baffles' is a
+    folder).
+  - **Ceiling tiles:** the chosen VMT Print Series' catalogue page: Arte,
+    Wood Perforations or Nest. Wood Classics has no sheet given, so with it,
+    or with no series yet, the button opens a short list of the three. The
+    list hangs outside the bar, which would otherwise clip it.
+  - **Width:** its word shows from 1600 px wide, as Walkthrough's does;
+    below that it is an icon named in its tooltip.
+- **Sign in or sign up to use it.** Asked for: "make it like u HAVE to sign
+  in / sign up to access the configurator ... and then open walkthrough for
+  new users automatically". It had been open to anybody, an account asked for
+  only to save a draft.
+  - **The door:** until the server says somebody is signed in, all of the
+    configurator is behind the sign-in box ("Sign in to use the Ceiling
+    Configurator", with "Create an account"). It has no ×, and neither Esc
+    nor a click beside it closes it. Everything behind it is inert and gets
+    no keys.
+  - **Before the server answers:** a plain page with a spinner
+    (`DoorWait`), so the configurator is never seen first.
+  - **Server unreachable:** the box says so.
+  - **Signing out** brings the door back. Signed in, Save draft's box works
+    as before.
+  - **A new account is shown round:** making one marks the walkthrough due
+    for it, in this browser (`markTourDue` in `lib/walkthrough.js`). Once
+    the configurator is in front of them (past the product screen, no box
+    up) the walkthrough starts by itself, once. An existing account signing
+    in doesn't get it; its button still starts it.
+  - **Tips** wait behind the door too.
+  - **What the door guards:** the configurator's screen. The asset files
+    and the catalogue are still served to anyone who asks for them directly.
+- **No 1 × N in the ceiling tiles' X × Y.** Asked for: "remove the 1*X
+  variant from X Y thing in ceiling tiles". The Presets tab leaves out the
+  single lines, 1 × n and its twin n × 1 (`withoutLines` in
+  `ui/TablePicker.jsx`; the tiles pass `lines={false}`). For 16 tiles it now
+  offers 2 × 8 / 8 × 2 and 4 × 4. A count with no other way to lay it would
+  keep its line; a tile count is always a multiple of 4 or 8, so none does.
+- **The tile editor changes the range too.** Asked for: "we should be able
+  to change the range too here" (it had been the print alone). The editor
+  modal now shows the VMT Print Series (with View in detail) and Arte's
+  collection above the print, for the whole block. With one tile picked, it
+  shows that tile's own VMT Print Series as well. The size, quantity, X × Y,
+  grid and thickness stay the sidebar's.
+- **Tips, now and then.** Asked for: "when we are using the app, their
+  should also be tips popping up on random. There will be two types of tips,
+  one will be general tips, second will be product specific tips which will
+  show according to what products are they on."
+  - **Where:** a small card over the 3D view's bottom-right corner, above
+    the hardware note: a light bulb, "Tip" or the product's own heading
+    ("Baffles tip", "Ceiling tiles tip", "Clouds tip", "Fly tip", "Pebble
+    tip"), a line or two, and Next tip, ×, Turn tips off.
+  - **The tips** (`lib/tips.js`): 22 general ones (keys, the view, Measure,
+    Preview, Walls, Clean up, Copy link, Download, Save draft, the ceiling's
+    edge arrows, swatch zoom, Edit, paint, Reset settings, the
+    walkthrough, Background), plus 31 for the five products. Each says
+    something the app really does; `verify.mjs` checks their numbers against
+    the catalogue.
+  - **Which one** (`pickTip`): the product's own 60% of the time (where it
+    has any), else a general one. One not seen yet comes first; a pool
+    starts again once all of it has been seen. What has been seen is kept in
+    the browser.
+  - **When:** the first 40–75 s after arriving, then one every 2½–4½
+    minutes, each wait drawn at random. It goes by itself after 15 s, but
+    not while it is pointed at or has the keyboard.
+  - **Never in the way** (`tipsBusy`): not while the product screen, the
+    sign-in box, an editor, Isolate, Preview, the walkthrough or any modal
+    viewer is up, nor during a drag or with the tab out of sight. A tip due
+    then waits and looks again every 10 s.
+  - **On and off:** a light bulb in the top bar, lit while tips are on.
+    Turning them on shows one at once. Turn tips off (on the card, or the
+    bulb) is kept in the browser.
+  - **Room in the top bar:** the Walkthrough button shows its word only from
+    1600 px wide. Below that the bar's message, beside the view buttons, had
+    been left almost no room; a message cut short shows whole on hover.
 - **Ortho**, a button under Home beside the view cube, switches the camera
   between perspective (the default, a 55° field of view) and orthographic,
   where there is no perspective and sizes stay true at any distance. It is
   lit while orthographic.
-  - **The view holds through the switch.** The camera keeps the same place,
-    the same direction and the same point looked at. The point being looked
-    at stays the same size on screen, because the orthographic zoom is set
-    from the perspective camera's distance to it, and back
+  - **The view holds through the switch.** The camera keeps the same line of
+    sight, the same direction and the same point looked at. The point being
+    looked at stays the same size on screen, because the orthographic zoom is
+    set from the perspective camera's distance to it, and back
     (`orthoZoomFor` / `distanceForZoom`).
+  - **The orthographic camera stands 60 m back** (`ORTHO_STANDOFF`, in
+    `lib/views.js`), on that same line of sight. Shown in a video: tilted and
+    zoomed out in Ortho, the ceiling ended in a straight edge part way across,
+    and every cable stopped short of it, each at a different height.
+    - **Why:** the orthographic camera had stood where the perspective one
+      had, a few metres off. It zooms by its zoom, not by moving, so zoomed
+      out it showed far more than the few metres in front of it. Everything
+      nearer than its own plane was then cut away by that plane, which sliced
+      the ceiling and each cable at its own depth.
+    - **The fix:** its distance changes nothing it shows, so it now stands
+      further back than any ceiling reaches. It is put there when Ortho comes
+      on, and kept there after anything moves it. Home, the cube, Zoom into
+      view and the quarter turns land it there too, framing by zoom. The
+      orbit lets it stand that far (`maxDistance` is the standoff in ortho,
+      40 otherwise).
   - **Everything else works orthographic too.** The cube and Home frame the
     ceiling the way perspective would, by easing the zoom; the wheel zooms
-    within the same reach; and orbiting, picking and the download all work.
+    within the same reach, about the pointer; and orbiting, picking and the
+    download all work.
+- **A cable never breaks up into pieces** (`lib/hairline.js`,
+  `three/Hairline.jsx`). Every cable is drawn at its true section, about 2 mm
+  across. From an ordinary distance that is a third of a pixel, and the GPU
+  then draws only the stretches that happen to cross a pixel's centre. So a
+  cable came and went in pieces that moved as the view turned, in perspective
+  as well as in Ortho.
+  - **The hairline:** each cable now also carries a line down its axis, which
+    WebGL draws one pixel wide at any distance. Close up the cable is wider
+    than a pixel and hides it; from further off the line is what you see,
+    unbroken from fixing to slab.
+  - **Its colour** is the cable's own, lifted 45% toward white. An unlit line
+    in the baffle rods' near-black #2b2e31 read as a black stroke.
+  - **What it doesn't change:** the cable's section, its shading, the BOM and
+    the DXF. It takes no clicks.
+  - **Where:** a baffle run's rods, a catalogue baffle's wires, a cloud's
+    wires, a tile field's rods, and the Fly's and the Pebble's.
+  - **A cloud's wires** come as one mesh holding every wire, slanting, each
+    with a 100 mm fitting at its foot. Each wire is found as its own piece of
+    the mesh, and its axis is taken through its middle, so the fitting
+    neither stops it counting as a cable nor pulls the line off the wire.
 - **The view cube** replaced the Eye / Corner / Plan / Below buttons. It is
   the AutoCAD / Maya cube, in the top-right corner of the 3D view, and it turns
   with the camera. Its centre is 60 px from the right edge and 76 px down
@@ -3423,6 +5408,13 @@ Filenames with spaces and brackets are fine; the path is URL-encoded.
   says so rather than looking live and doing nothing. A view flag like Grid and
   Room: not in the document, the share link or the session.
 
+  **In a group, from the one you clicked.** A click on one member selects the
+  whole group, and the distances are drawn from the member clicked: "suppose
+  there are some models in a group and i click on a model among them, the
+  distance shown is still from the first one". `select` in the store puts the
+  clicked one last in the selection, so it is the anchor (`selectedId`), which
+  is what `three/Dimensions.jsx` measures from. A shift-click does the same.
+
   **Preview collapses the sidebar and the presets**, as asked: "in preview
   mode, collapse the sidebar and presets".
   - **The sidebar slides off to the left** and the 3D view takes the full
@@ -3439,20 +5431,41 @@ Filenames with spaces and brackets are fine; the path is URL-encoded.
   - **Turning Preview off** brings them all back as they were. There is no way
     to open them inside Preview: that is what Preview is for.
 
-  **Baffles only.** The button is in the top bar only while the Product in the
-  sidebar is Baffles (`MEASURE_PRODUCTS` in `lib/measure.js`).
-  - **Other products.** With Clouds, Ceiling tiles, Fly or Pebble chosen, the
-    button is gone, not greyed, and the distances are not drawn either.
-    Otherwise lines would be stuck on with no button to turn them off.
-  - **Coming back.** Switching back to Baffles brings it back as it was left,
-    on or off.
-  - **Why only baffles.** `planRect` only knows the true size of a baffle and a
-    tile block. Anything else would be measured as if it were a baffle.
-- **Spin** — a turntable toggle in the top bar. Orbits the camera horizontally
-  around the current target, holding its height and distance, at roughly one
-  revolution per 44 s. A pick on the view cube, or Home, takes precedence and the spin
-  resumes on arrival; dragging a set pauses it (OrbitControls stops updating
-  while `controls.enabled` is false) and it resumes on release.
+  **Every product.** It began as baffles only; it now covers every product
+  (`MEASURE_PRODUCTS` in `lib/measure.js`, see *Measure works for every
+  product*, above). A product not in that list would have no button, not a
+  greyed one, and no distances drawn, so no lines are ever stuck on.
+- **The page is the window; the top bar fits it.** Asked, on a screenshot of
+  white under the view in Preview: "check the horizontal and vertical overflow
+  and fix".
+  - **Vertical:** everything under the top bar is clipped (`overflow-hidden`
+    on the row in `App.jsx`). In Preview the layout presets slide down below
+    the canvas and the sidebar off to the left. Unclipped, the presets made
+    the page taller than the window, 1314 px in a 1080 window, and it
+    scrolled.
+  - **Horizontal:** the bar's buttons needed about 1400 px, so on narrower
+    windows the bar scrolled sideways and its last buttons were cut off. Now
+    its labels fold (`WIDE_LABEL`, `MID_LABEL` and `MID_ONLY` in
+    `ui/TopBar.jsx`):
+    - **Below 1440 px:** Measure, Preview and Walls show their icons alone,
+      named by their tooltips and to screen readers.
+    - **Below 1320 px:** "Wall configurator" is "Wall", as before.
+    - **Below 1200 px:** the models-placed count goes (the bill of materials
+      shows Units), Save draft becomes "Save", and Copy link "Link".
+  - **Measured:** the bar fits at 1024, 1280, 1366, 1440, 1600, 1920 and
+    2560 px, and the page never scrolls, in Preview or out.
+- **No Spin, no Dark button,** as asked: "remove spin button", "remove dark
+  mode button". Spin was a turntable toggle that orbited the camera round the
+  room on its own. The camera now turns only when you turn it (a drag, the
+  view cube). Dark was a TEMPORARY button for comparing the old dark theme
+  with the house theme. It was never remembered, so the app always opens in
+  the house theme, and nothing switches it now.
+- **"x models placed"** in the top bar, as asked: "enhance 'x' placed text on
+  the top bar, maybe do 'x models placed'". It was "3 placed" in small grey
+  text. Now it's a pill with the number in bold: *1 model placed*, *6 models
+  placed*, or *No models placed yet*. A model is one placed set, as the
+  editor and the selection count them. It still goes below 1200 px, where the
+  bill of materials' Units says the same.
 - **It survives a reload.** The whole document and the panel you had set up are
   kept in `localStorage` and restored on the next visit — see `lib/session.js`.
   Nothing goes in the URL and nothing is sent anywhere. A link in the address
@@ -3512,8 +5525,8 @@ itself undoable.
   back to the Home view every time. Each one built a new room object, and the
   camera rig flies Home on a new room. Now the room is the same object unless
   the room or its zone is what comes back (`roomFor` in `lib/store.js`).
-  Undoing a zone change still frames the view again, as changing the zone by
-  hand does.
+  Undoing a zone change keeps the view too, as changing the zone by hand
+  does; only another room coming back frames it.
 - **The app opens with nothing to redo** (`hydrate` clears both stacks).
   Undo and redo cover the ceiling (sets, obstructions, groups, the zone), not
   the sidebar's answers.

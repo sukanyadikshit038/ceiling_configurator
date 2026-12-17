@@ -56,14 +56,21 @@ function GroupSection({ section, selectGroup }) {
   )
 }
 
-export default function Schedule() {
-  const items = useStore((s) => s.items)
+/**
+ * `only`: the sets to count — the editor's, what it is editing ("bom should
+ * only show the bom of the module in the edit modal"). Without it, the whole
+ * ceiling, with what the selection takes of it.
+ */
+export default function Schedule({ only = null }) {
+  const all = useStore((s) => s.items)
+  const items = only ?? all
   const groups = useStore((s) => s.groups)
   const selectGroup = useStore((s) => s.selectGroup)
   const room = useStore((s) => s.room())
   // The same totals the BOM tiles over the canvas show — see lib/bom.js.
   const { bom, hasBaffles, covered, zoneM2: ceilingArea, coveredPct: footprintPct } = bomSummary(items, room)
-  const sections = scheduleByGroup(items, groups)
+  // one set or a few: one table, not the ceiling's zones
+  const sections = only ? null : scheduleByGroup(items, groups)
   // What the SELECTION takes, beside what everything takes.
   //
   // Read off selectedIds rather than calling selectedItems() in the selector:
@@ -71,7 +78,9 @@ export default function Schedule() {
   // Object.is-equal to the last one, so this panel would re-render on every
   // keystroke anywhere in the app.
   const pickedIds = useStore((s) => s.selectedIds)
-  const picked = items.filter((i) => pickedIds.includes(i.id))
+  const picked = only ? [] : items.filter((i) => pickedIds.includes(i.id))
+  // what the sets counted take of the zone, when they are a module's
+  const onlyM2 = only ? items.reduce((n, i) => n + itemArea(i), 0) : 0
   const pickedM2 = picked.reduce((n, i) => n + itemArea(i), 0)
 
   return (
@@ -87,13 +96,24 @@ export default function Schedule() {
           <div className={`grid ${hasBaffles ? 'grid-cols-3' : 'grid-cols-2'} gap-1.5`}>
             <Stat label="Units" value={bom.totalQty} />
             {hasBaffles && <Stat label="Baffle run" value={groupedMm(bom.totalRunM)} unit="mm" />}
-            <Stat label="Ceiling" value={covered.toFixed(1)} unit="m²" />
+            {/* the sets' own area, for a module; the ceiling's covered, else */}
+            <Stat label={only ? 'Area' : 'Ceiling'} value={covered.toFixed(only ? 2 : 1)} unit="m²" />
           </div>
 
           <div className="mt-2 space-y-0.5">
-            <Note>
-              {footprintPct.toFixed(0)}% of the {ceilingArea.toFixed(1)} m² ceiling is covered
-            </Note>
+            {only ? (
+              <Note>
+                <span data-schedule-only>
+                  {items.length === 1 ? 'This set takes' : `These ${items.length} take`}{' '}
+                  {onlyM2.toFixed(2)} m² of the {ceilingArea.toFixed(1)} m² ceiling
+                  {ceilingArea > 0 && ` — ${((onlyM2 / ceilingArea) * 100).toFixed(1)}%`}
+                </span>
+              </Note>
+            ) : (
+              <Note>
+                {footprintPct.toFixed(0)}% of the {ceilingArea.toFixed(1)} m² ceiling is covered
+              </Note>
+            )}
             {picked.length > 0 && (
               <Note>
                 {picked.length === 1 ? 'The selected set takes' : `${picked.length} selected sets take`}

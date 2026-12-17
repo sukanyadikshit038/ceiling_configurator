@@ -39,7 +39,7 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
 import { useStore, roomZone, presetPlacements } from '../lib/store.js'
 import { gridOf } from '../lib/grid.js'
-import { presetsFor } from '../lib/presets.js'
+import { presetsShownFor } from '../lib/presets.js'
 import { planShapes } from '../lib/planPreview.js'
 import { subscribe as subscribeShots, shotsVersion, shotOf, shotKey, wantShots } from '../lib/presetShots.js'
 import {
@@ -48,7 +48,7 @@ import {
 } from '../lib/layouts.js'
 import { isAdmin, subscribe as subscribeAuth, authVersion } from '../lib/auth.js'
 import {
-  PERSPECTIVE, SPACING, clampPos, clampTarget, indexAt, offsetOf, poseOf, transformOf,
+  PERSPECTIVE, SPACING, clampPos, clampTarget, indexAt, offsetOf, poseOf, transformOf, HOVER_SCALE, presetScale,
 } from '../lib/dial.js'
 
 const FOLD_KEY = 'ceiling.presetStrip.folded'
@@ -102,6 +102,11 @@ export function PlanThumb({ plan }) {
 function Card({ id, kind, label, plan, shot, on, tag, wrapRef, onPick, onHover, onDelete }) {
   return (
     <div ref={wrapRef} className="absolute left-1/2 top-1/2 will-change-transform" data-preset-card-wrap>
+      {/* ENLARGED UNDER THE POINTER — the hovered card alone, grown up from
+          its foot over the canvas: see the Dial's `magnify` and HOVER_SCALE
+          in lib/dial. On this inner box, not the wrap: the Dial writes the
+          wrap's transform every frame it turns. */}
+      <div data-preset-zoom className="relative origin-bottom transition-transform duration-100 ease-out">
       <button
         type="button"
         data-preset-card={id}
@@ -146,6 +151,7 @@ function Card({ id, kind, label, plan, shot, on, tag, wrapRef, onPick, onHover, 
           &times;
         </button>
       )}
+      </div>
     </div>
   )
 }
@@ -196,9 +202,49 @@ function Dial({ cards, start = 0, onPick, onHover }) {
       el.style.transform = transformOf(pose)
       el.style.opacity = pose.opacity.toFixed(3)
       el.style.zIndex = String(pose.layer)
+      // what a hovered card grows from, and goes back to (applyHover)
+      el.dataset.baseLayer = String(pose.layer)
+      el.dataset.baseOpacity = pose.opacity.toFixed(3)
       el.inert = pose.hidden
       el.dataset.dialOffset = o.toFixed(2)
     })
+    // turned under a pointer that has not moved: the card now under it
+    if (hoverAt.current) magnify(hoverAt.current)
+  }
+
+  // THE CARD UNDER THE POINTER, ENLARGED. First "layout presets needs to
+  // enlarge on hovering"; then "like the dock of the mac", every card near
+  // the pointer growing by how near it was; then "only the one which is being
+  // hovered will be enlarged, make it a little more less enlarged". So the
+  // one card under the pointer grows (HOVER_SCALE) — up from its foot, in
+  // front of its neighbours, and solid, a faded one off the middle of the drum
+  // too — and the rest stay as they are. Written straight onto the cards, as
+  // the turn is, so a turn under a still pointer enlarges the card it brings
+  // there. A mouse only: a tap on a phone would leave one stuck large. Not
+  // while a drag is turning the drum.
+  const hoverAt = useRef(null)
+  const applyHover = (el, on) => {
+    const zoom = el.querySelector('[data-preset-zoom]')
+    if (zoom) zoom.style.transform = on ? `scale(${HOVER_SCALE})` : ''
+    el.style.zIndex = on ? '400' : (el.dataset.baseLayer ?? el.style.zIndex)
+    el.style.opacity = on ? '1' : (el.dataset.baseOpacity ?? el.style.opacity)
+    el.dataset.hovered = on ? 'true' : 'false'
+  }
+  // The card under the pointer: the topmost there — the enlarged one itself
+  // while the pointer is still on any of it, so it does not flicker at its
+  // edge.
+  function magnify(at) {
+    const under = document.elementFromPoint(at.x, at.y)?.closest?.('[data-preset-card-wrap]') ?? null
+    for (const el of els.current.values()) applyHover(el, el === under && !el.inert)
+  }
+  const unmagnify = () => {
+    hoverAt.current = null
+    for (const el of els.current.values()) applyHover(el, false)
+  }
+  const dockMove = (e) => {
+    if (e.pointerType !== 'mouse' || drag.current?.moved) { if (hoverAt.current) unmagnify(); return }
+    hoverAt.current = { x: e.clientX, y: e.clientY }
+    magnify(hoverAt.current)
   }
 
   // Every render stands the cards again — a new card arrives unplaced, and
@@ -258,7 +304,12 @@ function Dial({ cards, start = 0, onPick, onHover }) {
   // on the card it was meant for.
   const down = (e) => {
     if (e.button !== 0 || e.target.closest?.('[data-preset-delete], [data-preset-prev], [data-preset-next]')) return
-    drag.current = { x: e.clientX, from: pos.current, moved: false, id: e.pointerId }
+    // A card's SPACING as drawn on screen: the whole strip is scaled with the
+    // canvas (presetScale), so a drag of one card's width on screen is one
+    // card, and the card under the pointer stays under it.
+    const el = stage.current
+    const k = el && el.offsetWidth ? el.getBoundingClientRect().width / el.offsetWidth : 1
+    drag.current = { x: e.clientX, from: pos.current, moved: false, id: e.pointerId, step: SPACING * (k > 0 ? k : 1) }
   }
   const move = (e) => {
     const d = drag.current
@@ -270,7 +321,7 @@ function Dial({ cards, start = 0, onPick, onHover }) {
       stage.current?.setPointerCapture?.(e.pointerId)
       cancelAnimationFrame(raf.current)
     }
-    pos.current = clampPos(d.from - dx / SPACING, n)
+    pos.current = clampPos(d.from - dx / d.step, n)
     paint()
   }
   const up = (e) => {
@@ -324,7 +375,8 @@ function Dial({ cards, start = 0, onPick, onHover }) {
         aria-roledescription="carousel"
         aria-label="Layout presets — arrow keys turn, a click applies"
         onPointerDown={down}
-        onPointerMove={move}
+        onPointerMove={(e) => { move(e); dockMove(e) }}
+        onPointerLeave={unmagnify}
         onPointerUp={up}
         onPointerCancel={up}
         onWheel={onWheel}
@@ -332,8 +384,9 @@ function Dial({ cards, start = 0, onPick, onHover }) {
         // As tall as the enlarged middle card and no taller, and CLIPPED AT ITS
         // SIDES ONLY: the ring on a card just applied stands a couple of
         // pixels proud of it, and `overflow: hidden` would cut it off top and
-        // bottom.
-        style={{ perspective: `${PERSPECTIVE}px`, clipPath: 'inset(-8px 0)' }}
+        // bottom. Well clear above: a card under the pointer grows up out of
+        // the strip to twice its size (see Card).
+        style={{ perspective: `${PERSPECTIVE}px`, clipPath: 'inset(-200px 0 -8px 0)' }}
         className="relative h-[96px] touch-pan-y select-none"
       >
         {cards.map((c, i) => (
@@ -414,7 +467,8 @@ export default function PresetCarousel() {
   // backup, not a view.
   const allLayouts = LAYOUTS
   const layouts = allLayouts.filter((l) => layoutProducts(l).includes(product))
-  const mine = presetsFor(product)
+  // The bar's own: a hidden bar (the Fly's, for now) offers none — lib/presets.js.
+  const mine = presetsShownFor(product)
   const hasBuiltIns = mine.length > 0
 
   const [msg, setMsg] = useState(null)
@@ -425,11 +479,18 @@ export default function PresetCarousel() {
   const [over, setOver] = useState(null)
   // The saved layout waiting on a yes.
   const [confirming, setConfirming] = useState(null)
+  // A CLOUDS PRESET waiting on Replace or Add: "when they are clicking a
+  // preset, it should ask if you want to replace the enitre ceiling with it or
+  // u just want to add it as another set with the existing ceiling". Asked
+  // only when there is something up to replace.
+  const [asking, setAsking] = useState(null)
   const [naming, setNaming] = useState(false)
   const [name, setName] = useState('')
   const [folded, setFolded] = useState(readFolded)
   const fileRef = useRef()
   const box = useRef(null)
+  // The strip as drawn, scaled (see `scale`): what is measured for presetStrip.
+  const drawn = useRef(null)
   const timer = useRef(null)
   useEffect(() => () => clearTimeout(timer.current), [])
   const say = (t) => { setMsg(t); clearTimeout(timer.current); timer.current = setTimeout(() => setMsg(null), 6000) }
@@ -467,16 +528,37 @@ export default function PresetCarousel() {
       .map((x) => ({ key: x.key, items: x.items, room })))
   }, [shows, folded, wanted]) // eslint-disable-line react-hooks/exhaustive-deps
 
+  // HOW LARGE IT IS DRAWN: by the canvas's size — "it should not appear very
+  // small on big screen sizes, it should scale according to screen sizes".
+  // The whole strip is scaled up from its foot (presetScale, lib/dial), so
+  // every part keeps its place; the canvas is watched, as it widens and
+  // narrows with the window and the sidebar.
+  const [scale, setScale] = useState(1)
+  useLayoutEffect(() => {
+    const host = box.current?.parentElement
+    if (!host) return undefined
+    const measure = () => {
+      const k = presetScale(host.clientWidth, host.clientHeight)
+      setScale((was) => (was === k ? was : k))
+    }
+    measure()
+    const ro = new ResizeObserver(measure)
+    ro.observe(host)
+    return () => ro.disconnect()
+  }, [])
+
   // WHERE IT STANDS — how tall, and how far in from the canvas's left edge —
   // for the bill of materials' lines to sit beside it, or above it. The canvas
   // is watched too: it widening moves the carousel along without changing its
   // size.
   useLayoutEffect(() => {
-    if (!shows || !box.current) { setStrip(null); return undefined }
-    const el = box.current
+    if (!shows || !box.current || !drawn.current) { setStrip(null); return undefined }
+    // The strip as DRAWN — the scaled box inside it — against the canvas.
+    const el = drawn.current
+    const canvas = box.current.parentElement
     const report = () => {
       const r = el.getBoundingClientRect()
-      const host = el.parentElement.getBoundingClientRect()
+      const host = canvas.getBoundingClientRect()
       const next = { h: Math.round(r.height), left: Math.round(r.left - host.left) }
       const was = useStore.getState().presetStrip
       if (!was || was.h !== next.h || was.left !== next.left) setStrip(next)
@@ -484,9 +566,11 @@ export default function PresetCarousel() {
     report()
     const ro = new ResizeObserver(report)
     ro.observe(el)
-    ro.observe(el.parentElement)
+    ro.observe(canvas)
     return () => { ro.disconnect(); setStrip(null) }
-  }, [shows, setStrip])
+  // `scale`: drawn larger or smaller, it stands taller or shorter, and further
+  // in — which a ResizeObserver does not see, the transform not being layout.
+  }, [shows, setStrip, scale])
 
   const ranShown = (mine.some((p) => p.key === ran) || layouts.some((l) => l.id === ran)) ? ran : null
   const hovered = layouts.find((l) => l.id === over) ?? null
@@ -496,13 +580,14 @@ export default function PresetCarousel() {
   // ceiling is the usual reason half of it does not arrive.
   const smaller = saved && (saved.w > zone.w + 0.01 || saved.l > zone.l + 0.01)
 
-  const runPreset = (k) => {
+  const runPreset = (k, add = false) => {
     const p = mine.find((x) => x.key === k)
+    setAsking(null)
     if (!p) return
-    const { placed, skipped } = applyPreset(k)
+    const { placed, skipped } = applyPreset(k, { add })
     say(placed
-      ? `${p.label}: ${placed} set${placed === 1 ? '' : 's'}${skipped ? `, ${skipped} did not fit` : ''}`
-      : `${p.label} does not fit this ceiling`)
+      ? `${p.label}${add ? ' added' : ''}: ${placed} set${placed === 1 ? '' : 's'}${skipped ? `, ${skipped} did not fit` : ''}`
+      : add ? `${p.label} has no room beside what is up` : `${p.label} does not fit this ceiling`)
   }
   const commitLayout = (id) => {
     const { placed, skipped } = applyLayout(id)
@@ -515,7 +600,13 @@ export default function PresetCarousel() {
   const run = (k) => {
     setRan(k)
     setConfirming(null)
-    if (mine.some((p) => p.key === k)) { runPreset(k); return }
+    setAsking(null)
+    if (mine.some((p) => p.key === k)) {
+      // the clouds' presets ask, with something up: replace it, or add to it
+      if (product === 'clouds' && items.length) { setAsking(k); return }
+      runPreset(k)
+      return
+    }
     if (!layouts.some((l) => l.id === k)) return
     // ASKED ONLY OF THE LIST YOU CAN ADD TO. The shipped presets replace
     // without a question, which is fine for a list nobody can change; a
@@ -578,6 +669,21 @@ export default function PresetCarousel() {
 
   // One line at the top, for whatever answers what was just done.
   // Each on a chip of its own: there is no panel behind them any more.
+  const asked = asking ? mine.find((x) => x.key === asking) : null
+  // ON A ROW OF ITS OWN, over the header: in the header's line, between its
+  // title and Save as preset, the question was cut to "Green trio: repl…"
+  const ask = asked ? (
+    <div className="mb-1.5 flex justify-center px-1">
+      <span data-preset-ask={asked.key} className={`flex min-w-0 max-w-full items-center gap-1.5 text-[11px] text-txt ${chip}`}>
+        <span className="truncate">
+          <b className="font-semibold">{asked.label}</b>: replace the {items.length} set{items.length === 1 ? '' : 's'} up, or add it beside?
+        </span>
+        <button type="button" data-preset-replace className={`${btn} border-danger bg-danger text-on-accent`} onClick={() => runPreset(asked.key)}>Replace</button>
+        <button type="button" data-preset-add className={`${btn} border-accent bg-accent text-on-accent`} onClick={() => runPreset(asked.key, true)}>Add</button>
+        <button type="button" className={outline} onClick={() => setAsking(null)}>Cancel</button>
+      </span>
+    </div>
+  ) : null
   const line = confirming ? (
     <span data-preset-confirm className={`flex w-fit min-w-0 max-w-full items-center gap-1.5 text-[11px] text-amber-400/80 ${chip}`}>
       <span className="truncate">Replaces the {items.length} set{items.length === 1 ? '' : 's'} on the ceiling — Ctrl+Z undoes it.</span>
@@ -608,82 +714,94 @@ export default function PresetCarousel() {
     <div
       ref={box}
       data-preset-strip={!shows ? 'away' : folded ? 'folded' : 'open'}
+      data-preset-scale={scale}
       // Away: below the bottom edge, faded, and out of reach — inert, and
       // its controls no longer taking clicks.
       inert={shows ? undefined : true}
-      className={`pointer-events-none absolute bottom-3 left-1/2 z-[15] w-[min(490px,calc(100%-24px))] -translate-x-1/2 transition-[transform,opacity] duration-300 ease-out motion-reduce:transition-none ${
+      // SCALED by --preset-k (see `scale` above), on the box inside, from
+      // its foot. Laid out 1/k as wide, so drawn it still fits the canvas less
+      // 12 px a side; sent away by its height as DRAWN, or a scaled strip
+      // would still show its top.
+      style={{ '--preset-k': scale }}
+      className={`pointer-events-none absolute bottom-3 left-1/2 z-[15] w-[min(490px,calc((100%-24px)/var(--preset-k)))] -translate-x-1/2 transition-[transform,opacity] duration-300 ease-out motion-reduce:transition-none ${
         shows
           ? 'translate-y-0 opacity-100 [&_button]:pointer-events-auto [&_input]:pointer-events-auto'
-          : 'translate-y-[calc(100%+24px)] opacity-0'}`}
+          : 'translate-y-[calc(100%*var(--preset-k)+24px)] opacity-0'}`}
     >
-      {/* THE HEADER'S WORDS ON CHIPS, like its buttons beside them: with no
-          panel behind them they stood on whatever the view showed there, and
-          the dark theme's pale text was faint on a light ceiling. A halo was
-          tried first; dark round pale letters on a light view read as a
-          smudge. */}
-      <div className="flex h-[22px] items-center gap-2 px-1">
-        <button
-          type="button"
-          data-preset-fold
-          aria-expanded={!folded}
-          onClick={() => fold(!folded)}
-          title={folded ? 'Show the layout presets' : 'Hide the layout presets'}
-          className={`flex shrink-0 items-center gap-1.5 text-[10px] font-semibold uppercase tracking-[0.12em] text-txt-2 transition-colors hover:text-accent ${chip}`}
-        >
-          Layout presets
-          <span aria-hidden="true" className={`text-[9px] transition-transform ${folded ? '' : 'rotate-180'}`}>&#9650;</span>
-        </button>
-        <div className="min-w-0 flex-1">{line}</div>
-        {naming ? (
-          <span className="flex shrink-0 items-center gap-1.5">
-            <input
-              autoFocus
-              value={name}
-              placeholder="Name this preset"
-              onChange={(e) => setName(e.target.value)}
-              onKeyDown={(e) => {
-                if (e.key === 'Enter') { e.preventDefault(); doSave() }
-                else if (e.key === 'Escape') { e.preventDefault(); setNaming(false); setName('') }
-              }}
-              className="h-5 w-40 rounded-md border border-line bg-surface-2 px-2 text-[10px] text-txt outline-none focus:border-accent/60"
-            />
-            <button type="button" className={`${btn} border-accent bg-accent text-on-accent`} onClick={doSave}>Save</button>
-            <button type="button" className={outline} onClick={() => { setNaming(false); setName('') }}>Cancel</button>
-          </span>
-        ) : (
-          <span className="flex shrink-0 items-center gap-1.5">
-            {/* "Save as preset", as asked — it was "Save this ceiling", which
-                read as Save draft, the Drafts save. */}
-            <button
-              type="button" data-preset-save className={outline}
-              disabled={!items.length}
-              title={items.length ? 'Save the ceiling as it stands, as a preset of your own' : 'Place something first'}
-              onClick={() => { setName(''); setNaming(true); fold(false) }}
-            >
-              Save as preset
-            </button>
-            {/* Export and Import stay an ADMIN's: "keep the import export
-                only for admin". Moving presets between browsers in a file is
-                the curator's job; saving and using them is everyone's. */}
-            {admin && (
-              <>
-                <button type="button" data-preset-export className={outline} disabled={!allLayouts.length} onClick={doExport}>Export</button>
-                <input ref={fileRef} type="file" accept="application/json" onChange={onFile} className="hidden" />
-                <button type="button" data-preset-import className={outline} onClick={() => fileRef.current?.click()}>Import</button>
-              </>
-            )}
-          </span>
-        )}
-      </div>
-
-      {!folded && (cards.length ? (
-        // A fresh dial for each product, opened on what was last applied.
-        <Dial key={product} cards={cards} start={start} onPick={run} onHover={setOver} />
-      ) : (
-        <div className="flex h-[78px] items-center px-1 text-[11px] text-txt-3">
-          <span className={chip}>No presets for this product yet — Save as preset keeps one here.</span>
+      {/* The scale on a box of its own, with no transition: on the strip
+          itself, the slide's transition eased every change of size in — a
+          grow on every load — and the strip was measured mid-way. */}
+      <div ref={drawn} data-preset-drawn className="origin-bottom" style={{ transform: `scale(${scale})` }}>
+        {ask}
+        {/* THE HEADER'S WORDS ON CHIPS, like its buttons beside them: with no
+            panel behind them they stood on whatever the view showed there, and
+            the dark theme's pale text was faint on a light ceiling. A halo was
+            tried first; dark round pale letters on a light view read as a
+            smudge. */}
+        <div className="flex h-[22px] items-center gap-2 px-1">
+          <button
+            type="button"
+            data-preset-fold
+            aria-expanded={!folded}
+            onClick={() => fold(!folded)}
+            title={folded ? 'Show the layout presets' : 'Hide the layout presets'}
+            className={`flex shrink-0 items-center gap-1.5 text-[10px] font-semibold uppercase tracking-[0.12em] text-txt-2 transition-colors hover:text-accent ${chip}`}
+          >
+            Layout presets
+            <span aria-hidden="true" className={`text-[9px] transition-transform ${folded ? '' : 'rotate-180'}`}>&#9650;</span>
+          </button>
+          <div className="min-w-0 flex-1">{line}</div>
+          {naming ? (
+            <span className="flex shrink-0 items-center gap-1.5">
+              <input
+                autoFocus
+                value={name}
+                placeholder="Name this preset"
+                onChange={(e) => setName(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter') { e.preventDefault(); doSave() }
+                  else if (e.key === 'Escape') { e.preventDefault(); setNaming(false); setName('') }
+                }}
+                className="h-5 w-40 rounded-md border border-line bg-surface-2 px-2 text-[10px] text-txt outline-none focus:border-accent/60"
+              />
+              <button type="button" className={`${btn} border-accent bg-accent text-on-accent`} onClick={doSave}>Save</button>
+              <button type="button" className={outline} onClick={() => { setNaming(false); setName('') }}>Cancel</button>
+            </span>
+          ) : (
+            <span className="flex shrink-0 items-center gap-1.5">
+              {/* "Save as preset", as asked — it was "Save this ceiling", which
+                  read as Save draft, the Drafts save. */}
+              <button
+                type="button" data-preset-save className={outline}
+                disabled={!items.length}
+                title={items.length ? 'Save the ceiling as it stands, as a preset of your own' : 'Place something first'}
+                onClick={() => { setName(''); setNaming(true); fold(false) }}
+              >
+                Save as preset
+              </button>
+              {/* Export and Import stay an ADMIN's: "keep the import export
+                  only for admin". Moving presets between browsers in a file is
+                  the curator's job; saving and using them is everyone's. */}
+              {admin && (
+                <>
+                  <button type="button" data-preset-export className={outline} disabled={!allLayouts.length} onClick={doExport}>Export</button>
+                  <input ref={fileRef} type="file" accept="application/json" onChange={onFile} className="hidden" />
+                  <button type="button" data-preset-import className={outline} onClick={() => fileRef.current?.click()}>Import</button>
+                </>
+              )}
+            </span>
+          )}
         </div>
-      ))}
+
+        {!folded && (cards.length ? (
+          // A fresh dial for each product, opened on what was last applied.
+          <Dial key={product} cards={cards} start={start} onPick={run} onHover={setOver} />
+        ) : (
+          <div className="flex h-[78px] items-center px-1 text-[11px] text-txt-3">
+            <span className={chip}>No presets for this product yet — Save as preset keeps one here.</span>
+          </div>
+        ))}
+      </div>
     </div>
   )
 }

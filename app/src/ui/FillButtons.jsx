@@ -1,6 +1,9 @@
-// Two buttons by the X × Y — "fill rest of the ceiling, fill whole ceiling" —
-// that lay the brush's product across the ceiling in one go. How they lay it
-// is the store's: see fillPlacements. On the BRUSH only, as the X × Y is.
+// Two buttons — "fill rest of the ceiling, fill whole ceiling" — that lay the
+// brush's product across the ceiling in one go. How they lay it is the
+// store's: see fillPlacements. On the BRUSH only. They sat in each product's
+// X × Y; only the tiles have one now, and the rest have them where theirs was
+// (the baffles') or under the form (the clouds', Fly's and Pebble's) — see
+// LeftPanel.
 //
 // Faded until the product is fully chosen, as Place is: a fill is a lot of
 // sets, and every one of them would be the half-specified thing. Each says
@@ -13,13 +16,16 @@ import { useStore, productMissing } from '../lib/store.js'
 import { XY_WORDS } from './XYField.jsx'
 
 const TILES = { one: 'tile block', many: 'tile blocks' }
+// the baffles have no X × Y now, so no words of theirs in XY_WORDS
+const RUNS = { one: 'run', many: 'runs' }
 
 export default function FillButtons({ type }) {
   const brush = useStore((s) => s.brush)
   const fillCeiling = useStore((s) => s.fillCeiling)
-  const missing = productMissing(brush)
+  // as the fill asks it: a tile block's X x Y count is the Place click's, not the fill's
+  const missing = productMissing(brush, { fill: true })
   const ready = !missing.length
-  const words = type === 'tiles' ? TILES : XY_WORDS[type] ?? { one: 'set', many: 'sets' }
+  const words = type === 'tiles' ? TILES : type === 'baffles' ? RUNS : XY_WORDS[type] ?? { one: 'set', many: 'sets' }
   const [said, setSaid] = useState(null)
   const timer = useRef(null)
   useEffect(() => () => clearTimeout(timer.current), [])
@@ -46,7 +52,7 @@ export default function FillButtons({ type }) {
           variant="outline"
           data-fill-rest
           disabled={!ready}
-          title={why ?? `Lay ${words.many} across the free ceiling, in line, as the X × Y lays them`}
+          title={why ?? `Lay ${words.many} across the free ceiling, in line${type === 'baffles' ? ', keeping the run\'s fin spacing between them' : type === 'tiles' ? ', as the X × Y lays them' : ', edge to edge'}`}
           onClick={(e) => run(e, false)}
           className="min-h-8 px-2 py-1 text-center text-[11px] leading-tight"
         >

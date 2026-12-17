@@ -11,6 +11,8 @@
     "build": "vite build",
     "preview": "vite preview",
     "share": "node scripts/share.mjs",
+    "deploy": "node scripts/deploy-app.mjs",
+    "upload-files": "node scripts/upload-files.mjs",
     "manifest": "node scripts/build-manifest.mjs",
     "verify": "node scripts/verify.mjs",
     "fix-tiles": "node scripts/fix-tile-models.mjs && node scripts/build-manifest.mjs"

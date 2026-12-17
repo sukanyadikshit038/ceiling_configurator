@@ -1,48 +1,38 @@
-// The editor stack for one baffle set: which fin (or the whole set) is being
-// worked on, that thing's finish, and then the set's dimensions.
+// The editor stack for one baffle set: its finish, then its dimensions and
+// run — the whole set, always.
 //
-// Shared by the right panel and the focus editor. The right panel having "the
-// same options as the focus view" is a requirement, not a coincidence, and the
-// only way to keep it true is for there to be one of these.
+// Shared by the editor and the focus editor (Isolate). The two having "the
+// same options" is a requirement, not a coincidence, and the only way to keep
+// it true is for there to be one of these.
+//
+// NO SINGLE FIN: "remove single fin edit functionality altogether in
+// baffles". There was a fin picker here (All, 1, 2, 3 …) and, with a fin
+// picked, that fin's own suspension height in place of the set's fields
+// (FinEditor). Both are gone, with picking a fin by clicking it on the ceiling
+// or in Isolate, and Isolate's Single fin view. A set is edited as one run.
 
 import { useStore } from '../lib/store.js'
 import BaffleFields, { SetFinish } from './BaffleFields.jsx'
-import { FinEditor, FinPicker } from './FinEditor.jsx'
 import { Panel, Note } from './bits.jsx'
 
 export default function SetEditor({ item, focus = false }) {
-  const selectedFin = useStore((s) => s.selectedFin)
   const update = useStore((s) => s.update)
-
   const patch = (params) => update(item.id, { params })
-  const finOpen = selectedFin?.id === item.id && selectedFin.index != null
 
   return (
     <>
-      <Panel>
-        <FinPicker item={item} />
+      <Panel title={`Whole set — all ${item.params.count} fins`} tour="edit-finish">
+        <div className="space-y-3.5">
+          <Note>Every fin takes this finish.</Note>
+          <SetFinish params={item.params} onChange={patch} />
+        </div>
       </Panel>
 
-      {/* One slot, whichever is selected: the fin's editor, or the set's. The
-          two are the same kind of thing at different scopes, so they belong in
-          the same place rather than one being buried under the dimensions. */}
-      {finOpen ? (
-        <FinEditor item={item} index={selectedFin.index} />
-      ) : (
-        <Panel title={`Whole set — all ${item.params.count} fins`}>
-          <div className="space-y-3.5">
-            <Note>Every fin takes this finish. Pick a single fin to give that one its own.</Note>
-            <SetFinish params={item.params} onChange={patch} />
-          </div>
-        </Panel>
-      )}
-
-      <Panel title="Dimensions & run">
+      <Panel title="Dimensions & run" tour="edit-dimensions">
         <BaffleFields
           params={item.params}
           onChange={patch}
           finish={false}
-          forSingleFin={finOpen}
           inFocus={focus}
         />
       </Panel>

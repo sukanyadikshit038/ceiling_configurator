@@ -19,12 +19,20 @@
 // A pick is the same change the sidebar's own two controls make — one code,
 // "CL-03_Green", for the design and the colour together — through the same
 // onChange, so a placed cloud and the brush take it alike.
+//
+// DOWNLOADS, as the tiles' viewer has them: Download beside the × once a
+// design is chosen — its full-size artwork in this shape, "CL-03_hexagon_
+// Green.jpg" — and Download all by each design's title, a zip of its every
+// colourway in this shape. See lib/download.js and DownloadButton.
 
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import {
-  designsFor, coloursFor, seriesSwatchCode, splitSeriesSwatch, seriesThumbUrl, seriesPreviewUrl, seriesHex,
+  designsFor, coloursFor, seriesSwatchCode, splitSeriesSwatch, seriesThumbUrl, seriesPreviewUrl, seriesHex, seriesDownload,
 } from '../lib/cloudSeries.js'
+import DownloadButton from './DownloadButton.jsx'
+// the chosen card a little bigger, as in the tiles' viewer
+import { CHOSEN_CARD } from './viewerCards.js'
 
 /** One panel's picture on the white it was drawn on: the preview, over the thumbnail. */
 function PanelPicture({ design, shape, colour }) {
@@ -134,6 +142,9 @@ export default function CloudSeriesViewer({ shape, shapeLabel, size, colour, onP
   }
 
   const plural = (n, one, many) => `${n} ${n === 1 ? one : many}`
+  // the chosen design's file in this shape; a design's every colourway
+  const chosenFile = current ? seriesDownload(current.design, shape, current.colour) : null
+  const designFiles = (design, colours) => colours.map((c) => seriesDownload(design, shape, c)).filter(Boolean)
 
   return createPortal(
     <div
@@ -168,6 +179,15 @@ export default function CloudSeriesViewer({ shape, shapeLabel, size, colour, onP
               {' — '}every design in every colourway, printed on the face. Click one to choose it.
             </p>
           </div>
+          {chosenFile && (
+            <DownloadButton
+              look="bar"
+              data-series-download
+              files={[chosenFile]}
+              label="Download"
+              what={`Download ${current.design} ${current.colour}${shapeLabel ? `, ${shapeLabel.toLowerCase()}` : ''}: the full-size artwork`}
+            />
+          )}
           <button
             type="button"
             onClick={onClose}
@@ -216,6 +236,15 @@ export default function CloudSeriesViewer({ shape, shapeLabel, size, colour, onP
                     <span className="rounded-full bg-accent/15 px-2 py-px text-[10px] font-semibold text-accent">Chosen</span>
                   )}
                   <span className="ml-auto text-[11px] tabular-nums text-txt-3">{plural(colours.length, 'colourway', 'colourways')}</span>
+                  {designFiles(design, colours).length > 0 && (
+                    <DownloadButton
+                      data-series-download-all={design}
+                      files={designFiles(design, colours)}
+                      zipName={`${design}${shapeLabel ? ` - ${shapeLabel}` : shape ? ` - ${shape}` : ''}`}
+                      label="Download all"
+                      what={`Download all of ${design}${shapeLabel ? `, ${shapeLabel.toLowerCase()}` : ''}: ${designFiles(design, colours).length} full-size colourways as a zip`}
+                    />
+                  )}
                 </header>
                 <div className="grid gap-x-4 gap-y-4" style={{ gridTemplateColumns: 'repeat(auto-fill, minmax(180px, 1fr))' }}>
                   {colours.map((c) => {
@@ -229,7 +258,7 @@ export default function CloudSeriesViewer({ shape, shapeLabel, size, colour, onP
                         aria-pressed={chosen}
                         title={`${design} ${c}`}
                         onClick={() => onPick(code)}
-                        className="group flex min-w-0 flex-col gap-1.5 text-left"
+                        className={`group flex min-w-0 flex-col gap-1.5 text-left transition-transform duration-200 ease-out ${chosen ? CHOSEN_CARD : ''}`}
                       >
                         <span
                           className={`relative block aspect-square w-full overflow-hidden rounded-md ring-offset-2 ring-offset-surface transition ${

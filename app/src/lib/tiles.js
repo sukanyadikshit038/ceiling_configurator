@@ -101,14 +101,18 @@ export const TILE_DROP = { min: 0, max: 1.2, default: 0.15 }
  *
  * SPECIFICATION ONLY. Nothing here reaches the model, the footprint or the
  * grid: the supplied files are one thickness each and a 40 mm tile renders
- * exactly as a 12 mm one does. It is on the schedule because it is on the
+ * exactly as a 25 mm one does. It is on the schedule because it is on the
  * order, and it is asked for because a tile block should BE the tile somebody
  * specified — the same reason the size and the perforation are asked for.
  *
  * Not to be confused with the GRID, which is the 15 or 24 mm exposed tee. That
  * one does change the model, because it is a different file.
+ *
+ * 25 and 40. There was a 12 mm board too, until "remove 12mm tile thickness
+ * option". A block saved at 12 mm comes back with its thickness unanswered
+ * (reconcileTile drops a board nothing is offered in), to be chosen again.
  */
-export const TILE_THICKNESSES = [12, 25, 40]
+export const TILE_THICKNESSES = [25, 40]
 
 /**
  * The shallowest a block can hang, in metres — the depth of grid above the tile
@@ -139,10 +143,231 @@ export const DEFAULT_TILE_GRID = 24
  * itself, exactly, so the joint does not exist — the grid only decides where
  * the field starts.
  *
- * Capped at 16 because every tile is its own draw: 16 x 16 is 9.9 m of ceiling
- * and about 1,700 rail meshes, which is already more than any room here needs.
+ * Capped at 16 at first, because every tile is its own draw: 16 x 16 is 9.9 m
+ * of ceiling and about 1,700 rail meshes. Then the X × Y picker's grid was to
+ * be "the same as the quantity" each way — "the rows and columns will be the
+ * same as the quantity i told u" — so a block may be as long as the Quantity
+ * may be, TILE_QUANTITY_MAX (a literal here: it is declared further down, and
+ * verify holds the two together). The brush's block is held to what is left
+ * of the Quantity anyway, and one too big for the ceiling isn't placed
+ * (canPlace). FILL keeps the old 16: see TILE_FILL_MAX.
  */
-export const TILE_FIELD = { min: 1, max: 16, default: 1 }
+// 4 x 4 to start: "keep the x y default as 4 by 4" (a block of 16).
+export const TILE_FIELD = { min: 1, max: 2000, default: 4 }
+
+/**
+ * The biggest block Fill and the layout presets lay, a side: the 16 every
+ * block was held to before the limit above went up. They cut a ceiling into
+ * blocks of at most this, evenly, as they always have.
+ */
+export const TILE_FILL_MAX = 16
+
+/**
+ * HOW MANY TILES, COUNTED ON THE WHOLE CEILING, BY SIZE.
+ *
+ * First "in ceiling tiles, u should only be able to put minimum 8 tiles plus
+ * multiples of 4 ... dont let them place it", for every block. Then, by size:
+ * "600x600: has to be 8, and then they can increase it by 4 at a time;
+ * 600x1200: has to be 4 and then they can keep on increasing by 4; print has
+ * no limit, can be varied for all". Then, as the ceiling's total: "we want
+ * minimum 8 and if there are 8 total ceiling ones on the ceiling then only u
+ * can do stuff like 2x2, total should be multiple of 4, this is for 600x600
+ * size, for 600x1200, minimum should be 4 and then multiples of 4". And "print
+ * has no limits means the prints of each tile can be changed after placing
+ * them" — a printed range is NOT exempt; it counts like any other.
+ *
+ * So, of one size, every range together, the ceiling's TOTAL with a new
+ * block is at least `min` and a multiple of `step`: 8, 16, 24 … of
+ * 600 x 600 (it was 8, 12, 16 … until "600x600 ceiling tiles will have tiles
+ * in multiples of 8 and 1200 ones in multiples of 4"), so the first block is
+ * 8 or more and the next takes the total to the next eight; 8, 12, 16 … of
+ * 600 x 1200 (it was 4, 8, 12 … until "the minimum quantity for ceiling
+ * tiles is 8, so we will start from 8 only": 8 at least, either size). It was each block in fours, until a placed block
+ * went down as its tiles, each its own piece ("when we put tiles, they will be
+ * ungrouped after putting immediately"; one group as they land, and
+ * Ungroup frees them): with one tile deletable at a time, a
+ * ceiling can be left at 7 or 13, and blocks in fours could never bring it
+ * back to a four. So the total is what is held, as was asked — "total should
+ * be multiple of 4" — and with 7 up, one tile may go up.
+ *
+ * Deleting is allowed below the minimum ("they can delete, but there will be
+ * reminder saying place X more to continue"): see tileShortfall. Until the
+ * size is chosen, the 600 x 600 rule, the size a tile opens on. Only where the
+ * count is the user's: a range whose file is already a block keeps its own,
+ * and a fill lays its own blocks.
+ */
+export const TILE_COUNT_RULES = Object.freeze({
+  '600x600': Object.freeze({ min: 8, step: 8 }),
+  '1200x600': Object.freeze({ min: 8, step: 4 }),
+})
+/** The 600 x 600 rule, the one a block opens on. */
+export const TILE_COUNT_MIN = TILE_COUNT_RULES['600x600'].min
+export const TILE_COUNT_STEP = TILE_COUNT_RULES['600x600'].step
+
+/** The rule a block's count keeps to: its size's (every range, printed too). */
+export const tileCountRule = (p) => TILE_COUNT_RULES[p?.size] ?? TILE_COUNT_RULES[DEFAULT_TILE_SIZE]
+
+/**
+ * Is n a count a block may go up as, with `onCeiling` tiles of its size up
+ * already? The total with it at least the minimum and a multiple of the step.
+ * Infinity for `onCeiling` is a change to a placed block (one saved as a
+ * block): held to fours on its own, and the reminder says if the total is
+ * short.
+ */
+export const tileCountAllowed = (n, rule = TILE_COUNT_RULES[DEFAULT_TILE_SIZE], onCeiling = 0) => {
+  if (!(Number.isInteger(n) && n >= 1)) return false
+  if (!rule) return true
+  if (!Number.isFinite(onCeiling)) return n >= rule.step && n % rule.step === 0
+  const total = onCeiling + n
+  return total >= rule.min && total % rule.step === 0
+}
+
+/** Is a ceiling's total of a size one it may be: none, or the minimum or more, in its multiples? */
+export const tileTotalOk = (rule, total) => total === 0 || (total >= rule.min && total % rule.step === 0)
+
+/** The counts a rule allows a block, said: "8, 16, 24 …". */
+export const tileCountSeries = (rule) =>
+  (rule ? [1, 2, 3].map((k) => k * rule.step).join(', ') + ' …' : 'any number')
+
+const sizeLabel = (p) => (TILE_SIZES[p?.size] ?? TILE_SIZES[DEFAULT_TILE_SIZE]).label
+
+/** How many tiles of a size are on the ceiling — every block of it, every range — but `except` (an id). */
+export function tilesOnCeiling(items, size = DEFAULT_TILE_SIZE, { except = null } = {}) {
+  let n = 0
+  for (const it of items ?? []) {
+    if (it?.type !== 'tiles' || it.id === except) continue
+    if ((it.params?.size ?? DEFAULT_TILE_SIZE) !== size || !tileIsField(it.params)) continue
+    n += tileCountOf(it.params)
+  }
+  return n
+}
+
+/** The smallest block that may go up now: the one bringing the total to the next it may be. */
+export const tileFirstBlock = (rule, onCeiling = 0) =>
+  Math.max(rule.min, Math.ceil((onCeiling + 1) / rule.step) * rule.step) - onCeiling
+
+/**
+ * Why this many may not go up, in words, or null: "a block of 600 × 600 is
+ * in multiples of 8 (8, 16, 24 …)", or "the ceiling needs 8 of 600 × 600 at least and
+ * has none — the first block is 8 or more". The rule as a whole when n is
+ * not given.
+ */
+export function tileCountRuleText(p, onCeiling = 0, n = null, batch = null) {
+  const rule = tileCountRule(p)
+  const label = sizeLabel(p)
+  // `batch` the brush's (tileBatch), or a number: a quantity counted from none
+  const b = typeof batch === 'number' ? { quantity: batch, total: batch } : batch
+  // past the quantity: placing stops at it
+  if (n != null && b && Number.isFinite(onCeiling) && onCeiling + n > b.total) {
+    const left = Math.min(b.quantity, tilesLeft(b.total, onCeiling))
+    return left
+      ? `only ${left} more of the quantity, ${b.quantity}, to place — make the block ${left} or fewer`
+      : `the quantity, ${b.quantity}, is placed — set a quantity again to place more`
+  }
+  const first = tileFirstBlock(rule, onCeiling)
+  const series = [first, first + rule.step, first + 2 * rule.step].join(', ')
+  if (n == null) return `the ceiling's tiles of ${label} are ${rule.min} at least, in multiples of ${rule.step}`
+  if (!Number.isFinite(onCeiling)) {
+    return n >= rule.step && n % rule.step === 0 ? null : `a block of ${label} is in multiples of ${rule.step} (${tileCountSeries(rule)})`
+  }
+  if (onCeiling + n < rule.min) {
+    return `the ceiling needs ${rule.min} of ${label} at least and has ${onCeiling || 'none'} — `
+      + `${onCeiling ? 'the next block' : 'the first block'} is ${first} or more`
+  }
+  if ((onCeiling + n) % rule.step) {
+    return `the ceiling's tiles of ${label} go in multiples of ${rule.step} — with ${onCeiling} up, a block of ${series} …`
+  }
+  return null
+}
+
+/**
+ * The reminder, for each size the ceiling has some of but not a total it may
+ * be — under its minimum, or not in its multiples, after a delete: [{ size, label,
+ * onCeiling, min, more }], `more` the tiles still to place.
+ */
+export function tileShortfall(items) {
+  const out = []
+  for (const [size, rule] of Object.entries(TILE_COUNT_RULES)) {
+    const onCeiling = tilesOnCeiling(items, size)
+    if (!tileTotalOk(rule, onCeiling)) {
+      out.push({ size, label: TILE_SIZES[size].label, onCeiling, min: rule.min, step: rule.step, more: tileFirstBlock(rule, onCeiling) })
+    }
+  }
+  return out
+}
+
+/**
+ * THE QUANTITY — the order's total. "Before tiles xy input field, put in a
+ * quantity input field where the user puts in the quantity it wants, it will
+ * start from minimum 8 and then increase by 4, user can also custom put but
+ * these conditions should still apply". Decided with the user: how many tiles
+ * of its size go on the ceiling in all, laid in X x Y blocks until it is
+ * reached — a counter while placing ("Ceiling tiles: 8 of 16 placed"), and no
+ * block past it.
+ *
+ * Held to the size's rule: 600 x 600 in multiples of 8, 600 x 1200 in
+ * multiples of 4; a number typed between is taken up to the next it may be
+ * (10 → 16 of 600 x 600, 10 → 12 of 600 x 1200), and never under 8 of either:
+ * "the minimum quantity for ceiling tiles is 8, so we will start from 8 only".
+ * Asked, not given (empty until chosen); a number that can't be read falls
+ * back on 8, the least (it was 16, the 4 x 4 block the X x Y once opened on).
+ * On the BRUSH only: a placed block does not carry it (placeAt).
+ */
+export const TILE_QUANTITY_DEFAULT = 8
+export const TILE_QUANTITY_MAX = 2000
+/**
+ * HOW MANY TO PLACE NOW, held so the ceiling's total comes out one it may be.
+ * Then: "no the quantity flow wouldnt be like that, even if there are 40 on
+ * ceiling, u can still place lesser quantities, it should just be that the
+ * total should be eligible". So the Quantity is a batch, not the ceiling's
+ * total: with `from` of its size up when it is set, `from` + quantity is at
+ * least the size's minimum and in its multiples — 40 up, 16 is fine (56); 7
+ * up (one deleted) of 600 x 600, 9 or 17; none up, 8, 16 … as before. A
+ * number between is taken up to the next it may be.
+ */
+export function tileQuantity(q, size = DEFAULT_TILE_SIZE, from = 0) {
+  const rule = TILE_COUNT_RULES[size] ?? TILE_COUNT_RULES[DEFAULT_TILE_SIZE]
+  const n = Number(q)
+  const want = q == null || q === '' || !Number.isFinite(n) ? TILE_QUANTITY_DEFAULT : n
+  const base = Number.isFinite(from) && from > 0 ? from : 0
+  const first = tileFirstBlock(rule, base)
+  const top = Math.floor((base + TILE_QUANTITY_MAX) / rule.step) * rule.step - base
+  if (want <= first) return first
+  return Math.min(top, Math.ceil((base + want) / rule.step) * rule.step - base)
+}
+
+/**
+ * THE BRUSH'S BATCH: { quantity, from, placed, left, total } — or null before
+ * a Quantity is chosen. `quantityFrom` is how many of its size were up when it
+ * was set (the store keeps it); what has gone up since counts as placed, and
+ * `total` is where the ceiling stops — what the count rules and the block's
+ * fit are held to. Tiles deleted below where it started count from there.
+ */
+export function tileBatch(p, onCeiling = 0) {
+  if (p?.quantity == null) return null
+  const size = p.size ?? DEFAULT_TILE_SIZE
+  const set = Number.isFinite(p.quantityFrom) ? p.quantityFrom : 0
+  const quantity = tileQuantity(p.quantity, size, set)
+  const from = Math.min(set, onCeiling)
+  const placed = Math.max(0, Math.min(quantity, onCeiling - from))
+  return { quantity, from, placed, left: quantity - placed, total: from + quantity }
+}
+
+/**
+ * A tile's width over its depth as a block lays it — 2 for 600 x 1200, long
+ * side across; 1 for 600 x 600, and until the size is chosen — off the
+ * module the model gives, or the size's own.
+ */
+export function tileAspect(p, mod = null) {
+  const m = p?.size ? (mod ?? TILE_SIZES[p.size]?.module) : null
+  return m && m.x > 0 && m.z > 0 ? m.x / m.z : 1
+}
+
+/** How many of the quantity are still to place, with `onCeiling` of its size up. */
+export const tilesLeft = (quantity, onCeiling = 0) => Math.max(0, quantity - onCeiling)
+
+/** The label the count goes by among the questions — the field's own. */
+export const TILE_COUNT_LABEL = 'Tiles X × Y'
 
 export const clampField = (n, fallback = TILE_FIELD.default) =>
   Math.min(TILE_FIELD.max, Math.max(TILE_FIELD.min,
@@ -255,17 +480,17 @@ export const PATTERN_TEX = 'textures/ceiling-tiles/'
 /**
  * Where a printed family is made in fewer boards than the range.
  *
- * Embossed is a moulded 40 mm board and comes in nothing else — the Embossed
- * BAFFLE says the same thing in its own entry, which is what makes this a
- * property of the product rather than a rule about tiles.
+ * NONE NOW. Embossed was held to 40 mm, as the Embossed BAFFLE is, until
+ * "embossed tiles are not only for 40mm its for every thickness": the tile
+ * comes in every board the range sells. The map stays for a family that is
+ * made in fewer, which then greys out at the others ("40 mm only") and is
+ * dropped by reconcileTile from a board it is not made in.
  *
  * Beside the labels for the same reason they are here: a folder named CT6 does
  * not know what it is made of, and a family with no entry is offered the
  * range's full list.
  */
-export const PATTERN_THICKNESSES = {
-  CT6: [40],
-}
+export const PATTERN_THICKNESSES = {}
 
 /**
  * Where a printed family is made in more than the one square panel.
@@ -293,7 +518,9 @@ export const PATTERN_LABELS = {
   CT4: 'Ornamental',
   CT5: 'Floral',
   CT6: 'Embossed',
-  CT7: 'HeraBoard',
+  // "Change heraboard name to nest in ceiling tiles" — it was HeraBoard. A
+  // rename only: the folder, the codes (CT7-Oat, CT7-Latte) and the files stay.
+  CT7: 'Nest',
 }
 
 /**
@@ -526,6 +753,78 @@ function flatCoverage(mesh, size) {
   }
   // halved: a solid panel presents both a top and a bottom
   return flat / 2 / plan
+}
+
+/**
+ * THE REVEAL IN A RAIL — the narrow strip down the middle of a Silhouette
+ * tee's face, seen from below as a thin line. Asked for: "The border has a thin
+ * line running in middle of it, its slightly dark, we have to make it darker,
+ * make it black".
+ *
+ * In the Silhouette files it is a mesh of its own: a strip about 3 mm wide
+ * (Rail5 to Rail8) lying in the slot along the middle of each 14.7 mm rail
+ * (Rail1 to Rail4). It was drawn in the grid's colour with the rest, so on a
+ * white grid it read only as a faint shade where it sits a hair proud.
+ *
+ * Found by shape, not by name: a grid piece no wider across than
+ * REVEAL_MAX_M, running along the same edge as a wider rail and inside its
+ * width. A Tegular file has none — its four rails are each 15 or 24 mm — so
+ * it is left alone. `rails` are the grid meshes with their railSide; returns
+ * the ones that are reveals.
+ */
+export const REVEAL_MAX_M = 0.006
+export const REVEAL_COLOUR = 0x050505
+/**
+ * The reveal's colour on a grid of this colour: black on a white grid, WHITE
+ * ON A BLACK ONE — "now if the grid color is black, it will be white lines,
+ * silhoutte only". The white is the white grid's own. Only a Silhouette has a
+ * reveal, so only a Silhouette ever shows it. Unanswered is the default grid
+ * colour, black, so white.
+ */
+export const revealColourFor = (gridColour) =>
+  ((gridColour ?? DEFAULT_GRID_COLOUR) === 'black' ? GRID_COLOURS.white.hex : REVEAL_COLOUR)
+const REVEAL_MAT = new THREE.MeshStandardMaterial({ name: 'GridReveal', color: REVEAL_COLOUR, roughness: 0.7, metalness: 0 })
+/**
+ * How far each reveal strip runs past the strip across it, at each end — the
+ * part to cut where no tile carries the line on (see revealEnds and
+ * useRevealTrim): "the corners dont overextend". A strip runs the whole length
+ * of its rail, out to the far edge of the rail across it, so at a block's
+ * outer edge it stood a few millimetres proud of the corner, past the strip it
+ * meets.
+ *
+ * `{ xNeg, xPos, zNeg, zPos }` in metres: the strips along x (on z± rails)
+ * cut back at their x- and x+ ends to the outer edge of the x- and x+ strips,
+ * and the strips along z likewise. 0 where a side has no strip.
+ */
+export function revealTrim(strips) {
+  const boxOf = (m) => new THREE.Box3().setFromObject(m)
+  const on = (sides) => strips.filter((m) => sides.includes(m.userData.railSide)).map(boxOf)
+  const alongZ = on(['x-', 'x+'])
+  const alongX = on(['z-', 'z+'])
+  const sideBox = (side) => { const m = strips.find((s2) => s2.userData.railSide === side); return m ? boxOf(m) : null }
+  const cut = (runs, axis, negSide, posSide) => {
+    if (!runs.length) return [0, 0]
+    const a = Math.min(...runs.map((b) => b.min[axis]))
+    const b = Math.max(...runs.map((q) => q.max[axis]))
+    const n = sideBox(negSide); const p2 = sideBox(posSide)
+    return [n ? Math.max(0, n.min[axis] - a) : 0, p2 ? Math.max(0, b - p2.max[axis]) : 0]
+  }
+  const [xNeg, xPos] = cut(alongX, 'x', 'x-', 'x+')
+  const [zNeg, zPos] = cut(alongZ, 'z', 'z-', 'z+')
+  return { xNeg, xPos, zNeg, zPos }
+}
+
+export function revealStrips(rails) {
+  const across = (m) => {
+    const side = m.userData.railSide
+    const cross = side === 'x-' || side === 'x+' ? 'x' : side === 'z-' || side === 'z+' ? 'z' : null
+    if (!cross) return null
+    const b = new THREE.Box3().setFromObject(m)
+    return { side, from: b.min[cross], to: b.max[cross], w: b.max[cross] - b.min[cross] }
+  }
+  const spans = rails.map((m) => [m, across(m)]).filter(([, a]) => a)
+  return spans.filter(([, a]) => a.w <= REVEAL_MAX_M && spans.some(([, o]) =>
+    o !== a && o.side === a.side && o.w > a.w * 2 && o.from <= a.from && o.to >= a.to)).map(([m]) => m)
 }
 
 /**
@@ -1090,7 +1389,8 @@ export const measuredTile = (file) => TILE_MEASURED.get(file) ?? null
 /**
  * The grids a size is made in, as KEYS: a tee width (15, 24) or a grid type
  * ('silhouette', a 15 mm tee with a reveal). Widths first, smallest first, then
- * the named types — so the panel reads 15 mm · 24 mm · Silhouette 15 mm.
+ * the named types — so the panel reads 15 mm Exposed T Grid · 24 mm Exposed T
+ * Grid · 15 mm Shadow Line Grid.
  */
 export const tileGridsFor = (sizeKey) =>
   [...new Set(TILE_MODELS.filter((m) => !sizeKey || m.sizeKey === sizeKey).map((m) => m.grid))]
@@ -1098,10 +1398,14 @@ export const tileGridsFor = (sizeKey) =>
       : typeof a === 'number' ? -1 : typeof b === 'number' ? 1 : String(a).localeCompare(String(b))))
 
 /**
- * What a grid is called on screen. The two plain tees are sold as Tegular —
- * the client's name for them — and Silhouette is the one with the reveal.
+ * What a grid is called on screen. The two plain tees were "Tegular 15 mm" and
+ * "Tegular 24 mm", and the one with the reveal "Silhouette 15 mm". Renamed:
+ * "tegular name change to 15/25mm exposed t grid" (decided with the user: the
+ * widths stay 15 and 24) and "silhouette name change to 15mm shadow line
+ * grid". Names only — the keys (15, 24, 'silhouette') and the models are as
+ * they were.
  */
-export const gridLabel = (g) => (g === 'silhouette' ? 'Silhouette 15 mm' : `Tegular ${g} mm`)
+export const gridLabel = (g) => (g === 'silhouette' ? '15 mm Shadow Line Grid' : `${g} mm Exposed T Grid`)
 
 /**
  * The colours a grid is drawn in. VISUALISATION ONLY: the grid is not supplied,
@@ -1114,6 +1418,14 @@ export const GRID_COLOURS = {
   white: { id: 'white', label: 'White', hex: 0xf2f2ee, roughness: 0.5, metalness: 0.1 },
 }
 export const DEFAULT_GRID_COLOUR = 'black'
+
+/**
+ * The grid colours a grid TYPE comes in. A Silhouette grid is white only —
+ * "in ceiling tiles, there should only be white grid option when
+ * silhouette" — so the field offers White alone, and reconcileTile sets it.
+ * The Tegular grids come in both.
+ */
+export const gridColoursFor = (grid) => (grid === 'silhouette' ? ['white'] : Object.keys(GRID_COLOURS))
 
 /** Said wherever the grid is chosen or shown: it is not part of the order. */
 export const GRID_CAVEAT = 'The grid is for visualisation only and is not supplied.'
@@ -1225,7 +1537,8 @@ export function tileModelFor(p) {
 export const TILE_TYPES = {
   'wood-classic': {
     id: 'wood-classic',
-    label: 'Wood Classic',
+    // "Wood Classics", one of the four main ranges — see TILE_CATEGORIES
+    label: 'Wood Classics',
     hint: 'veneer lay-in tile, unperforated',
     range: 'woodClassic',
     // THE VENEER ALONE. Asked for as "Wood Classic will not have the
@@ -1246,7 +1559,8 @@ export const TILE_TYPES = {
   // every Wood Classic tile had to answer.
   perforated: {
     id: 'perforated',
-    label: 'Perforation',
+    // "Wood Perforations", one of the four main ranges — see TILE_CATEGORIES
+    label: 'Wood Perforations',
     hint: 'Wood Classic veneer, perforated',
     range: 'woodClassic',
     perforated: true,
@@ -1379,8 +1693,21 @@ export const tileTypeOf = (key) =>
  * A hidden one still loads, still reconciles and still renders — it is only
  * absent from the list of things you can choose.
  */
+/**
+ * RANGES WITHDRAWN: no longer offered anywhere a range is chosen — the Range
+ * list, the range viewer, the paint tool — though their folders stay on disk
+ * and a ceiling saved with one still draws it (reconcileTile keeps any range
+ * it knows).
+ *
+ * Univic Strip: "Vic Strip is no longer an option for ceiling tiles", and at
+ * the 23 November meeting, "big strip will be removed" — its lip has to be cut
+ * off to sit a 595 mm tile in a 600 mm grid.
+ */
+export const TILE_RANGES_WITHDRAWN = new Set(['univicstrip'])
+export const tileRangeWithdrawn = (id) => TILE_RANGES_WITHDRAWN.has(id)
+
 export const tileTypesOffered = () => {
-  const families = PATTERNS.order.map(patternType).filter(Boolean)
+  const families = PATTERNS.order.filter((f) => !tileRangeWithdrawn(f)).map(patternType).filter(Boolean)
   return [
     ...Object.values(TILE_TYPES).filter((t) => !t.hidden),
     // the photographed families sit with the ranges, the printed ones after
@@ -1388,6 +1715,55 @@ export const tileTypesOffered = () => {
     ...families.filter((t) => t.printed),
   ]
 }
+
+/**
+ * THE FOUR MAIN RANGES: "four main categories in ceiling tiles are arte, wood
+ * classics, wood perforations, and nest (herraboard name change) — all the
+ * other textures come under arte". The Range field offers these four; ARTE is
+ * not a range of its own but every printed family but Nest (Artwork, Arabic,
+ * Heritage, Ornamental, Floral, Embossed), and choosing it asks which, in a
+ * field of its own under Range ("Arte collection" — decided with the user).
+ * The other three ARE ranges, so their category is their range's id.
+ *
+ * `category` is a param of its own because Arte can be chosen before its
+ * collection is: reconcileTile derives it from the range whenever there is
+ * one, and keeps 'arte' only while the collection is still to choose.
+ */
+export const NEST_FAMILY = 'CT7'
+export const ARTE = 'arte'
+/** Is this range one of Arte's — a printed family other than Nest? */
+export const isArteFamily = (id) => {
+  if (id == null || id === NEST_FAMILY || TILE_TYPES[id]) return false
+  const t = patternType(id)
+  // before the families load, a CT code is still known for what it is
+  return t ? t.printed !== false : /^CT\d+$/.test(String(id))
+}
+/** The main range a range belongs to: 'arte' for Arte's, else the range itself. */
+export const tileCategoryOf = (ttype) => (ttype == null ? null : isArteFamily(ttype) ? ARTE : ttype)
+/** Arte's collections, in the order the folders give them. */
+export const arteFamiliesOffered = () => tileTypesOffered().filter((t) => isArteFamily(t.id))
+/** The main ranges offered, in the client's order: Arte, Wood Classics, Wood Perforations, Nest. */
+export function tileCategoriesOffered() {
+  const offered = tileTypesOffered()
+  const arte = arteFamiliesOffered()
+  return [
+    ...(arte.length ? [{ id: ARTE, label: 'Arte', hint: `printed lay-in tile — ${arte.map((t) => t.label).join(', ')}` }] : []),
+    ...['wood-classic', 'perforated', NEST_FAMILY]
+      .map((id) => offered.find((t) => t.id === id))
+      .filter(Boolean)
+      .map((t) => ({ id: t.id, label: t.label, hint: t.hint })),
+  ]
+}
+/** Why a main range cannot be had in this size or board, or null. Arte can while any collection can. */
+export function tileCategoryMisfit(category, fit = {}) {
+  if (category !== ARTE) return tileRangeMisfit(category, fit)
+  const notes = arteFamiliesOffered().map((t) => tileRangeMisfit(t.id, fit))
+  return notes.length && notes.every(Boolean) ? notes[0] : null
+}
+/** The main range as it is named on screen. */
+export const tileCategoryLabel = (category) =>
+  (category === ARTE ? 'Arte' : category == null ? null : tileTypeOf(category).label)
+
 
 /** Is this spec's range one printed face rather than a veneer or a fabric? */
 export const tileIsPattern = (p) => tileTypeOf(p?.ttype).range === 'pattern'
@@ -1610,6 +1986,14 @@ export function emptyTileParams() {
     // panel when this is set (the set's A), so everything that asks "is there
     // artwork" goes on getting a real code.
     patternSet: null,
+    // The order's total of its size on the ceiling — the brush's only, see
+    // tileQuantity. A placed block has none. ASKED, not given: "when i select
+    // a size, the quantity and tiles xy fields are coming pre filled, we dont
+    // want that" — it opened at 16. See tileBrushRequired.
+    quantity: null,
+    // The main range — Arte, Wood Classics, Wood Perforations or Nest — see
+    // TILE_CATEGORIES. Derived from the range once there is one.
+    category: null,
     // How far the block hangs below the slab. Not one of the four decisions a
     // tile spec is made of — it has a sensible default and is not asked for
     // before Place lights up, the same bargain the baffle drop makes.
@@ -1631,17 +2015,24 @@ export function emptyTileParams() {
   }
 }
 
-// THE CLIENT'S ORDER: the grid and its colour, then the tile's size and board,
-// then the range — and under the range, whatever that range's face is made of.
-// The ceiling's dimensions and the X x Y count come first on screen and are not
-// in here, because neither is ever unanswered: the zone is the room's and the
-// count opens at 1 x 1.
+// THE CLIENT'S ORDER: "size, quantity, type, color, and everything after that.
+// ceiling zone will remain as it is" — the tile's size, then how many (the
+// X x Y count), then the grid's type and colour, then the board and the range,
+// and under the range whatever that range's face is made of. The ceiling zone
+// stays above it all. Neither the zone nor the count is in here, because
+// neither is ever unanswered (the zone is the room's and the count opens at
+// 1 x 1); the panel puts the count after the size and has it wait for it.
 const TILE_REQUIRED = [
+  ['size', 'Tile size'],
   ['grid', 'Grid type'],
   ['gridColour', 'Grid colour'],
-  ['size', 'Tile size'],
-  ['thickness', 'Thickness'],
-  ['ttype', 'Range'],
+  // named "Tile thickness" and "VMT Print Series" on screen now: "thickness
+  // field name needs to be changed to tile thickness" and "the input field
+  // range name's will be changed to vmt print series"
+  ['thickness', 'Tile thickness'],
+  // the main range, then — for Arte alone — which of its collections
+  ['category', 'VMT Print Series'],
+  ['ttype', 'Arte collection'],
   ['textile', 'Fabric'],
   ['pattern', 'Pattern'],
   ['wood', 'Base colour'],
@@ -1668,7 +2059,12 @@ export function tileRequired(p) {
   // range's own, and listing Wood Classic's base colour as "still to choose"
   // before anybody has picked Wood Classic would be guessing.
   const face = new Set(['textile', 'pattern', 'wood', 'perforation'])
+  // The range is answered by its main range; only Arte asks a second time,
+  // for its collection. (A spec not yet reconciled has no `category`: its
+  // range answers for it.)
+  const category = p?.category ?? tileCategoryOf(p?.ttype)
   return TILE_REQUIRED
+    .filter(([k]) => (k === 'ttype' ? category === ARTE : true))
     .filter(([k]) => !face.has(k) || p?.ttype != null)
     .filter(([k]) => (k !== 'grid' && k !== 'gridColour') || asksGrid)
     .filter(([k]) => (k === 'textile' ? fabric : true))
@@ -1679,6 +2075,24 @@ export function tileRequired(p) {
     // And only the perforated veneer range asks for a perforation: Wood
     // Classic is the veneer alone.
     .filter(([k]) => (k === 'perforation' ? !!spec.perforated : true))
+}
+
+/**
+ * The brush's chain: tileRequired with the QUANTITY and the X x Y after the
+ * size — asked, not given ("when i select a size, the quantity and tiles xy
+ * fields are coming pre filled, we dont want that"). A placed block has
+ * neither question: its X x Y always has a value and it has no quantity. A
+ * range whose file is a block of its own is not asked its X x Y.
+ */
+export function tileBrushRequired(p) {
+  const chain = tileRequired(p)
+  const at = chain.findIndex(([k]) => k === 'size') + 1
+  return [
+    ...chain.slice(0, at),
+    ['quantity', 'Quantity'],
+    ...(tileIsField(p) ? [['cols', TILE_COUNT_LABEL]] : []),
+    ...chain.slice(at),
+  ]
 }
 
 /** Does this spec's range lay a perforation over its veneer? */
@@ -1713,14 +2127,128 @@ export function migrateTileParams(params, version) {
   return out
 }
 
-export function tileMissingFields(p) {
-  return tileRequired(p).filter(([k]) => p?.[k] == null).map(([, label]) => label)
+/**
+ * What is still to answer. With `count`, a block whose X x Y is not a count a
+ * block of its size may be, with `onCeiling` of that size up (tileCountOk), is
+ * outstanding too, named
+ * as its field and asked second, after the size, where the field is: Place
+ * stays faded and a click places nothing. A fill lays its own blocks, so it
+ * asks without it.
+ */
+export function tileMissingFields(p, { count = true, onCeiling = 0, quantity = null, brush = false } = {}) {
+  // a spec not yet reconciled has no `category`: its range answers for it
+  const q = p?.category == null && p?.ttype != null ? { ...p, category: tileCategoryOf(p.ttype) } : p
+  // the brush is asked its quantity and X x Y too (tileBrushRequired)
+  const missing = (brush ? tileBrushRequired(q) : tileRequired(q)).filter(([k]) => q?.[k] == null).map(([, label]) => label)
+  // a brush with a quantity: no block past it (the brush only — productMissing)
+  const past = quantity != null && tileIsField(p) && onCeiling + tileCountOf(p) > quantity
+  if (count && !missing.includes(TILE_COUNT_LABEL) && (!tileCountOk(p, onCeiling) || past)) {
+    // after the size and the quantity, where the field is
+    const at = missing.filter((l) => l === 'Tile size' || l === 'Quantity').length
+    missing.splice(at, 0, TILE_COUNT_LABEL)
+  }
+  return missing
+}
+
+/** The block's tile count: X x Y, as the field shows it. */
+export const tileCountOf = (p) => (p?.cols ?? TILE_FIELD.default) * (p?.rows ?? TILE_FIELD.default)
+
+/**
+ * THE BLOCK FITTED TO WHAT IS LEFT OF THE QUANTITY — { cols, rows }, or null
+ * when it fits already, the range's file is a block of its own, or nothing
+ * fits (the quantity is up).
+ *
+ * Asked, with a picture of the sidebar all answered and no Place: "why no
+ * place button here". The quantity had been stepped down to 8 under the
+ * opening 4 x 4 block, 16 tiles, and a block past the quantity is not
+ * placeable (tileMissingFields) — so Place hid, and the reason sat in the
+ * folded X x Y step. The same after a block goes down and leaves less than
+ * the block to place. So the brush's block is fitted instead (the store, as
+ * the quantity or the size changes and after each block): the most tiles the
+ * rule allows and what is left takes, keeping X, then Y, as near as it can —
+ * a 4 x 4 under a quantity of 8 is a 4 x 2.
+ */
+export function tileBlockFit(p, onCeiling = 0, quantity = null) {
+  if (quantity == null || !tileIsField(p)) return null
+  const left = tilesLeft(quantity, onCeiling)
+  const cols = p?.cols ?? TILE_FIELD.default
+  const rows = p?.rows ?? TILE_FIELD.default
+  if (cols * rows <= left) return null
+  const rule = tileCountRule(p)
+  let best = null
+  // no further than what is left takes: the limit is the Quantity's now, and
+  // walking all of it each way would be millions of blocks
+  for (let c = TILE_FIELD.min; c <= Math.min(TILE_FIELD.max, left); c++) {
+    for (let r = TILE_FIELD.min; r <= Math.min(TILE_FIELD.max, Math.floor(left / c)); r++) {
+      const n = c * r
+      if (n > left || !tileCountAllowed(n, rule, onCeiling)) continue
+      const better = !best || n > best.n
+        || (n === best.n && (Math.abs(c - cols) < Math.abs(best.cols - cols)
+          || (Math.abs(c - cols) === Math.abs(best.cols - cols) && Math.abs(r - rows) < Math.abs(best.rows - rows))))
+      if (better) best = { cols: c, rows: r, n }
+    }
+  }
+  return best && { cols: best.cols, rows: best.rows }
+}
+
+/**
+ * Is how many tiles a block lays the user's to say? Yes for a file holding one
+ * tile, repeated into a field; no for a file that is already a block. Measured
+ * off the file once it is known, and off the range's own block until then.
+ */
+export function tileIsField(p) {
+  const model = tileModelFor(p ?? {})
+  if (model) return (model.tilesInFile ?? 1) === 1
+  const spec = tileTypeOf(p?.ttype)
+  return (spec.cols ?? 1) * (spec.rows ?? 1) === 1
+}
+
+/**
+ * Is this block's count one it may be, with `onCeiling` of its size up
+ * already? Always, for a range whose file is a block already.
+ */
+export function tileCountOk(p, onCeiling = 0) {
+  if (!tileIsField(p)) return true
+  return tileCountAllowed(tileCountOf(p), tileCountRule(p), onCeiling)
+}
+
+/**
+ * Why this block's count is not one it may be, with `onCeiling` of its size
+ * up already — "2 tiles — a block of 600 × 1200 is in multiples of 4 (4, 8, 12 …)" —
+ * or null when it is. Infinity for a change to a placed block (the step only).
+ */
+export function tileCountWhy(p, onCeiling = 0) {
+  if (tileCountOk(p, onCeiling)) return null
+  const n = tileCountOf(p)
+  return `${n} ${n === 1 ? 'tile' : 'tiles'} — ${tileCountRuleText(p, onCeiling, n)}`
 }
 
 /** Is this spec's range faced in fabric rather than veneer? */
 export const tileIsFabric = (p) => tileTypeOf(p?.ttype).range === 'designerTextile'
 
 export const tileReadyToPlace = (p) => tileMissingFields(p).length === 0
+
+/**
+ * The first face of a spec's range, for each face it still lacks — so a tile
+ * moved to another range in the editor shows it at once rather than blank
+ * (the store's setTileRange); the editor then changes it. Only the faces a
+ * list holds: a fabric's is picked by colour, and stays to pick.
+ */
+export function tileFirstFace(p) {
+  const need = new Set(tileRequired(p).filter(([k]) => p?.[k] == null).map(([k]) => k))
+  const family = tileTypeOf(p?.ttype)?.family ?? null
+  const first = {
+    pattern: () => (family ? patternsFor(family)[0]?.code : null),
+    wood: () => (p?.size ? woodsFor(p.size)[0]?.code : null),
+    perforation: () => (p?.size ? perforationsFor(p.size)[0]?.code : null),
+  }
+  const patch = {}
+  for (const [k, pick] of Object.entries(first)) {
+    const v = need.has(k) ? pick() : null
+    if (v != null) patch[k] = v
+  }
+  return patch
+}
 
 /** Normalise a tile spec — the tile counterpart of reconcile(). */
 export function reconcileTile(p = {}) {
@@ -1741,8 +2269,8 @@ export function reconcileTile(p = {}) {
   const boards = [...new Set([...tileThicknessesOffered(), ...(named ? thicknessesForType(named) : [])])]
   const thickness = boards.includes(p.thickness) ? p.thickness : null
   // THE RANGE IS THE LAST QUESTION, so the answers above it win. A range not
-  // made in the size or board already chosen — Floral at 600 x 1200, Embossed
-  // at 12 mm — is dropped, and its artwork with it, rather than the size being
+  // made in the size or board already chosen — Floral at 600 x 1200 — is
+  // dropped, and its artwork with it, rather than the size being
   // taken back. The picker greys those ranges out, so this is reached only by
   // changing the size or board after the range: the same bargain a cloud's
   // shape makes with its size.
@@ -1758,8 +2286,11 @@ export function reconcileTile(p = {}) {
     : (grids.length ? (grids.includes(p.grid) ? p.grid : null) : p.grid ?? null)
   const model = tileModelFor({ ttype, size, grid })
   // Whether this spec draws a FIELD of repeated tiles, or a file that is
-  // already a block. Measured off the file, not assumed from the range.
-  const field = !!model && (model.tilesInFile ?? 1) === 1
+  // already a block. Measured off the file, not assumed from the range — or,
+  // until the file is known, the range's own (see tileIsField): a one-tile
+  // range's count is the user's from the start, so a new block opens at the
+  // 4 x 4 it should and not at the range's 1 x 1.
+  const field = model ? (model.tilesInFile ?? 1) === 1 : (spec.cols ?? 1) * (spec.rows ?? 1) === 1
   // An override naming a code the chosen size does not publish is dropped, the
   // same as the block's own. Rebuilt as an object of only real entries, so
   // "how many tiles are edited" counts edits and never ghosts.
@@ -1806,9 +2337,17 @@ export function reconcileTile(p = {}) {
       ? (patternSetOf(spec.family, p.patternSet) ? p.patternSet : null)
       : p.patternSet ?? null
 
+  // THE MAIN RANGE, off the range whenever there is one. With none, Arte is
+  // kept while its collection is still to choose — chosen in the Range field,
+  // or left by a collection the size or board just dropped — and nothing
+  // else is: the other three are ranges, so choosing one chooses its range.
+  const category = ttype != null ? tileCategoryOf(ttype)
+    : (p.category === ARTE || tileCategoryOf(named) === ARTE) ? ARTE : null
+
   return {
     ...p,
     ttype,
+    category,
     size,
     tileOverrides: overrides,
     // A code that is no longer in the folder is dropped rather than kept as a
@@ -1850,7 +2389,10 @@ export function reconcileTile(p = {}) {
     grid,
     // A colour that is not one of the grid's is dropped, and a range with its
     // frame built in has no grid to colour.
-    gridColour: !spec.model && GRID_COLOURS[p.gridColour] ? p.gridColour : null,
+    // A Silhouette has one colour, white, so it is set rather than asked.
+    gridColour: spec.model ? null
+      : grid === 'silhouette' ? 'white'
+        : gridColoursFor(grid).includes(p.gridColour) ? p.gridColour : null,
     // Measured off the resolved MODEL when there is one, so a block carries the
     // numbers of the file it will actually draw. Falls back to the range's own
     // while the manifest is still loading.
@@ -1867,6 +2409,10 @@ export function reconcileTile(p = {}) {
     drop: Math.min(TILE_DROP.max, Math.max(TILE_DROP.min,
       Number.isFinite(p.drop) ? p.drop : TILE_DROP.default)),
     rot: p.rot ?? 0,
+    // the brush's quantity, held so the ceiling's total with it may be — from
+    // the tiles up when it was set (quantityFrom); none on a placed block
+    quantity: p.quantity == null ? null : tileQuantity(p.quantity, size ?? DEFAULT_TILE_SIZE, p.quantityFrom ?? 0),
+    quantityFrom: p.quantity == null ? null : (Number.isFinite(p.quantityFrom) ? p.quantityFrom : 0),
   }
 }
 
@@ -2217,6 +2763,19 @@ export function loadTileModel(p = { ttype: DEFAULT_TILE_TYPE }) {
       else m.userData.railSide = 'other'
     }
 
+    // THE REVEAL, BLACK — see revealStrips. The strip in each rail's slot
+    // drawn black, and NOT tagged as grid, so the grid's colour (useTileBlock)
+    // leaves it black on a white grid too. Its railSide stays, so a field
+    // drops it with its rail.
+    const strips = revealStrips(group.children.filter((m) => m.userData.tileGrid))
+    for (const m of strips) {
+      m.material = REVEAL_MAT
+      m.userData.tileGrid = false
+      m.userData.tileGridReveal = true
+    }
+    const reveals = strips.length
+    const trim = reveals ? revealTrim(strips) : null
+
     // How tall the rods are as modelled, so the renderer can scale them to the
     // drop the user asked for. Measured from the top of the block — which is
     // y = 0 after the transform above — to the highest point they reach.
@@ -2254,6 +2813,9 @@ export function loadTileModel(p = { ttype: DEFAULT_TILE_TYPE }) {
       // The suspension rods, on their own group so they can be scaled to the
       // drop without the grid moving with them.
       rods, rodHeight, rodCount: rods.children.length,
+      // How many rails have a reveal strip, drawn black, and how far those
+      // strips run past each other at the ends (revealTrim).
+      reveals, revealTrim: trim,
       // How many meshes had rods separated out of them. Reported so "the rods
       // came through" is visible rather than assumed.
       split,

@@ -48,7 +48,7 @@
 // each wing alone by plan (see "the prints").
 
 import * as THREE from 'three'
-import { cleanPieceTurns } from './pieceTurns.js'
+import { cleanPieceTurns, planeNormal } from './pieceTurns.js'
 import { COLOUR_FAMILIES, CLOUD_HARDWARE_FINISH } from './catalog.js'
 import { TEXTILE_SHEET, loadTextileSheet, panelFor, textileReady } from './textiles.js'
 import { assetUrl, catalogUrl, modelUrl } from './assets.js'
@@ -85,8 +85,28 @@ export const FLY_WING_M2 = 0.4
 /** Filled by loadFlyManifest(). A live array, like CLOUD_MODELS. */
 export const FLY_MODELS = []
 
-export const flySizes = () => FLY_MODELS.map((f) => f.size).sort((a, b) => a - b)
-export const flyFor = (size) => FLY_MODELS.find((f) => f.size === size) ?? null
+// The single fly's MIRRORED model (Fly-1-mirrored) is a variant of size 1, not
+// a size: half of every batch of single flies wears it — see "single flies".
+export const flySizes = () => [...new Set(FLY_MODELS.filter((f) => !f.mirrored).map((f) => f.size))].sort((a, b) => a - b)
+export const flyFor = (size) => FLY_MODELS.find((f) => f.size === size && !f.mirrored) ?? null
+
+// HIDDEN FOR NOW, NOT GONE: "hide the single fly option for now". The Size
+// choice does not offer the single fly, and a brush taken from a saved
+// ceiling, a layout or a preset drops it (the store's brushable), so no new
+// batch can be started from the panel. Everything else
+// about it stays: a ceiling that already has single flies opens and draws
+// them, they edit, schedule and delete as before, and the custom single-fly
+// designs in the Fly's bar still place theirs. Taking 1 out of this list
+// brings the option back.
+export const FLY_SIZES_HIDDEN = Object.freeze([1])
+/** The sizes the Size choice offers: those built, less the hidden ones. */
+export const flySizesOffered = () => flySizes().filter((s) => !FLY_SIZES_HIDDEN.includes(s))
+/** Is this a size the Size choice no longer offers? (A placed one is still drawn.) */
+export const isHiddenFlySize = (size) => size != null && FLY_SIZES_HIDDEN.includes(size)
+/** The model a spec is drawn from: the mirrored single fly where it says so. */
+export const flyModelFor = (p) => (p?.size === 1 && p?.mirrored
+  ? FLY_MODELS.find((f) => f.size === 1 && f.mirrored) ?? flyFor(1)
+  : p?.size != null ? flyFor(p.size) : null)
 
 /** Adopt a parsed manifest. Split from the fetch so Node can drive it too. */
 export function applyFlyManifest(list) {
@@ -275,6 +295,12 @@ export function loadFlyModel(id) {
 
     const object = new THREE.Group()
     object.name = 'Fly'
+    // THE CEILING PLATE of a single fly (Fly-1), which stays on the ceiling
+    // while the rest hangs at the suspension height — see build-fly's
+    // buildSingle, which flags it. Kept apart from `object`, which is what
+    // moves down by the drop. Empty for the Fly sets.
+    const canopy = new THREE.Group()
+    canopy.name = 'FlyCanopy'
     const wings = []
     const source = []
     root.traverse((o) => {
@@ -292,6 +318,7 @@ export function loadFlyModel(id) {
       mesh.name = o.name
       mesh.raycast = () => {}
       mesh.userData.flyWing = isWing
+      if (!isWing && o.userData?.flyCanopy === true) { canopy.add(mesh); continue }
       object.add(mesh)
       if (isWing) wings.push(mesh)
     }
@@ -299,10 +326,11 @@ export function loadFlyModel(id) {
 
     // Centre in plan and put the TOP at y = 0, in metres. The file is drawn in
     // millimetres a long way from the origin — x around 176 m once scaled — so
-    // neither of those is optional.
-    const pre = new THREE.Box3().setFromObject(object)
+    // neither of those is optional. The top is the ceiling plate's, where
+    // there is one: it is what touches the slab.
+    const pre = new THREE.Box3().setFromObject(object).union(new THREE.Box3().setFromObject(canopy))
     const c = pre.getCenter(new THREE.Vector3())
-    for (const mesh of object.children) {
+    for (const mesh of [...object.children, ...canopy.children]) {
       mesh.geometry.translate(-c.x, -pre.max.y, -c.z)
       mesh.geometry.scale(0.001, 0.001, 0.001)
       mesh.geometry.computeBoundingBox()
@@ -323,8 +351,13 @@ export function loadFlyModel(id) {
 
     const box = new THREE.Box3().setFromObject(object)
     const size = box.getSize(new THREE.Vector3())
+    const hasCanopy = canopy.children.length > 0
     const built = {
       id, size: entry.size, object, wings,
+      // Where there is a ceiling plate, the rod runs from it to the top of
+      // what hangs: `hangGap` is how far below the slab that top is drawn.
+      canopy: hasCanopy ? canopy : null,
+      hangGap: hasCanopy ? Math.max(0, -box.max.y) : 0,
       hangers: hangersOf(object, box),
       extent: { x: size.x, y: size.y, z: size.z },
       // How the cloth goes on, measured once here, in metres, off the wings'
@@ -380,13 +413,17 @@ export function wingOutlines(meshes, count) {
   const out = []
   for (let i = 0; i < count; i++) {
     const pts = []
+    const pts3 = []
     let lo = Infinity
     let hi = -Infinity
     for (const m of meshes) {
       if (m.userData.wingIndex !== i) continue
       const pos = m.geometry.attributes.position
       const step = Math.max(1, Math.ceil(pos.count / 4000))
-      for (let k = 0; k < pos.count; k += step) pts.push([pos.getX(k), pos.getZ(k)])
+      for (let k = 0; k < pos.count; k += step) {
+        pts.push([pos.getX(k), pos.getZ(k)])
+        pts3.push([pos.getX(k), pos.getY(k), pos.getZ(k)])
+      }
       lo = Math.min(lo, m.geometry.boundingBox.min.y)
       hi = Math.max(hi, m.geometry.boundingBox.max.y)
     }
@@ -395,6 +432,9 @@ export function wingOutlines(meshes, count) {
     const zs = ring.map((q) => q[1])
     out.push({
       index: i, ring, y: (lo + hi) / 2,
+      // its face as it hangs in the model — a Fly's wing leans 6.4° — so a
+      // turn's slope from the ceiling counts it (lib/pieceTurns slopeOf)
+      normal: planeNormal(pts3),
       centre: [(Math.min(...xs) + Math.max(...xs)) / 2, (Math.min(...zs) + Math.max(...zs)) / 2],
     })
   }
@@ -516,8 +556,84 @@ function offered(code, family) {
 // the Fly's own series; a new colour for the whole Fly clears them (store
 // update), and so does a new series.
 
-/** How many wings a Fly has: the number in its name. */
-export const flyWingCountOf = (p) => (p?.size === 8 ? 8 : 4)
+/** How many wings a Fly has: the number in its name — one for a single fly. */
+export const flyWingCountOf = (p) => (p?.size === 8 ? 8 : p?.size === 1 ? 1 : 4)
+
+// ---------------------------------------------------------------------------
+// single flies, in batches
+// ---------------------------------------------------------------------------
+//
+// Asked for: "the user will choose the single fly in the multiples of 6 and
+// then he will place the fly one by one. if they doesnt place them in the
+// number they have decided, nothing would be applied". Decided with the user:
+//
+//   - A SINGLE FLY is the Fly of size 1 (Fly-1.glb, built from "1 single
+//     fly.fbx"): one wing on its own fitting.
+//   - The brush says HOW MANY (`batch`): at least 6, then in twos — "the fly
+//     model quantity should be minimum 6 and then it can increase by 2. so 6
+//     8 10 12 ... are allowed" (it was sixes). Always even, so it halves:
+//     half plain, half mirrored. Each click places one, all in the brush's
+//     finish; the batch only counts once the last is down, and leaving
+//     before then asks, then removes the ones placed (the store's flyBatch).
+//   - Placed, they are SEPARATE flies — each moved, turned, hung and finished
+//     on its own — but they stay a batch for deleting: one deleted takes its
+//     batch with it, so a batch on a ceiling is always whole.
+
+//   - THE CEILING'S TOTAL, NOT EVERY BATCH, IS AT LEAST 6: "lets say i have
+//     put 6 and want to put 2 more, i dont want to remove the previous ones
+//     ... so can we make it like the total on the ceiling should be minimum
+//     6 (fly single) and if they are six or more, u can put them in multiples
+//     of 2 starting from 2". So the FIRST batch is 6, 8, 10 ...; with 6 or
+//     more on the ceiling, a batch is 2, 4, 6 ... (singleFlyBatchMin). Every
+//     batch even, so the total stays even, and half of each is mirrored. A
+//     delete that would leave 1 to 5 is refused — the store's removeMany.
+
+export const SINGLE_FLY_MIN = 6
+export const SINGLE_FLY_INC = 2
+export const SINGLE_FLY_MAX = 48
+/** The counts a FIRST batch may be: 6, 8 ... 48. */
+export const SINGLE_FLY_COUNTS = Array.from({ length: (SINGLE_FLY_MAX - SINGLE_FLY_MIN) / SINGLE_FLY_INC + 1 }, (_, k) => SINGLE_FLY_MIN + k * SINGLE_FLY_INC)
+
+/** The least a batch may be with `onCeiling` single flies placed already: 6 for the first, 2 once there are 6. */
+export const singleFlyBatchMin = (onCeiling = 0) => (onCeiling >= SINGLE_FLY_MIN ? SINGLE_FLY_INC : SINGLE_FLY_MIN)
+
+/**
+ * A count as a batch may be: from `min` (6 for a first batch, 2 for one added
+ * to 6 or more — singleFlyBatchMin) to 48, even — the nearest one; 6 for
+ * nothing.
+ */
+export function singleFlyCount(n, min = SINGLE_FLY_MIN) {
+  const v = Number(n)
+  if (n == null || n === '' || !Number.isFinite(v)) return Math.max(min, SINGLE_FLY_MIN)
+  const k = Math.round((Math.min(SINGLE_FLY_MAX, Math.max(min, v)) - min) / SINGLE_FLY_INC)
+  return min + k * SINGLE_FLY_INC
+}
+
+/** The single flies on a ceiling: whole batches, not the one being placed (`placingId`). */
+export const singleFliesOn = (items = [], placingId = null) =>
+  items.filter((i) => i.type === 'fly' && isSingleFly(i.params) && (placingId == null || i.batchId !== placingId)).length
+
+/** Is this the single fly? */
+export const isSingleFly = (p) => p?.size === 1
+
+/** A Fly's name: "Single fly", "Single fly · mirrored", "Fly 4", "Fly 8". */
+export const flyName = (size, mirrored = false) => (size === 1 ? `Single fly${mirrored ? ' · mirrored' : ''}`
+  : size != null ? `Fly ${size}` : 'Fly')
+
+// HALF AND HALF: "if someone has chose 6 fly quantity, 3 of them would be
+// mirrored, and 3 of them would be non mirrored". A placed single fly carries
+// `mirrored: true` when it is the mirrored model; a batch places exactly half
+// of each (store: placeAt and flyNext).
+
+/**
+ * The wire a single fly hangs on, across, in metres: "the suspension will be a
+ * thin wire" — a 2 mm cable from its ceiling plate down to its fitting, where
+ * a Fly set hangs on the 13 mm rods its own model draws.
+ */
+export const SINGLE_FLY_WIRE_M = 0.002
+
+/** How many of each a batch of `total` places: half mirrored, half not. */
+export const singleFlyHalf = (total) => Math.floor((total ?? SINGLE_FLY_MIN) / 2)
 
 /** The colour one wing wears: its own, or the Fly's. */
 export const flyColourAt = (p, index) => p?.wingOverrides?.[index]?.colour ?? p?.colour ?? null
@@ -577,7 +693,12 @@ export function reconcileFly(p = {}) {
   // were presets reads back exactly as it was written — unless it was in
   // Statement Solution, which is presets only now: reset, as asked.
   const { preset: _none, ...own } = p
-  if (own.family === 'statement-solution') {
+  // EXCEPT A SINGLE FLY IN ONE TEXTURE: the Fly's layout-preset designs are
+  // single flies, each in the Statement Solution texture its picture names
+  // ("make 2 custom preset for now in fly" — see the designs in
+  // lib/presets.js). A single fly has one wing, so its texture is the whole
+  // of its finish and nothing is mixed by hand.
+  if (own.family === 'statement-solution' && !(own.size === 1 && own.colour != null)) {
     return reconcileFlyOwn({ ...own, ...FLY_RESET_FINISH, wingOverrides: {} })
   }
   return reconcileFlyOwn(own)
@@ -589,8 +710,18 @@ function reconcileFlyOwn(p = {}) {
   // there was a choice; and a colour only of that series.
   const family = FLY_FAMILIES.includes(p.family) ? p.family : 'designer-textiles'
   const colour = offered(p.colour, family) ? p.colour : null
+  // How many single flies the brush places — a single fly's only. See above.
+  const { batch: _b, mirrored: _m, ...rest } = p
+  // as low as a top-up may go (2): whether it may be that low here is the
+  // ceiling's to say, and the store and the field ask it (singleFlyBatchMin)
+  const batch = size === 1 ? singleFlyCount(p.batch, SINGLE_FLY_INC) : undefined
   return {
-    ...p,
+    ...rest,
+    // One per click, whatever X × Y a Fly 4 or 8 left on the brush: the count
+    // of single flies is `batch`, not a block.
+    ...(batch != null ? { batch, cols: 1, rows: 1 } : {}),
+    // The mirrored model — a single fly's only.
+    ...(size === 1 && p.mirrored === true ? { mirrored: true } : {}),
     size,
     family,
     colour,

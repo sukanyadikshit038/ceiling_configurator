@@ -12,14 +12,18 @@ import { useEffect, useMemo, useState } from 'react'
 import * as THREE from 'three'
 import {
   loadCloudModel, cloudModel, subscribeCloudModel, cloudFor,
-  cloudIsFabric, cloudIsSeries, cloudPanelTexture, cloudExtent,
+  cloudIsFabric, cloudIsSeries, cloudIsColourCore, cloudPanelTexture, cloudExtent,
 } from '../lib/clouds.js'
+import {
+  cloudCoreTexture, getEntry as colourCoreEntry, subscribe as subscribeColourCore,
+} from '../lib/colourCore.js'
 import { subscribeTextile } from '../lib/textiles.js'
 import {
   loadCloudSeriesTexture, splitSeriesSwatch, seriesHex, subscribeCloudSeries,
 } from '../lib/cloudSeries.js'
 import { maxAnisotropy } from '../lib/gpu.js'
 import { getSwatch } from '../lib/catalog.js'
+import { addHairlines } from '../lib/hairline.js'
 
 /** The cloud for a shape and size, loaded once and shared. */
 export function useCloud(shape, size) {
@@ -61,11 +65,18 @@ export function useCloudParts(model) {
     object.traverse((o) => {
       if (!o.isMesh) return
       o.raycast = () => {}
-      if (!o.userData.cloudPanel) return
+      // The edges (the sides: the cap's, the backing disc's, and the
+      // triangle's roll past its lip) keep the loader's shared soft white: no
+      // finish paints them. Everything seen from below is painted with the
+      // face — the panel's rim and lip (cloudPanel), and the backing disc's
+      // underside (cloudFinish): "won't have a white border, only white edge".
+      if (!(o.userData.cloudPanel || o.userData.cloudFinish) || o.userData.cloudEdge) return
       o.material = o.userData.cloudRole === 'cap' ? capMat : panelMat
       painted.push(o)
     })
     wires?.traverse((o) => { if (o.isMesh) o.raycast = () => {} })
+    // each wire's hairline: never in pieces when thinner than a pixel (lib/hairline)
+    addHairlines(wires)
     return { object, wires, painted, panelMat, capMat, wireHeight: model.wireHeight ?? 0 }
   }, [model])
 }
@@ -95,10 +106,14 @@ export function useCloudFinish(parts, params) {
   useEffect(() => subscribeTextile(() => setSheets((n) => n + 1)), [])
   const [prints, setPrints] = useState(0)
   useEffect(() => subscribeCloudSeries(() => setPrints((n) => n + 1)), [])
+  // And when a Colour Core thumbnail or panel lands — the same reason.
+  const [cores, setCores] = useState(0)
+  useEffect(() => subscribeColourCore(() => setCores((n) => n + 1)), [])
 
   const family = params.family ?? 'cloud-solid'
   const fabric = cloudIsFabric(params)
   const series = cloudIsSeries(params)
+  const core = cloudIsColourCore(params)
   const plan = cloudExtent(params)
   const shape = params.shape
   const colour = params.colour
@@ -138,6 +153,30 @@ export function useCloudFinish(parts, params) {
       return () => { live = false }
     }
 
+    // --- Colour Core Fabric ----------------------------------------------
+    // A photographed panel, cropped to this cloud at true scale (colourCore.js
+    // cloudCoreTexture): the thumbnail first, then the panel when it lands —
+    // the subscription above re-runs this. Front and back are the same cloth.
+    if (core) {
+      const hex = colourCoreEntry(colour)?.hex ?? sw?.hex ?? '#c9c9c9'
+      const got = colour
+        ? cloudCoreTexture(colour, { lengthMm: plan.length * 1000, widthMm: plan.width * 1000 })
+        : null
+      for (const mat of [parts.panelMat, parts.capMat]) {
+        mat.map = got?.texture ?? null
+        // White under a map, or the dye would be multiplied by itself.
+        mat.color.set(got ? '#ffffff' : hex)
+        mat.roughness = 0.95
+        mat.needsUpdate = true
+      }
+      return () => {
+        // The clone is this cloud's own to free; the panel it shares stays.
+        if (parts.panelMat?.map === got?.texture) parts.panelMat.map = null
+        if (parts.capMat?.map === got?.texture) parts.capMat.map = null
+        got?.texture.dispose()
+      }
+    }
+
     // --- a flat colour ----------------------------------------------------
     parts.panelMat.color.set(fabric ? '#ffffff' : (sw?.hex ?? '#c9c9c9'))
     parts.capMat.color.set(sw?.hex ?? '#c9c9c9')
@@ -172,7 +211,9 @@ export function useCloudFinish(parts, params) {
       parts.capMat.needsUpdate = true
     })
     return () => { live = false }
-  }, [parts, family, fabric, series, shape, colour, plan.length, plan.width, sheets, prints])
+  // `cores` only for a Colour Core cloud: a panel landing for a baffle is no
+  // reason for every printed cloud on the ceiling to repaint.
+  }, [parts, family, fabric, series, core, shape, colour, plan.length, plan.width, sheets, prints, core ? cores : 0])
 
   useEffect(() => () => {
     parts?.panelMat.dispose()

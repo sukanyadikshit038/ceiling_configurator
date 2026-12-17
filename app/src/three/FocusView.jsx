@@ -12,15 +12,14 @@
 
 import { useEffect, useRef } from 'react'
 import { Canvas, useThree } from '@react-three/fiber'
-import { OrbitControls, Html } from '@react-three/drei'
+import { Html } from '@react-three/drei'
+// three.js's own controls: a pinch zooms toward the fingers (pointerOrbit.js)
+import { OrbitControls } from './OrbitControls.jsx'
 import * as THREE from 'three'
 import { setMaxAnisotropy } from '../lib/gpu.js'
 import { useStore } from '../lib/store.js'
 import { useBaffleGroup } from './useBaffleGroup.js'
 import { showOnlyFin } from '../lib/modelFins.js'
-import { FinHighlight } from './Outline.jsx'
-import { paintPart, paintPartCursor } from './paintPointer.js'
-import { isLeft } from './pointer.js'
 
 /**
  * Lighting for a single object rather than a room.
@@ -99,7 +98,6 @@ function finOffset(p, index) {
 
 function Contents({ item, resetKey }) {
   const selectedFin = useStore((s) => s.selectedFin)
-  const selectFinOf = useStore((s) => s.selectFinOf)
   const focusSolo = useStore((s) => s.focusSolo)
   const background = useStore((s) => s.background)
   const scene = useThree((s) => s.scene)
@@ -149,17 +147,6 @@ function Contents({ item, resetKey }) {
 
   useEffect(() => () => { document.body.style.cursor = '' }, [])
 
-  const pickFin = (e) => {
-    // The left button only — see pointer.js.
-    if (!isLeft(e)) return
-    const index = e.object?.userData?.finIndex
-    if (index == null) return
-    e.stopPropagation()
-    // With Paint on, the click paints (or picks) this one fin instead.
-    if (paintPart(item.id, index)) return
-    selectFinOf(item.id, index)
-  }
-
   return (
     <>
       <FocusLights />
@@ -167,19 +154,9 @@ function Contents({ item, resetKey }) {
 
       <group rotation={[0, ((item.rot ?? 0) * Math.PI) / 180, 0]}>
         {group ? (
-          // Handlers go on a wrapping group, not on the fins: that registers
-          // the group for picking while `e.object` stays the mesh actually hit,
-          // which is what carries the fin index.
-          <group
-            position={[0, dropOffset, 0]}
-            onPointerDown={pickFin}
-            onPointerOver={(e) => {
-              if (e.object?.userData?.finIndex == null) return
-              e.stopPropagation()
-              document.body.style.cursor = paintPartCursor(item.id, e.object.userData.finIndex) ?? 'pointer'
-            }}
-            onPointerOut={() => { document.body.style.cursor = '' }}
-          >
+          // NO FIN PICKED BY A CLICK: "remove single fin edit functionality
+          // altogether in baffles". The run is looked at and turned, whole.
+          <group position={[0, dropOffset, 0]}>
             <primitive object={group} />
           </group>
         ) : (
@@ -188,35 +165,26 @@ function Contents({ item, resetKey }) {
           </Html>
         )}
 
-        {/* A fin picked out of the run is marked, so it is plain which one the
-            panel is editing. The whole set is NOT boxed — asked for as "remove
-            the red border for when models go in isolate": it is the only thing
-            in the view, so a frame round it said nothing. */}
-        {!solo && finSelected && (
-          <FinHighlight item={item} extent={extent} depth={depth} index={selectedFin.index} />
-        )}
+        {/* The whole set is NOT boxed — asked for as "remove the red border
+            for when models go in isolate": it is the only thing in the view,
+            so a frame round it said nothing. No fin is marked: none is picked
+            any more. */}
       </group>
 
       {/* no slab to rise through any more, so the set turns freely */}
-      <OrbitControls makeDefault enablePan enableDamping dampingFactor={0.08} />
+      {/* the wheel zooms to the pointer, as the main view does (Scene.jsx) */}
+      <OrbitControls makeDefault enablePan enableDamping dampingFactor={0.08} zoomToCursor />
     </>
   )
 }
 
 export default function FocusView({ item, resetKey }) {
-  const selectFinOf = useStore((s) => s.selectFinOf)
-  const focusSolo = useStore((s) => s.focusSolo)
-
   return (
     <Canvas
       shadows={false}
       dpr={[1, 2]}
       camera={{ fov: 50, near: 0.01, far: 100 }}
       gl={{ antialias: true, powerPreference: 'high-performance' }}
-      /* Clicking past the set drops the fin selection — except in solo, where
-         that fin IS the view: a stray click while orbiting would otherwise put
-         the whole run back on screen. */
-      onPointerMissed={(e) => { if (isLeft(e) && !focusSolo) selectFinOf(item.id, null) }}
       onCreated={(state) => {
         state.gl.outputColorSpace = THREE.SRGBColorSpace
         state.gl.toneMapping = THREE.ACESFilmicToneMapping
