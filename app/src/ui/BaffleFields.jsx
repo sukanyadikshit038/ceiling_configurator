@@ -436,7 +436,7 @@ function ShapeField({ params: p, onChange }) {
     <Field
       label="Shape"
       summary={bt.shapes[p.shape]?.label ?? null}
-      help="Standard — constant depth. Flow — depth undulates along the run. Tapered — depth runs from one value to another."
+      help="Standard — constant depth. Flow — depth undulates along its length. Tapered — depth goes from one value to another."
     >
       {dropdown ? (
         <Select
@@ -504,7 +504,7 @@ function CountField({ params: p, onChange, locked = null, blank = false }) {
           before that "Baffles in the set"). */}
       <Field
         label="No. of baffles"
-        help="How many baffles in this run. Its footprint grows with it."
+        help="How many baffles in this baffle set. Its footprint grows with it."
         locked={locked}
         summary={p.count == null ? null : `${p.count} ${p.count === 1 ? 'baffle' : 'baffles'}`}
       >
@@ -520,7 +520,7 @@ function CountField({ params: p, onChange, locked = null, blank = false }) {
           a warning about a run nobody has described. */}
       {!locked && maxCount < 24 && (
         <Note tone="warn">
-          Limited by the ceiling: this run holds {maxCount} baffle{maxCount === 1 ? '' : 's'}.
+          Limited by the ceiling: this baffle set holds {maxCount} baffle{maxCount === 1 ? '' : 's'}.
         </Note>
       )}
     </>
@@ -602,7 +602,7 @@ function SpacingField({ params: p, onChange, locked = null, blank = false }) {
       </Field>
       {!locked && max < range.max && (
         <Note tone="warn">
-          Limited by the ceiling: this run allows up to {max} mm edge to edge.
+          Limited by the ceiling: this baffle set allows up to {max} mm edge to edge.
         </Note>
       )}
     </>
@@ -824,7 +824,7 @@ export default function BaffleFields({
       )}
 
       {showDims && (
-      <Field label="Baffle length" hint={mm(p.length)} help="The horizontal run of each fin."
+      <Field label="Baffle length" hint={mm(p.length)} help="The horizontal length of each fin."
         locked={lock('length')}>
         <Choice cols={4} value={p.length} options={mmOpts(bt.lengths)} onChange={(length) => onChange({ length })} />
       </Field>
@@ -887,8 +887,8 @@ export default function BaffleFields({
         <Field
           label="Pattern"
           help={shapeMirrors(p)
-            ? 'Alternate turns every second fin round, so the wave or taper runs one way, then the other.'
-            : 'Alternate mirrors every second baffle, so a directional finish reverses down the run.'}
+            ? 'Alternate turns every second fin round, so the wave or taper goes one way, then the other.'
+            : 'Alternate mirrors every second baffle, so a directional finish reverses down the baffle set.'}
           locked={lock('mirror')}
           summary={BAFFLE_SHARED.mirrors.find((m) => m.value === (p.mirror ?? 'straight'))?.label ?? null}
         >
@@ -905,7 +905,7 @@ export default function BaffleFields({
         <Field
           label="Direction"
           hint={lies == null ? '—' : (lies === 0 ? 'Vertical' : 'Horizontal')}
-          help="Which way the run lies on the ceiling."
+          help="Which way the baffle set lies on the ceiling."
           locked={lock('rot')}
         >
           {/* `p.rot`, not `p.rot ?? 0`. Direction is a field somebody has to

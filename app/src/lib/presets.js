@@ -913,7 +913,7 @@ export const PRESETS = [
     key: 'vmt-field',
     type: 'baffles',
     label: 'VMT field',
-    hint: 'Wood Classic runs across the ceiling',
+    hint: 'Wood Classic baffle sets across the ceiling',
     product(g) {
       const base = {
         ...defaultBaffleParams(),
@@ -959,7 +959,7 @@ export const PRESETS = [
     key: 'tapered-wave',
     type: 'baffles',
     label: 'Tapered wave',
-    hint: 'One mirrored tapered run — a sawtooth ceiling line',
+    hint: 'One mirrored tapered baffle set — a sawtooth ceiling line',
     product(g) {
       const base = {
         ...defaultBaffleParams(),
@@ -981,7 +981,7 @@ export const PRESETS = [
     // run now, mirrored by turns so its wave reverses, as the fade did.
     key: 'ombre-run',
     type: 'baffles',
-    label: 'Flow run',
+    label: 'Flow baffle set',
     hint: 'Coloured PET Flow blades, alternate mirrored so the wave reverses',
     product(g) {
       const base = {
@@ -1082,7 +1082,7 @@ export const PRESETS = [
     key: 'perimeter',
     type: 'baffles',
     label: 'Perimeter band',
-    hint: 'Runs around the edge, centre left clear for services',
+    hint: 'Baffle sets around the edge, centre left clear for services',
     product(g) {
       return {
         ...defaultBaffleParams(),

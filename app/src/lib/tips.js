@@ -41,7 +41,7 @@ export const GENERAL_TIPS = Object.freeze([
   { id: 'g-edit', text: 'Hover a set and press Edit to open its editor. Zoom into view there frames it.' },
   { id: 'g-paint', text: 'The bucket under Ortho paints a finish straight onto whatever you click.' },
   { id: 'g-reset', text: 'Reset settings clears the form’s answers, and Undo beside it brings them back.' },
-  { id: 'g-tour', text: 'Walkthrough, in the top bar, tours the whole app, building a baffle run as it goes.' },
+  { id: 'g-tour', text: 'Walkthrough, in the top bar, tours the whole app, building a baffle set as it goes.' },
   { id: 'g-background', text: 'The Background swatches change what is behind the ceiling; the setting-out grid follows.' },
 ])
 
@@ -50,11 +50,11 @@ export const PRODUCT_TIPS = Object.freeze({
     { id: 'b-types', text: 'VMT baffles come in Wood Classic veneers; the PET Blade in 44 solid PET colours.' },
     { id: 'b-pattern', text: 'Tapered and Flow baffles can alternate, every other fin mirrored: that is the Pattern question.' },
     { id: 'b-height', text: 'The baffle height is picked for you from the length. Change it any time.' },
-    { id: 'b-fill', text: 'Fill rest of the ceiling lays runs a fin’s spacing apart, so every gap stays the same.' },
+    { id: 'b-fill', text: 'Fill rest of the ceiling lays baffle sets a fin’s spacing apart, so every gap stays the same.' },
     { id: 'b-drop', text: 'A deep fin cannot hang closer to the slab than its own clamps; Suspension height says how close.' },
-    { id: 'b-direction', text: 'Direction turns the runs across the ceiling: Vertical or Horizontal.' },
-    { id: 'b-bom', text: 'A run’s editor has its own Schedule / BOM tab: its fins and its length of run.' },
-    { id: 'b-ruler', text: 'The product view rules the suspension beside the run as you set it.' },
+    { id: 'b-direction', text: 'Direction turns the baffle sets across the ceiling: Vertical or Horizontal.' },
+    { id: 'b-bom', text: 'A baffle set’s editor has its own Schedule / BOM tab: its fins and their total length.' },
+    { id: 'b-ruler', text: 'The product view rules the suspension beside the baffle set as you set it.' },
   ]),
   tiles: Object.freeze([
     { id: 't-series', text: 'The VMT Print Series is Arte, Wood Classics, Wood Perforations and Nest; Arte has collections of its own.' },

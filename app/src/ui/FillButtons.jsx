@@ -18,7 +18,7 @@ import { XY_WORDS } from './XYField.jsx'
 
 const TILES = { one: 'tile block', many: 'tile blocks' }
 // the baffles have no X × Y now, so no words of theirs in XY_WORDS
-const RUNS = { one: 'run', many: 'runs' }
+const RUNS = { one: 'baffle set', many: 'baffle sets' }
 
 /**
  * HIDDEN, NOT DELETED: "remove fill the rest and whole ceiling buttons". One
@@ -66,7 +66,7 @@ function FillButtonsShown({ type }) {
           variant="outline"
           data-fill-rest
           disabled={!ready}
-          title={why ?? `Lay ${words.many} across the free ceiling, in line${type === 'baffles' ? ', keeping the run\'s fin spacing between them' : type === 'tiles' ? ', as the X × Y lays them' : ', edge to edge'}`}
+          title={why ?? `Lay ${words.many} across the free ceiling, in line${type === 'baffles' ? ', keeping the baffle set\'s fin spacing between them' : type === 'tiles' ? ', as the X × Y lays them' : ', edge to edge'}`}
           onClick={(e) => run(e, false)}
           className="min-h-8 px-2 py-1 text-center text-[11px] leading-tight"
         >

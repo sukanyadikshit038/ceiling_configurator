@@ -375,7 +375,7 @@ export async function composeSheet({ plan, mmPerPx, content, date, logoSrc }) {
   ctx.font = `700 34px ${DISPLAY}`
   ctx.fillText('Bill of materials', bx, y + 34)
   y += 64
-  const stats = [['Units', String(content.totals.units)], ['Baffle run', content.totals.run], ['Ceiling', content.totals.ceiling]]
+  const stats = [['Units', String(content.totals.units)], ['Total baffle length', content.totals.run], ['Ceiling', content.totals.ceiling]]
     .filter(([, value]) => value != null)
   const sw = (COL - (stats.length - 1) * 16) / stats.length
   stats.forEach(([label, value], i) => {

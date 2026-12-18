@@ -128,7 +128,7 @@ export const WALKTHROUGH_STEPS = Object.freeze([
     place: 'right',
     stage: { answers: 5, field: 'Direction' },
     title: 'Direction',
-    body: 'Choose which way the fins run across the ceiling.',
+    body: 'Choose which way the fins lie across the ceiling.',
   },
   {
     id: 'fins',
@@ -136,7 +136,7 @@ export const WALKTHROUGH_STEPS = Object.freeze([
     place: 'right',
     stage: { answers: 5, field: 'No. of baffles' },
     title: 'No. of baffles',
-    body: 'The number of baffles one run has is 2 to 24 for VMT. We’ll start with 8. A small ceiling may limit this, and tells you if so.',
+    body: 'The number of baffles in one baffle set is 2 to 24 for VMT. We’ll start with 8. A small ceiling may limit this, and tells you if so.',
   },
   {
     id: 'spacing',
@@ -186,7 +186,7 @@ export const WALKTHROUGH_STEPS = Object.freeze([
     // itself away, and the step was passed over coming back to it
     stage: { answers: ALL, productView: true },
     title: 'The product view',
-    body: 'The run you have built, before you place it: drag it to turn it, with its suspension ruled beside it. Its arrow folds it away.',
+    body: 'The baffle set you have built, before you place it: drag it to turn it, with its suspension ruled beside it. Its arrow folds it away.',
   },
   // Only while the Fill buttons are shown (SHOW_FILL): hidden, the step was
   // always passed over, and the count jumped a number there.
@@ -196,22 +196,22 @@ export const WALKTHROUGH_STEPS = Object.freeze([
     place: 'right',
     stage: { answers: ALL },
     title: 'Fill the ceiling',
-    body: 'Now that everything is chosen: Fill rest of the ceiling lays runs across the free ceiling; Fill whole ceiling replaces what is there. Undo brings it back.',
+    body: 'Now that everything is chosen: Fill rest of the ceiling lays baffle sets across the free ceiling; Fill whole ceiling replaces what is there. Undo brings it back.',
   }] : []),
   {
     id: 'place',
     targets: ['[data-tour="tool"]'],
     place: 'right',
     stage: { answers: ALL, tool: 'place' },
-    title: 'Place a run',
-    body: 'Click anywhere on the ceiling to add a run. Drag to select the area. We’ll place one in the middle.',
+    title: 'Place a baffle set',
+    body: 'Click anywhere on the ceiling to add a baffle set. Drag to select the area. We’ll place one in the middle.',
   },
   {
     id: 'placed',
     targets: ['[data-selection-bar]'],
     place: 'bottom',
     stage: { answers: ALL, items: true, select: true },
-    title: 'Your run is placed',
+    title: 'Your baffle set is placed',
     body: 'It’s selected. Use the bar to Duplicate, Rotate or Delete it. Drag to move it, or nudge it with the arrow keys.',
   },
   {
@@ -219,16 +219,16 @@ export const WALKTHROUGH_STEPS = Object.freeze([
     targets: ['[data-edit-chip]'],
     place: 'bottom',
     stage: { answers: ALL, items: true, hover: true },
-    title: 'Edit any run',
-    body: 'Hover over a run and click Edit to change its details.',
+    title: 'Edit any baffle set',
+    body: 'Hover over a baffle set and click Edit to change its details.',
   },
   {
     id: 'editor',
     targets: ['[data-edit-modal]'],
     place: 'right',
     stage: { answers: ALL, items: true, editor: 'edit' },
-    title: 'The run editor',
-    body: 'Change anything about this run and watch the ceiling update live. Every change can be undone. Drag the header to move the panel.',
+    title: 'The baffle set editor',
+    body: 'Change anything about this baffle set and watch the ceiling update live. Every change can be undone. Drag the header to move the panel.',
   },
   {
     id: 'editor-actions',
@@ -236,7 +236,7 @@ export const WALKTHROUGH_STEPS = Object.freeze([
     place: 'right',
     stage: { answers: ALL, items: true, editor: 'edit' },
     title: 'Rotate, Duplicate, Delete',
-    body: 'Turn it a quarter, copy it alongside, or remove it. A turn that would hit a neighbouring run is blocked, and you’re told why.',
+    body: 'Turn it a quarter, copy it alongside, or remove it. A turn that would hit a neighbouring baffle set is blocked, and you’re told why.',
   },
   {
     id: 'edit-finish',
@@ -244,7 +244,7 @@ export const WALKTHROUGH_STEPS = Object.freeze([
     place: 'right',
     stage: { answers: ALL, items: true, editor: 'edit' },
     title: 'Finish',
-    body: 'Change the series and colour for every fin in this run.',
+    body: 'Change the series and colour for every fin in this baffle set.',
   },
   {
     id: 'edit-dimensions',
@@ -252,7 +252,7 @@ export const WALKTHROUGH_STEPS = Object.freeze([
     place: 'right',
     stage: { answers: ALL, items: true, editor: 'edit' },
     title: 'Size and layout',
-    body: 'Change this run’s type, shape, size, fins, spacing and hanging height. Changes that won’t fit the ceiling are blocked.',
+    body: 'Change this baffle set’s type, shape, size, fins, spacing and hanging height. Changes that won’t fit the ceiling are blocked.',
   },
   {
     id: 'schedule',
@@ -260,7 +260,7 @@ export const WALKTHROUGH_STEPS = Object.freeze([
     place: 'right',
     stage: { answers: ALL, items: true, editor: 'schedule' },
     title: 'Schedule / BOM',
-    body: 'The bill of materials (BOM) for this run: items, quantities, fin count and total baffle length.',
+    body: 'The bill of materials (BOM) for this baffle set: items, quantities, fin count and total baffle length.',
   },
   {
     id: 'done',
@@ -277,7 +277,7 @@ export const WALKTHROUGH_STEPS = Object.freeze([
     place: 'left',
     stage: { answers: ALL, items: true },
     title: 'Move around',
-    body: 'Drag to turn, scroll to zoom, Space + drag to pan. The cube jumps to any side, Home resets the view, Ortho flattens perspective, and the bucket copies a finish onto other runs. The person icon shows or hides the person for scale.',
+    body: 'Drag to turn, scroll to zoom, Space + drag to pan. The cube jumps to any side, Home resets the view, Ortho flattens perspective, and the bucket copies a finish onto other baffle sets. The person icon shows or hides the person for scale.',
   },
   {
     id: 'bom',
@@ -285,7 +285,7 @@ export const WALKTHROUGH_STEPS = Object.freeze([
     place: 'bottom',
     stage: { answers: ALL, items: true },
     title: 'Running totals',
-    body: 'Units, ceiling area, area covered and total baffle length, updated as you build. The full materials list is in each run’s editor and your download.',
+    body: 'Units, ceiling area, area covered and total baffle length, updated as you build. The full materials list is in each baffle set’s editor and your download.',
   },
   {
     id: 'presets',
@@ -309,7 +309,7 @@ export const WALKTHROUGH_STEPS = Object.freeze([
     place: 'bottom',
     stage: { answers: ALL, items: true },
     title: 'Undo, tidy, start over',
-    body: 'Undo or redo any change. Arrange lines runs up in even rows. Clear all empties the ceiling, after your confirmation.',
+    body: 'Undo or redo any change. Arrange lines baffle sets up in even rows. Clear all empties the ceiling, after your confirmation.',
   },
   {
     id: 'keep',

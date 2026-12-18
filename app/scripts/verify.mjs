@@ -8010,12 +8010,12 @@ section('DOWNLOAD — the plan from below, to scale, with the BOM beside it')
     `${content.totals.run} / ${withBaffle.totals.run}`)
   const schedRun = codeOf(fs.readFileSync('src/ui/Schedule.jsx', 'utf8'))
   const sheetRun = codeOf(fs.readFileSync('src/lib/sheet.js', 'utf8'))
-  ok('and the Schedule tab and the sheet both leave it out without baffles, as "Baffle run"',
+  ok('and the Schedule tab and the sheet both leave it out without baffles, as "Total baffle length" (it was "Baffle run")',
     // the Schedule tab takes it from lib/bom.js, which the BOM tiles share
     /hasBaffles: items\.some\(\(i\) => i\.type === 'baffles'\)/.test(codeOf(fs.readFileSync('src/lib/bom.js', 'utf8')))
     && /const \{ bom, hasBaffles, [^}]*\} = bomSummary\(items, room\)/.test(schedRun)
-    && /\{hasBaffles && <Stat label="Baffle run"/.test(schedRun) && !/label="Run"/.test(schedRun)
-    && /\['Baffle run', content\.totals\.run\]/.test(sheetRun) && /\.filter\(\(\[, value\]\) => value != null\)/.test(sheetRun))
+    && /\{hasBaffles && <Stat label="Total baffle length"/.test(schedRun) && !/label="Run"/.test(schedRun)
+    && /\['Total baffle length', content\.totals\.run\]/.test(sheetRun) && /\.filter\(\(\[, value\]\) => value != null\)/.test(sheetRun))
   const zoned = sheetContent([{ ...cloud, groupId: 'g1' }, { ...cloud, id: 'c2', groupId: 'g1' }], [{ id: 'g1', name: 'Lobby' }], room)
   ok('and by zone where there are zones, as the Schedule tab shows them',
     zoned.sections.length === 1 && zoned.sections[0].name === 'Lobby')
@@ -9299,7 +9299,7 @@ section('ONE FIN, ITS OWN SIZE')
   // Then "remove single fin edit functionality altogether in baffles": no fin
   // is picked at all, so the set's panel is always there and no fin panel is.
   ok('no fin is picked in the editor: the set\'s panels always, no fin picker, no fin panel',
-    /<Panel title="Dimensions & run"( tour="edit-dimensions")?>/.test(setEd) && !/finOpen|FinPicker|FinEditor|selectedFin/.test(setEd)
+    /<Panel title="Dimensions & layout"( tour="edit-dimensions")?>/.test(setEd) && !/finOpen|FinPicker|FinEditor|selectedFin/.test(setEd)
     && !/forSingleFin/.test(setEd) && !/forSingleFin/.test(fields),
     'a single fin can be picked in the set editor again')
   for (const label of ['Thickness', 'Baffle length', 'Baffle height', 'Show this fin', 'Facing']) {
@@ -9707,7 +9707,7 @@ section('EDGE TO EDGE ONLY — the centre-to-centre box taken out')
     `${(spacingSrc.match(/<Stepper/g) ?? []).length} steppers in SpacingField`)
   ok('  and neither its help nor the ceiling\'s limit speaks of centre to centre',
     /help="The clear gap between fins, edge to edge\."/.test(spacingSrc)
-    && /Limited by the ceiling: this run allows up to \{max\} mm edge to edge\./.test(spacingSrc))
+    && /Limited by the ceiling: this baffle set allows up to \{max\} mm edge to edge\./.test(spacingSrc))
 
   // ONE STORED NUMBER.
   ok('the brush still carries only a gap',
@@ -12229,11 +12229,11 @@ section('THE BOM AS TILES — bottom-left of the canvas, the whole ceiling, alwa
   ok('a tile per line of the schedule',
     /sum\.chips\.map\(\(r\) => <Line key=\{r\.key\} row=\{r\} lit=\{r\.key === litKey\} onPick=\{pick\} \/>\)/.test(src)
     && /swatchCss\(swatchSpec\(row\)\)/.test(src) && /finishName\(row\)/.test(src) && /\{row\.qty\}/.test(src))
-  ok('and the totals: units, ceiling, covered, and the baffle run only with baffles',
+  ok('and the totals: units, ceiling, covered, and the total baffle length only with baffles',
     /<Total label="Units" value=\{sum\.units\} \/>/.test(src)
     && /<Total label="Ceiling" value=\{sum\.covered\.toFixed\(1\)\} unit="m²" \/>/.test(src)
     && /<Total label="Covered" value=\{sum\.coveredPct\.toFixed\(0\)\} unit="%" \/>/.test(src)
-    && /\{sum\.hasBaffles && <Total label="Baffle run" value=\{groupedMm\(sum\.runM\)\} unit="mm" \/>\}/.test(src))
+    && /\{sum\.hasBaffles && <Total label="Total baffle length" value=\{groupedMm\(sum\.runM\)\} unit="mm" \/>\}/.test(src))
   // Then: "keep the units, ceiling, covered at top" — and then in the top-left
   // corner of the canvas, apart from the lines.
   {
@@ -17264,8 +17264,8 @@ section('BAFFLES MAPPED TO THE COLLECTION SHEET')
     const r = St.reconcile(p)
     return { key: pr.key, ok: C.baffleTypesOffered().includes(p.btype) && r.family === p.family && r.colour === p.colour, was: `${p.btype} ${p.family} ${p.colour}` }
   })
-  ok('every baffle layout preset is written in a type offered and a finish it offers — none corrected by reconcile; the Flow run in its own Blue Fog',
-    presetFinishes.every((x) => x.ok) && (() => { const fr = PR.PRESETS.find((pr) => pr.key === 'ombre-run'); const p = fr.product(S().grid()); return fr.label === 'Flow run' && p.shape === 'flow' && p.family === 'pet-solid' && p.colour === 'Blue Fog' })(),
+  ok('every baffle layout preset is written in a type offered and a finish it offers — none corrected by reconcile; the Flow baffle set in its own Blue Fog',
+    presetFinishes.every((x) => x.ok) && (() => { const fr = PR.PRESETS.find((pr) => pr.key === 'ombre-run'); const p = fr.product(S().grid()); return fr.label === 'Flow baffle set' && p.shape === 'flow' && p.family === 'pet-solid' && p.colour === 'Blue Fog' })(),
     JSON.stringify(presetFinishes.filter((x) => !x.ok)))
   const typeForm = codeOf(fs.readFileSync('src/ui/BaffleFields.jsx', 'utf8'))
   ok('the type field offers only the types offered, buttons and dropdown alike — never every entry',
@@ -19013,7 +19013,7 @@ section('THE PRODUCT VIEW RESTS WHEN NOT IN USE — it fades and minimises')
   ok('  the direction reaches the view: previewSpec carries rot', spec0?.params?.rot === 90, JSON.stringify(spec0?.params?.rot))
   ok('and a note names it, as the Direction field does — only once chosen, and only for baffles',
     /const lies = brush\.type === 'baffles' && brush\.params\?\.rot != null\s*\? \(brush\.params\.rot % 180 === 0 \? 'Vertical' : 'Horizontal'\)\s*: null/.test(card)
-    && /\{lies && <span data-build-preview-direction=\{lies\.toLowerCase\(\)\} className=\{NOTE\}>\{lies\} run<\/span>\}/.test(card))
+    && /\{lies && <span data-build-preview-direction=\{lies\.toLowerCase\(\)\} className=\{NOTE\}>\{lies\} baffle set<\/span>\}/.test(card))
 }
 
 // ---------------------------------------------------------------------------
@@ -24550,7 +24550,7 @@ section('ALTERNATE MIRRORED TURNS A WAVE OR A TAPER, AND IS IN THE SIDEBAR FOR T
   ok('the sidebar shows Pattern for a wave or a taper whatever its finish, as well as for a fade',
     /const showPattern = !ombreOnlyPattern \|\| COLOUR_FAMILIES\[p\.family\]\?\.kind === 'colour-core-ombre' \|\| shapeMirrors\(p\)/.test(bf))
   ok('  and says what it does there: turns every other fin round',
-    /Alternate turns every second fin round, so the wave or taper runs one way, then the other\./.test(bf))
+    /Alternate turns every second fin round, so the wave or taper goes one way, then the other\./.test(bf))
 }
 
 // ---------------------------------------------------------------------------
@@ -28148,7 +28148,7 @@ section('WOOD IN ASCENDING ORDER; MEASURE OFF TO START; ARRANGE, NOT CLEAN UP; A
   const wt = codeOf(fs.readFileSync('src/lib/walkthrough.js', 'utf8'))
   ok('the button says Arrange, and so do its message, the tip and the walkthrough — Clean up nowhere on screen',
     /Arrange\s*<\/Button>/.test(bar) && /`Arranged \$\{each/.test(bar) && !/Clean(ed)? up/.test(bar.replace(/\{\}/g, ''))
-    && /'Arrange lines the sets up in neat rows/.test(tips) && !/Clean up/.test(tips) && /Arrange lines runs up in even rows/.test(wt) && !/Clean up/.test(wt))
+    && /'Arrange lines the sets up in neat rows/.test(tips) && !/Clean up/.test(tips) && /Arrange lines baffle sets up in even rows/.test(wt) && !/Clean up/.test(wt))
   const SF = await import('../src/lib/scaleFigure.js')
   const sf = codeOf(fs.readFileSync('src/three/ScaleFigure.jsx', 'utf8'))
   const sc = codeOf(fs.readFileSync('src/three/Scene.jsx', 'utf8'))
@@ -28460,7 +28460,7 @@ section('THE VIEW BUTTONS\' WORDS; NO TILE CHIPS; TILES UNGROUPED BUT DELETED AS
     && /onChange=\{\(count\) => onChange\(\{ count \}\)\}/.test(bf))
   const WT = await import('../src/lib/walkthrough.js')
   const step = WT.WALKTHROUGH_STEPS.find((x) => x.id === 'fins')
-  ok('  and the tour says so', step?.title === 'No. of baffles' && step.stage.field === 'No. of baffles' && /The number of baffles one run has/.test(step.body))
+  ok('  and the tour says so', step?.title === 'No. of baffles' && step.stage.field === 'No. of baffles' && /The number of baffles in one baffle set/.test(step.body))
 }
 
 // ---------------------------------------------------------------------------
@@ -28593,8 +28593,8 @@ section('THE REVISED CONTENT — THE TOUR, THE TOOLTIPS, THE TIPS, THE HARDWARE 
     welcome: 'A quick tour', product: 'Choose a product', ceiling: 'Set your ceiling size', form: 'Answer a few choices',
     type: 'Baffle type', shape: 'Shape', thickness: 'Thickness', length: 'Baffle length', height: 'Baffle height',
     direction: 'Direction', fins: 'No. of baffles', spacing: 'Spacing', series: 'Series', colour: 'Colour', viewer: 'View in detail',
-    suspension: 'Hanging height', 'product-view': 'The product view', place: 'Place a run', placed: 'Your run is placed',
-    hover: 'Edit any run', editor: 'The run editor', 'editor-actions': 'Rotate, Duplicate, Delete', 'edit-finish': 'Finish',
+    suspension: 'Hanging height', 'product-view': 'The product view', place: 'Place a baffle set', placed: 'Your baffle set is placed',
+    hover: 'Edit any baffle set', editor: 'The baffle set editor', 'editor-actions': 'Rotate, Duplicate, Delete', 'edit-finish': 'Finish',
     'edit-dimensions': 'Size and layout', schedule: 'Schedule / BOM', done: 'Done', 'view-controls': 'Move around',
     bom: 'Running totals', presets: 'Layouts', 'view-buttons': 'Measure, Preview, Walls', edit: 'Undo, tidy, start over',
     keep: 'Save, share, download', again: 'That’s the tour',
@@ -28604,8 +28604,8 @@ section('THE REVISED CONTENT — THE TOUR, THE TOOLTIPS, THE TIPS, THE HARDWARE 
     off.length === 0 && Object.keys(titles).length === WT.WALKTHROUGH_STEPS.length, JSON.stringify(off))
   ok('  and worded as it has them',
     by.welcome.body.startsWith('Create a baffle ceiling step by step.') && by.product.body.startsWith('Pick Baffles, Clouds, Fly, Pebble or Ceiling Tiles.')
-    && by.place.body === 'Click anywhere on the ceiling to add a run. Drag to select the area. We’ll place one in the middle.'
-    && by.schedule.body === 'The bill of materials (BOM) for this run: items, quantities, fin count and total baffle length.'
+    && by.place.body === 'Click anywhere on the ceiling to add a baffle set. Drag to select the area. We’ll place one in the middle.'
+    && by.schedule.body === 'The bill of materials (BOM) for this baffle set: items, quantities, fin count and total baffle length.'
     && by.viewer.body === 'Click any finish to select it.' && by.suspension.body.startsWith('Distance from the ceiling slab down to the top of the fins'))
   ok('  where the document had the app as it was, the line says what it does now',
     /Measure draws a dotted box round what is selected, with its length and breadth\. Preview is a view-only mode\. Walls adds the room around the ceiling\./.test(by['view-buttons'].body)
@@ -28626,6 +28626,36 @@ section('THE REVISED CONTENT — THE TOUR, THE TOOLTIPS, THE TIPS, THE HARDWARE 
     /'The wires, rods, rails and fixings shown are a guide to how each product hangs, not the exact hardware supplied\.'/.test(codeOf(fs.readFileSync('src/ui/HardwareNote.jsx', 'utf8')))
     && /subtitle="Click any finish to select it\."/.test(codeOf(fs.readFileSync('src/ui/BaffleFields.jsx', 'utf8')))
     && /\{subtitle \?\? 'Click any finish to select it\.'\}/.test(codeOf(fs.readFileSync('src/ui/FinishViewer.jsx', 'utf8'))))
+}
+
+// ---------------------------------------------------------------------------
+section('A BAFFLE SET, NOT A RUN — ON SCREEN')
+{
+  // "do not say 'runs' in the baffle section, call it a 'baffle set'". Where
+  // "run" named the thing, it is a baffle set; the total LENGTH of baffle,
+  // which was "Baffle run", is "Total baffle length"; where it was a verb
+  // ("the fins run across") it is put another way. Code names and comments
+  // keep the word: they are not on screen.
+  const shown = (f) => {
+    const src = codeOf(fs.readFileSync(f, 'utf8'))
+    // the strings and JSX text in it, not its identifiers
+    const bits = [...src.matchAll(/'([^'\n]*)'|"([^"\n]*)"|`([^`]*)`|>([^<>{}\n]+)</g)].map((m) => m[1] ?? m[2] ?? m[3] ?? m[4])
+    return bits.filter((t) => /\b[Rr]uns?\b/.test(t) && !/npm run|run npm|node scripts|python scripts/.test(t))
+  }
+  const files = ['src/lib/walkthrough.js', 'src/lib/tips.js', 'src/ui/BaffleFields.jsx', 'src/ui/BuildPreview.jsx', 'src/ui/FocusModal.jsx',
+    'src/ui/FocusChooser.jsx', 'src/ui/SetEditor.jsx', 'src/ui/BomTiles.jsx', 'src/ui/Schedule.jsx', 'src/lib/sheet.js', 'src/ui/FillButtons.jsx']
+  const left = files.flatMap((f) => shown(f).map((t) => `${f}: ${t}`))
+  const P = codeOf(fs.readFileSync('src/lib/presets.js', 'utf8'))
+  const presetWords = [...P.matchAll(/(label|hint): '([^']*)'/g)].map((m) => m[2]).filter((t) => /\b[Rr]uns?\b/.test(t))
+  ok('no "run" or "runs" said on screen for a baffle: the tour, the tips, the form, the product view, Isolate, the editor, the totals, the sheet, the presets',
+    left.length === 0 && presetWords.length === 0, JSON.stringify([...left, ...presetWords]))
+  const WT = await import('../src/lib/walkthrough.js')
+  ok('  the tour says baffle set where it said run',
+    WT.WALKTHROUGH_STEPS.find((x) => x.id === 'place')?.title === 'Place a baffle set' && WT.WALKTHROUGH_STEPS.find((x) => x.id === 'editor')?.title === 'The baffle set editor'
+    && WT.WALKTHROUGH_STEPS.find((x) => x.id === 'direction')?.body === 'Choose which way the fins lie across the ceiling.')
+  ok('  the length of baffle is "Total baffle length" in the totals, the Schedule and the sheet',
+    /<Total label="Total baffle length"/.test(codeOf(fs.readFileSync('src/ui/BomTiles.jsx', 'utf8'))) && /<Stat label="Total baffle length"/.test(codeOf(fs.readFileSync('src/ui/Schedule.jsx', 'utf8')))
+    && /\['Total baffle length', content\.totals\.run\]/.test(codeOf(fs.readFileSync('src/lib/sheet.js', 'utf8'))))
 }
 
 // ---------------------------------------------------------------------------

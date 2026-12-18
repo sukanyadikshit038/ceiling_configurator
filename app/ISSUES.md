@@ -29144,6 +29144,42 @@ is the tour's title for the field still called Suspension height.
     ceiling, and Esc ending it;
   - no page errors.
 
+---
+
+## A baffle set, not a run
+
+**Asked:** "okay there is another change, do not say 'runs' in the baffle
+section, call it a 'baffle set'".
+
+**Change** (on screen only; code names and comments keep "run"):
+
+| Where | Was | Now |
+|---|---|---|
+| The tour | "Place a run", "Your run is placed", "Edit any run", "The run editor", "this run", "each run's editor"… | "Place a baffle set", "Your baffle set is placed", "Edit any baffle set", "The baffle set editor", "this baffle set"… |
+| The tour, Direction | "which way the fins run" | "which way the fins lie" |
+| Tips | "building a baffle run", "lays runs", "turns the runs", "A run's editor… its length of run", "beside the run" | baffle set(s); "its fins and their total length" |
+| The form's help and limits | "along the run", "in this run", "this run holds 8 baffles", "this run allows up to…", "The horizontal run of each fin", "reverses down the run", "Which way the run lies" | "along its length", "in this baffle set", "this baffle set holds…", "allows…", "The horizontal length of each fin", "down the baffle set", "Which way the baffle set lies" |
+| The product view's note | "Vertical run" | "Vertical baffle set" |
+| Isolate | "Show the run as it hangs", "The run as it hangs — …" | "the baffle set" |
+| The editor's panel | "Dimensions & run" | "Dimensions & layout" |
+| Totals, Schedule tab, sheet | "Baffle run" (a length, in mm) | "Total baffle length" — "baffle set" would have named a thing, not a length |
+| Baffle presets | "Wood Classic runs…", "One mirrored tapered run…", "Flow run", "Runs around the edge…" | baffle set(s); "Flow baffle set" |
+| The Fill buttons (hidden) | run / runs | baffle set / baffle sets |
+
+**Checked:**
+- **`verify.mjs`:** 11 checks that quoted the old words moved to the new. A new
+  section, 3 checks: no "run" in what those files show (their strings and
+  text, not their code) or in the presets' names and hints; the tour's
+  titles; "Total baffle length" in the three places.
+
+  6452 passed, 9 failed, the 9 known.
+- **Browser** (`baffleSet.mjs`), a VMT baffle set placed at 1280 px:
+  - The totals read "Total baffle length 19,200 mm", clear of the Place notice.
+  - No "run" in the sidebar; the product view says "Vertical baffle set".
+  - The editor's "Dimensions & layout", its Schedule "Total baffle length".
+  - All 33 tour cards without "run".
+  - No page errors.
+
 ## Process notes
 
 **`app/src` is not in version control.** Thirty-odd source files with no history

@@ -173,7 +173,7 @@ export default function BomTiles() {
         <Total label="Units" value={sum.units} />
         <Total label="Ceiling" value={sum.covered.toFixed(1)} unit="m²" />
         <Total label="Covered" value={sum.coveredPct.toFixed(0)} unit="%" />
-        {sum.hasBaffles && <Total label="Baffle run" value={groupedMm(sum.runM)} unit="mm" />}
+        {sum.hasBaffles && <Total label="Total baffle length" value={groupedMm(sum.runM)} unit="mm" />}
         <button
           type="button"
           data-bom-hide

@@ -161,7 +161,7 @@ export default function FocusChooser() {
               <Choice
                 art={RUN_ART}
                 title="Whole baffle"
-                blurb="The run as it hangs — every fin, at its spacing and drop."
+                blurb="The baffle set as it hangs — every fin, at its spacing and drop."
                 onClick={() => openFocus(item.id)}
               />
               <Choice

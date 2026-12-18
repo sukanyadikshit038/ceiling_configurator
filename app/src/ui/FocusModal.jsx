@@ -123,7 +123,7 @@ export default function FocusModal() {
           {isRun && (
             <div className="mr-1.5 flex shrink-0 overflow-hidden rounded-md border border-line">
               {subject(isTile ? 'Whole block' : 'Whole set', !solo, () => setFocusSolo(false),
-                isTile ? 'Show the block as it sits' : 'Show the run as it hangs')}
+                isTile ? 'Show the block as it sits' : 'Show the baffle set as it hangs')}
               {subject(isTile ? 'Single tile' : 'Single fin', solo, () => setFocusSolo(true),
                 isTile
                   ? 'Show only the selected tile, with the finish it actually has. Picks the first tile if none is selected.'

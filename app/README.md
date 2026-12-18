@@ -4116,6 +4116,16 @@ picture has two clouds in it.
   suspension will be represented visually, like a visual ruler will be there
   in the product view in both of the extreme fins (one only if there is only
   1 fin ofcourse)".
+  - **A baffle set, not a run** ("do not say 'runs' in the baffle section,
+    call it a 'baffle set'"). On screen a baffle is a **baffle set** wherever
+    it was a run: the tour ("Place a baffle set", "The baffle set editor"),
+    the tips, the form's help and its limits ("this baffle set holds 8
+    baffles"), the product view's note ("Vertical baffle set"), Isolate, the
+    editor's "Dimensions & layout" panel, and the baffle presets. The total
+    length of baffle, which was "Baffle run", is **Total baffle length** in the
+    totals, the Schedule tab and the sheet. Where "run" was a verb it is put
+    another way ("which way the fins lie"). Code names and comments keep the
+    word.
   - **The baffle type is the user's to choose** ("when selecting baffle
     product, the baffle type is coming preselected, we want the user to be
     able to select it himself"). The brush opened on Blade

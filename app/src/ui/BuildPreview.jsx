@@ -259,7 +259,7 @@ export default function BuildPreview() {
                 size nobody picked is not taken for one that was. */}
             {(spec.grey || spec.typical || lies) && (
               <div className="pointer-events-none absolute left-2.5 top-2 flex flex-wrap gap-1">
-                {lies && <span data-build-preview-direction={lies.toLowerCase()} className={NOTE}>{lies} run</span>}
+                {lies && <span data-build-preview-direction={lies.toLowerCase()} className={NOTE}>{lies} baffle set</span>}
                 {spec.grey && <span data-build-preview-grey className={NOTE}>No colour yet</span>}
                 {spec.typical && <span data-build-preview-typical className={NOTE}>Typical size</span>}
               </div>

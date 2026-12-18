@@ -95,7 +95,7 @@ export default function Schedule({ only = null }) {
               length; the areas beside it stay m². */}
           <div className={`grid ${hasBaffles ? 'grid-cols-3' : 'grid-cols-2'} gap-1.5`}>
             <Stat label="Units" value={bom.totalQty} />
-            {hasBaffles && <Stat label="Baffle run" value={groupedMm(bom.totalRunM)} unit="mm" />}
+            {hasBaffles && <Stat label="Total baffle length" value={groupedMm(bom.totalRunM)} unit="mm" />}
             {/* the sets' own area, for a module; the ceiling's covered, else */}
             <Stat label={only ? 'Area' : 'Ceiling'} value={covered.toFixed(only ? 2 : 1)} unit="m²" />
           </div>

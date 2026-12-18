@@ -28,7 +28,7 @@ export default function SetEditor({ item, focus = false }) {
         </div>
       </Panel>
 
-      <Panel title="Dimensions & run" tour="edit-dimensions">
+      <Panel title="Dimensions & layout" tour="edit-dimensions">
         <BaffleFields
           params={item.params}
           onChange={patch}
