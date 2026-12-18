@@ -29,7 +29,7 @@ export const GENERAL_TIPS = Object.freeze([
   { id: 'g-marquee', text: 'Drag to select boxes several sets at once; then Group makes them one, to move together.' },
   { id: 'g-cube', text: 'The view cube turns the view to any side, and Home brings it back to eye level.' },
   { id: 'g-ortho', text: 'Ortho takes the perspective away, so sizes stay true however far away they are.' },
-  { id: 'g-measure', text: 'Measure shows the clear gap from the selected set to its neighbours.' },
+  { id: 'g-measure', text: 'Select one or more models and press Measure: a dotted box round them, with its length and breadth.' },
   { id: 'g-preview', text: 'Preview slides the controls away and stops sets taking clicks: the ceiling, clear, to show a client.' },
   { id: 'g-walls', text: 'Walls puts the room round the ceiling: the floor, and the walls facing you.' },
   { id: 'g-cleanup', text: 'Arrange lines the sets up in neat rows, evenly spaced. Undo puts them back.' },

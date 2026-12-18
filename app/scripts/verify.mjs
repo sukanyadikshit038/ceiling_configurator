@@ -48,7 +48,7 @@ import {
   membersOf, groupStep, groupBounds, specKey, scheduleByGroup, pruneGroups,
 } from '../src/lib/store.js'
 import { SCENARIOS } from '../src/lib/scenarios.js'
-import { planRect, gapBetween, neighbourGaps, MEASURE_RANGE_M } from '../src/lib/measure.js'
+import { planRect, selectionBox } from '../src/lib/measure.js'
 import { SPEC, buildTileModel } from './build-tile-model.mjs'
 import {
   CLOUD_MODELS, CLOUD_DROP, applyCloudManifest, cloudShapes, sizesFor, cloudFor,
@@ -1917,16 +1917,12 @@ section('GROUPS — one name, many items')
     anchorA === a && anchorB === b && anchorShift === b && S().selectedIds.length === 2,
     JSON.stringify({ anchorA, anchorB, anchorShift, a, b }))
   {
-    const { neighbourGaps } = await import('../src/lib/measure.js')
-    const from = S().items.find((i) => i.id === S().selectedId)
-    const gapsB = neighbourGaps(from, S().items, S().grid())
+    // (Measure measured from the anchor; it boxes the whole selection now)
+    const boxB = selectionBox(S().items, S().selectedIds, S().grid())
     S().select(a)
-    const gapsA = neighbourGaps(S().items.find((i) => i.id === S().selectedId), S().items, S().grid())
-    ok('  so the distances shown follow the click',
-      gapsA.length > 0 && gapsB.length > 0 && JSON.stringify(gapsA) !== JSON.stringify(gapsB))
-    const dims = codeOf(fs.readFileSync('src/three/Dimensions.jsx', 'utf8'))
-    ok('  and Measure draws them from the anchor', /const selected = items\.find\(\(i\) => i\.id === selectedId\) \?\? null/.test(dims)
-      && /neighbourGaps\(selected, items, g\)/.test(dims))
+    const boxA = selectionBox(S().items, S().selectedIds, S().grid())
+    ok('  and Measure\'s box goes round the whole group, whichever member was clicked',
+      !!boxA && S().selectedIds.length === 2 && JSON.stringify(boxA) === JSON.stringify(boxB))
   }
   // A marquee catching one member widens to the group for the same reason.
   S().selectMany([b, c])
@@ -5467,11 +5463,10 @@ section('CLOUDS - eleven files, four shapes')
   ok('a cloud saved on the diagonal is not straightened on reload',
     reconcileCloud({ shape: 'square', size: 600, colour: 'Red', rot: 45 }).rot === 45, '45')
 
-  // neighbourGaps was baffle-to-baffle, tested once as "is not a tile", which
-  // sent clouds to baffleExtent - baffle fields a cloud has none of. Clouds
-  // are measured now (MEASURE ON EVERY PRODUCT), by the cloud's own size.
+  // Measured by the cloud's own size (planRect), never a baffle's fields read
+  // off it — see MEASURE: A BOX ROUND WHAT IS SELECTED.
   ok('a selected cloud is measured by its own size, never a baffle\'s fields read off it',
-    neighbourGaps(S().items.find((i) => i.id === id), S().items, gc).every((n) => Number.isFinite(n.m) && Number.isFinite(n.mm)), 'NaN')
+    (() => { const bx = selectionBox(S().items, [id], gc); return !!bx && bx.x > 0 && bx.z > 0 && Number.isFinite(bx.length.mm) })(), 'NaN')
   ok('while an angle it cannot be built at still is',
     reconcileCloud({ shape: 'square', size: 600, colour: 'Red', rot: 37 }).rot === 0, '0')
 
@@ -5567,90 +5562,60 @@ section('GENERATED TILE — one 600 x 600 lay-in tile and its frame')
 }
 
 // ---------------------------------------------------------------------------
-section('DIMENSIONS — the clear gap to a neighbour')
+section('MEASURE: A BOX ROUND WHAT IS SELECTED — its length and breadth')
 reset()
 {
-  // EDGE to edge, never centre to centre. A centre-to-centre figure changes when
-  // a set grows a fin and is not what anyone measures with a tape.
-  const rect = (cx, cz, w, d) => ({ id: `${cx},${cz}`, cx, cz, w, d })
-
-  const a = rect(0, 0, 1.8, 0.4)
-  const b = rect(3.0, 0, 1.8, 0.4)       // centres 3.0 apart, each 1.8 wide
-  const ab = gapBetween(a, b)
-  ok('two sets side by side report the AIR between them',
-    Math.abs(ab.m - 1.2) < 1e-9, `${(ab.m * 1000).toFixed(0)} mm`)
-  ok('and not the distance between their centres',
-    Math.abs(ab.m - 3.0) > 1, `${(ab.m * 1000).toFixed(0)} mm, centres are 3000`)
-  ok('measured square, between the facing edges', ab.kind === 'x', ab.kind)
-  ok('the line starts on one edge and ends on the other',
-    Math.abs(ab.from[0] - 0.9) < 1e-9 && Math.abs(ab.to[0] - 2.1) < 1e-9,
-    `${ab.from[0]} -> ${ab.to[0]}`)
-  ok('and sits in the middle of the depth they share',
-    Math.abs(ab.from[1]) < 1e-9 && Math.abs(ab.to[1]) < 1e-9, String(ab.from[1]))
-
-  const c = gapBetween(rect(0, 0, 1.8, 0.4), rect(0, 1.0, 1.8, 0.4))
-  ok('the same the other way round', c.kind === 'z' && Math.abs(c.m - 0.6) < 1e-9,
-    `${c.kind} ${(c.m * 1000).toFixed(0)} mm`)
-
-  // Overlapping on neither axis, so the nearest points are two CORNERS. Still a
-  // real distance, and the shortest one, but square to nothing.
-  const d = gapBetween(rect(0, 0, 1.0, 1.0), rect(2.0, 2.0, 1.0, 1.0))
-  ok('sets that face on neither axis measure corner to corner', d.kind === 'diagonal', d.kind)
-  ok('and that is the shortest distance between them, not a bounding box',
-    Math.abs(d.m - Math.hypot(1, 1)) < 1e-9, d.m.toFixed(4))
-  ok('its ends are the two nearest corners',
-    Math.abs(d.from[0] - 0.5) < 1e-9 && Math.abs(d.from[1] - 0.5) < 1e-9
-      && Math.abs(d.to[0] - 1.5) < 1e-9 && Math.abs(d.to[1] - 1.5) < 1e-9,
-    JSON.stringify([d.from, d.to]))
-
-  ok('two sets that overlap report nothing rather than a gap of zero',
-    gapBetween(rect(0, 0, 2, 2), rect(0.5, 0.5, 2, 2)) === null, 'null')
-  ok('and two that touch report exactly zero',
-    Math.abs(gapBetween(rect(0, 0, 2, 2), rect(2, 0, 2, 2)).m) < 1e-9, '0 mm')
-
-  // ---- what actually gets dimensioned -------------------------------------
+  // "we are gonna remove the current measure functionality and the new one
+  // will be like, we will select single or multiple models and then click on
+  // measure and it will construct a kind of box around it with dotted line and
+  // that box will have length and breadth". The clear gaps to the neighbours
+  // went (gapBetween, neighbourGaps, MEASURE_RANGE_M, three/Dimensions).
   const g = S().grid()
   S().setBrush({ count: 4, spacing: 100, thickness: 25 })
   const ids = [S().placeAt(...at(10, 10)), S().placeAt(...at(10, 30)), S().placeAt(...at(60, 60))]
-  ok('three sets placed for the range test', ids.every(Boolean), JSON.stringify(ids))
+  ok('three sets placed', ids.every(Boolean), JSON.stringify(ids))
   const mine = S().items.find((i) => i.id === ids[0])
-
   const r = planRect(mine, g)
   const e = baffleExtent(mine.params)
   ok('a set measures at its real size, not the cells it reserves',
     Math.abs(r.w - e.length) < 1e-9 && Math.abs(r.d - e.width) < 1e-9, `${r.w} x ${r.d}`)
-
-  const near = neighbourGaps(mine, S().items, g)
-  ok('only neighbours within range are dimensioned',
-    near.every((n) => n.m <= MEASURE_RANGE_M), JSON.stringify(near.map((n) => n.mm)))
-  ok('the far one is left out', !near.some((n) => n.id === ids[2]),
-    `${near.length} of ${S().items.length - 1} others`)
-  ok('and the list comes back nearest first',
-    near.every((n, i) => i === 0 || n.m >= near[i - 1].m), JSON.stringify(near.map((n) => n.mm)))
-  ok('a set is never measured against itself', !near.some((n) => n.id === mine.id), 'excluded')
-  ok('the range is the 3 m that was asked for', MEASURE_RANGE_M === 3, String(MEASURE_RANGE_M))
-
-  // A tile block is not a baffle, and dimensioning to one answers a question
-  // nobody asked.
-  // The baffle goes down FIRST, from the full brush reset() leaves: switching
-  // product clears the specification, so a baffle placed after the tiles would
-  // be placed from an empty one and refused.
+  const one = selectionBox(S().items, [ids[0]], g)
+  ok('one selected: the box is that set, its sides in mm — the longer the length, the shorter the breadth',
+    one.x === Math.round(r.w * 1000) && one.z === Math.round(r.d * 1000)
+    && one.length.mm === Math.max(one.x, one.z) && one.breadth.mm === Math.min(one.x, one.z)
+    && one.length.axis === (one.z > one.x ? 'z' : 'x'), JSON.stringify(one))
+  const rects = ids.map((id) => planRect(S().items.find((i) => i.id === id), g))
+  const all = selectionBox(S().items, ids, g)
+  const lo = (k, s2) => Math.min(...rects.map((q) => q[k] - q[s2] / 2))
+  const hi = (k, s2) => Math.max(...rects.map((q) => q[k] + q[s2] / 2))
+  ok('several: ONE box round all of them, edge to edge of the outermost',
+    Math.abs(all.minX - lo('cx', 'w')) < 1e-9 && Math.abs(all.maxX - hi('cx', 'w')) < 1e-9
+    && Math.abs(all.minZ - lo('cz', 'd')) < 1e-9 && Math.abs(all.maxZ - hi('cz', 'd')) < 1e-9
+    && all.x === Math.round((all.maxX - all.minX) * 1000) && all.z === Math.round((all.maxZ - all.minZ) * 1000), JSON.stringify(all))
+  ok('nothing selected, or nothing of it on the ceiling: no box',
+    selectionBox(S().items, [], g) === null && selectionBox(S().items, ['not-there'], g) === null && selectionBox(S().items, null, g) === null)
+  // a 2 × 2 of tiles on a 600 module: exactly square
+  const sq = selectionBox([{ id: 'q', type: 'tiles', cell: [1000, 1000], ci: 1200, cj: 1200, rot: 0, params: { moduleMm: { x: 600, z: 600 }, cols: 2, rows: 2 } }], ['q'], g)
+  ok('a square: length and breadth the same, the length along x', sq.length.mm === sq.breadth.mm && sq.length.axis === 'x' && sq.breadth.axis === 'z', JSON.stringify(sq))
+  // and one deeper than it is wide: the length is the longer side, along z
+  const deep = selectionBox([{ id: 'd', type: 'tiles', cell: [1000, 1000], ci: 1200, cj: 2400, rot: 0, params: { moduleMm: { x: 600, z: 600 }, cols: 2, rows: 4 } }], ['d'], g)
+  ok('  deeper than wide: the length is the longer side, along z — 2400 — and the breadth 1200 along x',
+    deep.length.mm === 2400 && deep.length.axis === 'z' && deep.breadth.mm === 1200 && deep.breadth.axis === 'x', JSON.stringify(deep))
   reset()
-  S().setBrush({ count: 4, spacing: 100, thickness: 25 })
-  const run = S().placeAt(...at(70, 30))
   S().setProduct('tiles')
-  askTiles()
-  S().setBrush({
-    ttype: 'wood-classic', size: '600x600', grid: 24, gridColour: 'black', thickness: 25,
-    wood: 'WD-NC-05', perforation: 'PF-NC-08',
-  })
-  const block = S().placeAt(...at(30, 30))
-  ok('a tile block and a baffle run both placed', !!block && !!run, `${!!block} ${!!run}`)
-  if (block && run) {
-    const item = S().items.find((i) => i.id === run)
-    ok('a tile block is not dimensioned against a baffle run',
-      !neighbourGaps(item, S().items, g).some((n) => n.id === block), 'excluded')
-  }
+  S().setBrush({ grid: 24, gridColour: 'black', size: '600x600', thickness: 25, ttype: 'wood-classic', wood: 'WD-NC-05', quantity: 8, cols: 4, rows: 2 })
+  S().placeAt(...at(40, 40))
+  const tb = selectionBox(S().items, S().selectedIds, S().grid())
+  // each tile by its module (its panel until the model has said its module —
+  // 2400 × 1200 in the app, measured in the browser)
+  const { tileBlockExtent } = await import('../src/lib/tiles.js')
+  const t1 = tileBlockExtent(S().items[0].params)
+  ok(`8 tiles laid 4 × 2: four tiles by two — ${tb?.length.mm} × ${tb?.breadth.mm}`,
+    S().items.length === 8 && tb?.length.mm === Math.round(4 * t1.length * 1000) && tb.breadth.mm === Math.round(2 * t1.width * 1000), JSON.stringify({ tb, t1 }))
+  const ms = codeOf(fs.readFileSync('src/lib/measure.js', 'utf8'))
+  ok('the old measurement is gone: no gaps, no range, no Dimensions',
+    !/export function (gapBetween|neighbourGaps)/.test(ms) && !/MEASURE_RANGE_M|MEASURED_KINDS|MEASURE_PRODUCTS/.test(ms)
+    && !fs.existsSync('src/three/Dimensions.jsx'))
   reset()
 }
 
@@ -9957,66 +9922,47 @@ section('BAFFLE HEIGHT — the published sizes, and anything between them')
   ok('the two ends differ, which is what makes it a taper', pw.a !== pw.b, JSON.stringify(pw))
 }
 
-section('DIMENSIONS ON A SWITCH — on to start with')
+section('MEASURE ON A SWITCH — off to start with')
 {
-  // Asked for: a button that turns the neighbour distances off and on, on by
-  // default.
+  // Asked for: a button that turns the measurement off and on; then "make the
+  // measurement off by default"; then the box round the selection.
   const store = codeOf(fs.readFileSync('src/lib/store.js', 'utf8'))
-  const dims = codeOf(fs.readFileSync('src/three/Dimensions.jsx', 'utf8'))
+  const mb = codeOf(fs.readFileSync('src/three/MeasureBox.jsx', 'utf8'))
   const bar = codeOf(fs.readFileSync('src/ui/TopBar.jsx', 'utf8'))
-
-  // (then "make the measurement off by default")
-  ok('the flag starts OFF', /showMeasures: false/.test(store),
-    'dimensions open switched on')
-  ok('the scene reads it', /const showMeasures = useStore\(\(s\) => s\.showMeasures\)/.test(dims))
-  ok('and draws nothing when it is off', /!showMeasures/.test(dims),
-    'the toggle is read and ignored')
-  ok('there is a button for it', /Measure/.test(bar) && /toggle\('showMeasures'\)/.test(bar),
-    'the button is gone')
-
-  // PREVIEW STILL WINS. A client-facing view with setting-out dimensions in it
-  // is not a preview, so the toggle cannot turn them back on there — and the
-  // button says so instead of looking live and doing nothing.
-  ok('preview overrules it', /if \(preview \|\| !showMeasures/.test(dims),
-    'the toggle can put dimensions into the preview')
-  ok('and the button is dead while preview is on', /disabled=\{preview\}/.test(bar))
-  ok('rather than silently forgetting the toggle',
-    /active=\{showMeasures && !preview\}/.test(bar))
-
-  // A VIEW FLAG, like showGrid and showRoom beside it: what is ordered does
-  // not change, so it has no business in the document, the link or the
-  // session. A share link that arrived with someone else's dimensions off
-  // would be answering a question the sender never asked.
+  ok('the flag starts OFF', /showMeasures: false/.test(store))
+  ok('the scene reads it, and the selection', /const on = useStore\(\(s\) => s\.showMeasures\)/.test(mb)
+    && /const box = useMemo\(\(\) => \(on && selectedIds\.length \? selectionBox\(items, selectedIds, g\) : null\), \[on, items, selectedIds, g\]\)/.test(mb))
+  ok('and draws nothing when it is off, in Preview, or while a piece is being turned',
+    /if \(!box \|\| !line \|\| preview \|\| turning\) return null/.test(mb) && /const turning = useStore\(\(s\) => s\.turnPick != null\)/.test(mb))
+  ok('there is a button for it, greyed with nothing selected or in Preview, lit only when it draws',
+    (bar.match(/toggle\('showMeasures'\)/g) ?? []).length === 1
+    && /const anySelected = useStore\(\(s\) => s\.selectedIds\.length > 0\)/.test(bar)
+    && /active=\{showMeasures && !preview && anySelected\}\s*disabled=\{preview \|\| !anySelected\}/.test(bar)
+    && /'Select one or more models, then Measure: a dotted box round them, with its length and breadth\.'/.test(bar))
   const share = codeOf(fs.readFileSync('src/lib/share.js', 'utf8'))
   const session = codeOf(fs.readFileSync('src/lib/session.js', 'utf8'))
-  ok('it is not in the share link', !/showMeasures/.test(share))
-  ok('nor in the session', !/showMeasures/.test(session))
-
+  ok('a BOX: its top the ceiling, its bottom the lowest thing selected as drawn (not a set\'s invisible pick box), uprights between; dashed',
+    /pts\.push\(x1, bottom, z1, x2, bottom, z2\)/.test(mb) && /pts\.push\(x1, top, z1, x2, top, z2\)/.test(mb) && /pts\.push\(x1, top, z1, x1, bottom, z1\)/.test(mb)
+    && /const top = g\.y - 0\.012\s*const bottom = low \?\? top/.test(mb)
+    && /if \(!m\.isMesh \|\| !m\.geometry \|\| unseen\(m\)\) return/.test(mb) && /x\.transparent && x\.opacity <= 0\.01/.test(mb)
+    && /new THREE\.LineDashedMaterial\(/.test(mb) && /lines\.computeLineDistances\(\)/.test(mb)
+    && /useLayoutEffect\(measureLow, \[box, scene, selectedIds, g\.y\]\)/.test(mb))
+  ok('  "Length … mm" and "Breadth … mm" on the bottom edges, each on the side it measures',
+    /\{measureLabel\('Length', box\.length\.mm\)\}/.test(mb) && /\{measureLabel\('Breadth', box\.breadth\.mm\)\}/.test(mb)
+    && /const along = \(side\) => \(side\.axis === 'x' \? \[midX, y, box\.maxZ\] : \[box\.maxX, y, midZ\]\)/.test(mb)
+    && /export const measureLabel = \(side, mm\) => `\$\{side\} \$\{mm\} mm`/.test(mb))
+  ok('  and the tour and the tip say what it is now',
+    /Measure draws a dotted box round what is selected, with its length and breadth\./.test(fs.readFileSync('src/lib/walkthrough.js', 'utf8'))
+    && /Select one or more models and press Measure: a dotted box round them, with its length and breadth\./.test(fs.readFileSync('src/lib/tips.js', 'utf8')))
+  ok('a view flag: not in the share link nor the session', !/showMeasures/.test(share) && !/showMeasures/.test(session))
   reset()
-  ok('and not in the document', !('showMeasures' in S().toJSON()),
-    Object.keys(S().toJSON()).join(','))
-
-  // --- and it actually flips ----------------------------------------------
+  ok('and not in the document', !('showMeasures' in S().toJSON()), Object.keys(S().toJSON()).join(','))
   ok('a session opens with it off', S().showMeasures === false, String(S().showMeasures))
   S().toggle('showMeasures')
   ok('the toggle turns it on', S().showMeasures === true)
   S().toggle('showMeasures')
   ok('and off again', S().showMeasures === false)
 
-  // The measurement itself is untouched — the switch decides whether it is
-  // DRAWN, never what it says.
-  const a = S().placeAt(...at(10, 10))
-  const bItem = S().placeAt(...at(10, 26))
-  ok('two sets to measure between', !!a && !!bItem)
-  if (a && bItem) {
-    const g = gridOf(S().room())
-    const withOn = neighbourGaps(S().items[0], S().items, g).length
-    S().toggle('showMeasures')
-    const withOff = neighbourGaps(S().items[0], S().items, g).length
-    ok('the gaps are the same whether or not they are shown',
-      withOn === withOff && withOn > 0, `${withOn} vs ${withOff}`)
-    S().toggle('showMeasures')
-  }
 }
 
 section('LAYOUTS YOU SAVED YOURSELF')
@@ -14024,42 +13970,13 @@ section('A CLOUD’S THICKNESS IS FIXED TEXT — 40 MM, NO DROPDOWN')
 // ---------------------------------------------------------------------------
 section('MEASURE ON EVERY PRODUCT')
 {
-  // It was "remove measure button everywhere other than when on baffles"; then
   // "we have to put distance thing between models for every product type not
-  // just baffles". The button is in the top bar whatever the Product, and the
-  // dimensions are drawn for whichever set is selected.
+  // just baffles" — and the box round the selection measures every product
+  // too, each by its own true size.
   const Me = await import('../src/lib/measure.js')
-  const { PRODUCT_TYPES: types } = await import('../src/lib/catalog.js')
-  // Every product that can be placed. Statement Solution (Horizon) is "coming
-  // soon": nothing of it can be on the ceiling, and Measure does not know its
-  // size — the same as a product added tomorrow.
-  const placeable = Object.keys(types).filter((t) => !types[t].comingSoon)
-  ok('every product that can be placed has Measure; one it has not been taught the size of (coming soon, or new) has not',
-    placeable.length >= 5 && placeable.every((t) => Me.measuresOn(t))
-    && Object.keys(types).filter((t) => types[t].comingSoon).every((t) => !Me.measuresOn(t)) && Me.measuresOn('something-new') === false,
-    placeable.filter((t) => !Me.measuresOn(t)).join(','))
-
   const bar = codeOf(fs.readFileSync('src/ui/TopBar.jsx', 'utf8'))
-  const dims = codeOf(fs.readFileSync('src/three/Dimensions.jsx', 'utf8'))
-  ok('the top bar and the dimensions still ask the same rule, so the lines never outlive their button',
-    /const measureOffered = useStore\(\(s\) => measuresOn\(s\.brush\.type\)\)/.test(bar)
-    && /\{measureOffered && \(\s*<Button[^>]*?active=\{showMeasures && !preview\}/.test(bar)
-    && (bar.match(/toggle\('showMeasures'\)/g) ?? []).length === 1
-    && /const offered = useStore\(\(s\) => measuresOn\(s\.brush\.type\)\)/.test(dims)
-    && /if \(preview \|\| !showMeasures \|\| !offered \|\| !gaps\.length\) return null/.test(dims))
-
-  reset()
-  const seen = []
-  for (const t of ['baffles', 'clouds', 'tiles', 'fly', 'pebble', 'baffles']) {
-    S().setProduct(t)
-    seen.push(t + ':' + Me.measuresOn(S().brush.type))
-  }
-  ok('switching Product keeps it, on every one',
-    seen.join(' ') === 'baffles:true clouds:true tiles:true fly:true pebble:true baffles:true', seen.join(' '))
-  ok('and the switch itself is kept, so it comes back as it was left (off, as it opens)', S().showMeasures === false)
-  reset()
-
-  // Each product by its own true size, turned by the set's own turn.
+  ok('the Measure button is there whatever the Product (no per-product gate)',
+    !/measuresOn|measureOffered/.test(bar) && /data-measure/.test(bar))
   const { cloudExtent } = await import('../src/lib/clouds.js')
   const { flyExtent } = await import('../src/lib/fly.js')
   const { pebbleExtent } = await import('../src/lib/pebble.js')
@@ -14082,24 +13999,11 @@ section('MEASURE ON EVERY PRODUCT')
   const r45 = Me.planRect({ ...cloud, rot: 45 }, gm)
   ok('  a cloud on the diagonal, by the box it turns into',
     near(r45.w, (ce.length + ce.width) * Math.SQRT1_2) && near(r45.d, r45.w), JSON.stringify(r45))
-
-  // What measures against what.
-  const tile = { id: 't', type: 'tiles', cell: [6000, 4000], ci: 1233, cj: 1233, rot: 0, params: {} }
-  const tile2 = { ...tile, id: 't2', cell: [6000, 2500] }
-  const all = [cloud, fly, peb, tile, tile2]
-  const fromCloud = Me.neighbourGaps(cloud, all, gm)
-  ok('a hanging set measures to every hanging set, whatever its product: the cloud to the Fly and the Pebble',
-    fromCloud.some((n) => n.id === 'f') && fromCloud.some((n) => n.id === 'p') && fromCloud.every((n) => Number.isFinite(n.mm)), JSON.stringify(fromCloud.map((n) => [n.id, n.mm])))
-  const toFly = fromCloud.find((n) => n.id === 'f')
-  ok('  edge to edge: the cloud to the Fly beside it is the air between them',
-    !!toFly && toFly.mm === Math.round((rf.cx - rc.cx - (rf.w + rc.w) / 2) * 1000) && toFly.kind === 'x',
-    String(toFly?.mm))
-  ok('  and never to a tile block — nor a tile block to a hanging set; tile blocks to each other',
-    !fromCloud.some((n) => n.id.startsWith('t'))
-    && JSON.stringify(Me.neighbourGaps(tile, all, gm).map((n) => n.id)) === '["t2"]')
-  ok('  a product it does not know: no figures, rather than wrong ones',
-    Me.neighbourGaps({ ...cloud, type: 'something-new' }, all, gm).length === 0
-    && !Me.neighbourGaps(cloud, [...all, { ...fly, id: 'n', type: 'something-new' }], gm).some((n) => n.id === 'n'))
+  const mixed = Me.selectionBox([cloud, fly, peb], ['c', 'f', 'p'], gm)
+  ok('  and a box round a cloud, a Fly and a Pebble together reaches the outer edge of each',
+    near(mixed.minX, Math.min(rc.cx - rc.w / 2, rf.cx - rf.w / 2, rp.cx - rp.w / 2))
+    && near(mixed.maxX, Math.max(rc.cx + rc.w / 2, rf.cx + rf.w / 2, rp.cx + rp.w / 2))
+    && near(mixed.maxZ, Math.max(rc.cz + rc.d / 2, rf.cz + rf.d / 2, rp.cz + rp.d / 2)), JSON.stringify(mixed))
 }
 
 // ---------------------------------------------------------------------------
@@ -18324,7 +18228,7 @@ section("THE EDITOR'S SPOTLIGHT")
     && /root\.dataset\.spotlit = ''\s*return \(\) => \{ delete root\.dataset\.spotlit \}/.test(ed)
     && /\[data-spotlit\] main > :not\(\[data-scene\]\),\s*\[data-spotlit\] \[data-scene-label\] \{\s*filter: url\(#edit-scrim\);\s*\}/.test(codeOf(css))
     && /\n\s*data-scene\r?\n/.test(scene)
-    && /data-scene-label/.test(codeOf(fs.readFileSync('src/three/Dimensions.jsx', 'utf8'))))
+    && /data-scene-label/.test(codeOf(fs.readFileSync('src/three/MeasureBox.jsx', 'utf8'))))
 }
 
 // ---------------------------------------------------------------------------
@@ -23203,9 +23107,9 @@ section('TURN HANDLES — Fusion\'s Move/Copy for one pebble or wing: two tilts 
   ok('  the editor offers the way out to them ("Turn with handles on the ceiling"), and the edit chip stands aside while they are up',
     /data-piece-handles[\s\S]{0,60}?onClick=\{\(\) => setTurnPick\(\{ id: item\.id, index \}\)\}/.test(fields)
     && /s\.turnPick != null\)/.test(codeOf(fs.readFileSync('src/three/EditChip.jsx', 'utf8'))))
-  ok('  and the set\'s distances step aside while a piece is being turned, so nothing lies over the handles or the dialog',
-    /const turning = useStore\(\(s\) => s\.turnPick != null\)/.test(codeOf(fs.readFileSync('src/three/Dimensions.jsx', 'utf8')))
-    && /if \(preview \|\| !showMeasures \|\| !offered \|\| !gaps\.length\) return null\s*if \(turning\) return null/.test(codeOf(fs.readFileSync('src/three/Dimensions.jsx', 'utf8'))))
+  ok('  and Measure\'s box steps aside while a piece is being turned, so nothing lies over the handles or the dialog',
+    /const turning = useStore\(\(s\) => s\.turnPick != null\)/.test(codeOf(fs.readFileSync('src/three/MeasureBox.jsx', 'utf8')))
+    && /if \(!box \|\| !line \|\| preview \|\| turning\) return null/.test(codeOf(fs.readFileSync('src/three/MeasureBox.jsx', 'utf8'))))
 }
 
 section('FITTINGS TURN WITH THEIR PIECE — the round plate and its stack, hung from the rail')
@@ -28552,6 +28456,28 @@ section('THE VIEW BUTTONS\' WORDS; NO TILE CHIPS; TILES UNGROUPED BUT DELETED AS
   const WT = await import('../src/lib/walkthrough.js')
   const step = WT.WALKTHROUGH_STEPS.find((x) => x.id === 'fins')
   ok('  and the tour says so', step?.title === 'No. of baffles' && step.stage.field === 'No. of baffles' && /How many baffles one run has/.test(step.body))
+}
+
+// ---------------------------------------------------------------------------
+section('THE PERSON\'S HEIGHT, ON HOVER')
+{
+  // "on hovering the model, just show its height"
+  const SF = await import('../src/lib/scaleFigure.js')
+  ok('hovering the person says its height alone, in mm to the nearest 10: the scan 1700 mm, the mannequin 1750 mm',
+    SF.figureHeightLabel(1.697) === '1700 mm' && SF.figureHeightLabel(SF.FIGURE_HEIGHT_M) === '1750 mm'
+    && SF.figureHeightLabel(1.6949) === '1690 mm')
+  const sf = codeOf(fs.readFileSync('src/three/ScaleFigure.jsx', 'utf8'))
+  ok('  measured on the file; shown over the head while hovered, the label nothing but the height',
+    /holder\.userData\.heightM = box\.max\.y - box\.min\.y/.test(sf)
+    && /const height = shown \? shown\.userData\.heightM \?\? null : failed \? FIGURE_HEIGHT_M : null/.test(sf)
+    && /\{hovered && height != null && \(\s*<Html position=\{\[0, height \+ 0\.14, 0\]\}/.test(sf)
+    && /\{figureHeightLabel\(height\)\}\s*<\/div>/.test(sf))
+  ok('  found by a ray of its own on the canvas, so the person still takes no click; not with a button down, nor while hidden',
+    /copy\.traverse\(\(o\) => \{ if \(o\.isMesh\) o\.raycast = noPick \}\)/.test(sf)
+    && /Object\.getPrototypeOf\(o\)\.raycast\.call\(o, ray, hits\)/.test(sf)
+    && /if \(e\.buttons\) \{ at = null; setHovered\(false\); return \}/.test(sf)
+    && /for \(let o = g; seen && o; o = o\.parent\) if \(!o\.visible\) seen = false/.test(sf)
+    && /el\.addEventListener\('pointermove', move\)/.test(sf) && /el\.removeEventListener\('pointermove', move\)/.test(sf))
 }
 
 // ---------------------------------------------------------------------------

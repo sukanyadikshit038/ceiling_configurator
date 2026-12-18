@@ -18,12 +18,20 @@
 // is left out of the plan picture the sheet and the downloads take
 // (`planHide`, lib/sheet.js), and is in no document. SHOW_SCALE_FIGURE takes it
 // away in one word.
+//
+// HOVERED, IT SAYS ITS HEIGHT, and nothing else: "on hovering the model, just
+// show its height". A label over the head, "1700 mm". Found by a ray of its
+// own on the canvas (useHovered), not by the scene's pointer events, so the
+// person still takes no click: a click on it selects nothing and does not
+// count as a click on something.
 
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import * as THREE from 'three'
+import { useThree } from '@react-three/fiber'
+import { Html } from '@react-three/drei'
 import { assetUrl } from '../lib/assets.js'
 import {
-  FIGURE_HEIGHT_M, FIGURE_MODEL, FIGURE_MODEL_SCALE, FIGURE_MODEL_TURN, figurePlace,
+  FIGURE_HEIGHT_M, FIGURE_MODEL, FIGURE_MODEL_SCALE, FIGURE_MODEL_TURN, figurePlace, figureHeightLabel,
 } from '../lib/scaleFigure.js'
 
 const noPick = () => {}
@@ -64,6 +72,8 @@ export function loadPerson() {
       const holder = new THREE.Group()
       holder.name = 'scale-person'
       holder.rotation.y = FIGURE_MODEL_TURN
+      // how tall, as measured on the file — what hovering it says
+      holder.userData.heightM = box.max.y - box.min.y
       holder.add(root)
       return holder
     })()
@@ -94,11 +104,74 @@ export default function ScaleFigure({ room }) {
     return () => { live = false }
   }, [])
   const { x, z, turn } = figurePlace(room.ceiling)
+  const group = useRef(null)
+  const hovered = useHovered(group)
+  const height = shown ? shown.userData.heightM ?? null : failed ? FIGURE_HEIGHT_M : null
   return (
-    <group position={[x, 0, z]} rotation={[0, turn, 0]} userData={{ planHide: true, scaleFigure: true }}>
+    <group ref={group} position={[x, 0, z]} rotation={[0, turn, 0]} userData={{ planHide: true, scaleFigure: true }}>
       {shown ? <primitive object={shown} /> : failed ? <Mannequin /> : null}
+      {hovered && height != null && (
+        <Html position={[0, height + 0.14, 0]} center zIndexRange={[20, 10]} style={{ pointerEvents: 'none' }}>
+          <div
+            data-figure-height
+            data-scene-label
+            className="select-none whitespace-nowrap rounded px-1.5 py-0.5 text-[11px] font-medium tabular-nums"
+            style={{ background: 'rgba(14,17,22,0.86)', color: '#e9edf2', border: '1px solid rgba(233,237,242,0.33)' }}
+          >
+            {figureHeightLabel(height)}
+          </div>
+        </Html>
+      )}
     </group>
   )
+}
+
+/**
+ * Whether the pointer is over the person — tested with a ray of its own on
+ * the canvas, once a frame at most, against the person's own meshes. Their
+ * `raycast` is switched off so the scene's events pass through them; the
+ * class's own is called here instead. Not while a button is down (a drag or
+ * an orbit passing over it), nor while it is hidden (the plan picture).
+ */
+function useHovered(group) {
+  const gl = useThree((s) => s.gl)
+  const camera = useThree((s) => s.camera)
+  const [hovered, setHovered] = useState(false)
+  useEffect(() => {
+    const el = gl.domElement
+    const ray = new THREE.Raycaster()
+    const ndc = new THREE.Vector2()
+    const hits = []
+    let at = null
+    let frame = 0
+    const test = () => {
+      frame = 0
+      const g = group.current
+      let seen = !!(g && at)
+      for (let o = g; seen && o; o = o.parent) if (!o.visible) seen = false
+      if (!seen) { setHovered(false); return }
+      const r = el.getBoundingClientRect()
+      ndc.set(((at.x - r.left) / r.width) * 2 - 1, -((at.y - r.top) / r.height) * 2 + 1)
+      ray.setFromCamera(ndc, camera)
+      hits.length = 0
+      g.traverse((o) => { if (o.isMesh) Object.getPrototypeOf(o).raycast.call(o, ray, hits) })
+      setHovered(hits.length > 0)
+    }
+    const move = (e) => {
+      if (e.buttons) { at = null; setHovered(false); return }
+      at = { x: e.clientX, y: e.clientY }
+      if (!frame) frame = requestAnimationFrame(test)
+    }
+    const leave = () => { at = null; setHovered(false) }
+    el.addEventListener('pointermove', move)
+    el.addEventListener('pointerleave', leave)
+    return () => {
+      cancelAnimationFrame(frame)
+      el.removeEventListener('pointermove', move)
+      el.removeEventListener('pointerleave', leave)
+    }
+  }, [gl, camera, group])
+  return hovered
 }
 
 /** The stand-in: a grey mannequin, FIGURE_HEIGHT_M tall, of capsules and a sphere. */

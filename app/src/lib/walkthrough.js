@@ -296,7 +296,7 @@ export const WALKTHROUGH_STEPS = Object.freeze([
     place: 'bottom',
     stage: { answers: ALL, items: true, select: true },
     title: 'Measure, Preview, Walls',
-    body: 'Measure shows the clear gap from a selected run to its neighbours. Preview clears the controls away to show the ceiling to a client. Walls puts the room around it.',
+    body: 'Measure draws a dotted box round what is selected, with its length and breadth. Preview clears the controls away to show the ceiling to a client. Walls puts the room around it.',
   },
   {
     id: 'edit',

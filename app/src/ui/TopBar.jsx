@@ -5,12 +5,10 @@ import { Button, UndoIcon } from './bits.jsx'
 import { useWalkthrough } from '../lib/walkthrough.js'
 import { useTips } from '../lib/tips.js'
 import { techSheetsFor } from '../lib/techSheets.js'
-import { toMm } from '../lib/units.js'
 import { downloadSheet } from '../lib/sheet.js'
 import { downloadDxf } from '../lib/dxf.js'
 import { downloadSketchup, SHOW_SKETCHUP } from '../lib/sketchup.js'
 import { downloadMaxFbx } from '../lib/fbx.js'
-import { MEASURE_RANGE_M, measuresOn } from '../lib/measure.js'
 import { auth, logOut, subscribe as subscribeAuth, authVersion } from '../lib/auth.js'
 import { encodeConfig, linkFor, URL_BUDGET, readLink, decodeConfig } from '../lib/share.js'
 import { defaultName, draftPicture, draftsState, loadDrafts, saveDraft } from '../lib/drafts.js'
@@ -735,7 +733,8 @@ export default function TopBar({ onOpenFabrics, startup = null }) {
   const me = session.user
   const showMeasures = useStore((s) => s.showMeasures)
   const toggle = useStore((s) => s.toggle)
-  const measureOffered = useStore((s) => measuresOn(s.brush.type))
+  // Measure measures what is selected, so there must be something
+  const anySelected = useStore((s) => s.selectedIds.length > 0)
 
   // Clearing is destructive and easy to hit by accident, so the button becomes
   // its own confirmation rather than firing straight away.
@@ -934,28 +933,26 @@ export default function TopBar({ onOpenFabrics, startup = null }) {
             NO SPIN: "remove spin button". It turned the camera round the room
             on its own; the view cube's arrows and a drag still turn it. */}
 
-        {/* Dimensions are ON to start with, so this button is a way to get
-            them OUT OF THE WAY rather than a feature to discover. It sits
-            before Preview because Preview already implies it: a client-facing
-            view has no dimensions in it whatever this says, and the disabled
-            state says so rather than leaving a live-looking button that does
-            nothing. */}
-        {/* For every product now ("we have to put distance thing between
-            models for every product type not just baffles") — see
-            MEASURE_PRODUCTS, which still leaves out a product Measure has
-            not been taught the size of. */}
-        {measureOffered && (
+        {/* MEASURE: "we will select single or multiple models and then click
+            on measure and it will construct a kind of box around it with
+            dotted line and that box will have length and breadth" — see
+            three/MeasureBox. Off until clicked; on, the box follows the
+            selection. Greyed with nothing selected, and in Preview, which
+            shows no measurements whatever this says. Every product. */}
+        {(
           <Button
-            active={showMeasures && !preview}
-            disabled={preview}
+            active={showMeasures && !preview && anySelected}
+            disabled={preview || !anySelected}
             onClick={() => toggle('showMeasures')}
             className={VIEW_PAD}
-            aria-pressed={showMeasures && !preview}
+            aria-pressed={showMeasures && !preview && anySelected}
             aria-label="Measure"
             data-measure
             title={preview
-              ? 'Preview hides dimensions — turn Preview off to measure.'
-              : `Show the clear distance from the selected set to its neighbours within ${toMm(MEASURE_RANGE_M)} mm. Select a set to see them.`}
+              ? 'Preview hides measurements — turn Preview off to measure.'
+              : !anySelected
+                ? 'Select one or more models, then Measure: a dotted box round them, with its length and breadth.'
+                : 'A dotted box round what is selected, with its length and breadth.'}
           >
             <span className={VIEW_STACK}>
               <span aria-hidden="true">↔</span>

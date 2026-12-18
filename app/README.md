@@ -557,15 +557,11 @@ manifest the API serves as `/api/catalog/pebble-statement`:
 - **The build still makes 76 textures, 37 of them fabrics.**
 - **Measure works for every product** ("we have to put distance thing
   between models for every product type not just baffles"). The Measure button
-  is in the top bar whatever the Product. Select any set and the clear,
-  edge-to-edge distance to each neighbour within 3 m is drawn.
+  is in the top bar whatever the Product. (What it draws changed since: a box
+  round the selection — see *Measure*, below.)
   - Each set is measured by its own real size (a cloud's, a Fly's or a
     Pebble's plan from its model), turned the way it is turned. A cloud on the
-    diagonal is measured from the box it turns into.
-  - Anything that hangs measures to anything else that hangs, whatever the
-    product: a cloud to the Pebble beside it. Tile blocks measure only to tile
-    blocks.
-  - `lib/measure.js` (`MEASURE_PRODUCTS`, `MEASURED_KINDS`).
+    diagonal is measured from the box it turns into (`planRect`).
 - **Auto align** ("when we have selected multiple models and click on auto
   align, they align in a line, like one of the edges would be on the same
   line"). Select two or more sets (Shift-click, or drag a box) and the
@@ -2295,6 +2291,15 @@ Filenames with spaces and brackets are fine; the path is URL-encoded.
     side one, falls below the frame.
   - **Never in the way:** it takes no click, is left out of the plan picture
     (`planHide`), and is in no document. `SHOW_SCALE_FIGURE` takes it away.
+  - **Hovered, it says its height** and nothing else ("on hovering the model,
+    just show its height"): a label over the head, **1700 mm** — measured on
+    the file (1697 mm) and said to the nearest 10 mm, as `figureHeightLabel`
+    does; the mannequin says 1750 mm.
+    - Found by a ray of its own on the canvas (`useHovered`), at most once a
+      frame, not by the scene's pointer events. So it still takes no click:
+      a click on it selects nothing.
+    - Not while a button is down (a drag or an orbit passing over it), nor
+      while it is hidden for the plan picture.
 - **The Pan button**, under the paint bucket on the right (a hand): "pan tool
   add to the side as well — so either u can pan by holding right click,
   holding space, or toggling with the button". Click it and pan stays on,
@@ -5579,23 +5584,29 @@ picture has two clouds in it.
     says how many were.
   - **The file** is named like the others:
     `office-open-ceiling-2026-10-12-sketchup.zip`.
-- **Measure** — a toggle in the top bar, **off when the app opens** ("make the
-  measurement off by default"; it was on). With a set
-  selected, the clear distance to every neighbour within `MEASURE_RANGE_M`
-  (3 m) is drawn on the ceiling plane, square gaps in amber and corner-to-corner
-  ones in grey. It starts on because the question it answers — how far apart are
-  these — is the one being asked while a layout is set out, and a measurement
-  you have to switch on is one you do not take; the button is there to get them
-  out of the way. Preview overrules it either way, and the button goes dead and
-  says so rather than looking live and doing nothing. A view flag like Grid and
-  Room: not in the document, the share link or the session.
-
-  **In a group, from the one you clicked.** A click on one member selects the
-  whole group, and the distances are drawn from the member clicked: "suppose
-  there are some models in a group and i click on a model among them, the
-  distance shown is still from the first one". `select` in the store puts the
-  clicked one last in the selection, so it is the anchor (`selectedId`), which
-  is what `three/Dimensions.jsx` measures from. A shift-click does the same.
+- **Measure: a dotted box round what is selected, with its length and
+  breadth** ("we are gonna remove the current measure functionality and the
+  new one will be like, we will select single or multiple models and then
+  click on measure and it will construct a kind of box around it with dotted
+  line and that box will have length and breadth"). `three/MeasureBox.jsx`,
+  `selectionBox` in `lib/measure.js`.
+  - **Select one or more models, then Measure:** a dotted box goes round all
+    of them. Its top is the ceiling and its bottom the lowest thing selected,
+    as drawn, so hanging clouds sit inside it rather than under a rectangle on
+    the ceiling (tried first, it looked like a line through them).
+  - **Length and Breadth** on its bottom edges, "Length 2400 mm" and "Breadth
+    1200 mm": the longer side is the length. Each set by its true size, not
+    the cells it reserves; the box square to the ceiling whatever the sets in
+    it are turned to.
+  - **On, it follows the selection:** select something else and the box goes
+    round that. With nothing selected the button is greyed ("Select one or
+    more models, then Measure …"). Off when the app opens; Preview hides it
+    and greys the button; it steps aside while a piece is turned with the
+    handles. A view flag like Grid and Room: not in the document, the share
+    link or the session.
+  - **What went:** the clear distances from the selected set to its
+    neighbours within 3 m (`gapBetween`, `neighbourGaps`, `MEASURE_RANGE_M`,
+    `MEASURED_KINDS`, `MEASURE_PRODUCTS`, `three/Dimensions.jsx`).
 
   **Preview collapses the sidebar and the presets**, as asked: "in preview
   mode, collapse the sidebar and presets".
@@ -5613,10 +5624,8 @@ picture has two clouds in it.
   - **Turning Preview off** brings them all back as they were. There is no way
     to open them inside Preview: that is what Preview is for.
 
-  **Every product.** It began as baffles only; it now covers every product
-  (`MEASURE_PRODUCTS` in `lib/measure.js`, see *Measure works for every
-  product*, above). A product not in that list would have no button, not a
-  greyed one, and no distances drawn, so no lines are ever stuck on.
+  **Every product.** It began as baffles only; it now covers every product,
+  each by its own size (see *Measure works for every product*, above).
 - **The page is the window; the top bar fits it.** Asked, on a screenshot of
   white under the view in Preview: "check the horizontal and vertical overflow
   and fix".

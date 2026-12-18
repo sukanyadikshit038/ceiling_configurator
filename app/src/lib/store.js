@@ -969,13 +969,11 @@ export const useStore = create((set, get) => ({
    */
   marquee: false,
   showGrid: true,
-  // Distances from the selected set to its neighbours within MEASURE_RANGE_M.
-  //
-  // ON by default, because the question it answers — how far apart are these —
-  // is the one being asked while a layout is being set out, and a measurement
-  // you have to go and switch on is one you do not take. Off is for the moment
-  // you want to LOOK at the ceiling rather than set it out, which is also why
-  // preview suppresses it whatever this says.
+  // Measure: the dotted box round what is selected, with its length and
+  // breadth (three/MeasureBox). It was the gaps from the selected set to its
+  // neighbours, until "we are gonna remove the current measure functionality".
+  // On, it follows the selection; with nothing selected there is nothing to
+  // draw. Preview suppresses it whatever this says.
   //
   // A view flag like the rest of this block: not in the document, not in a
   // share link, not in the session. What is ordered does not change.

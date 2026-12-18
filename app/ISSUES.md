@@ -28815,6 +28815,118 @@ tile's editor still offers only its range and print.
   the baffle" back, the unit "fins", the group without its grid, and the grid
   not drawn for a group.
 
+---
+
+## The person's height, on hover
+
+**Asked:** "on hovering the model, just show its height".
+
+**Change** (`three/ScaleFigure.jsx`, `lib/scaleFigure.js`): hovering the
+person for scale shows one label over her head, **1700 mm**, and nothing else.
+- **The figure:** measured on the file when it loads
+  (`holder.userData.heightM`, 1697 mm), said in millimetres to the nearest 10
+  (`figureHeightLabel`). The stand-in mannequin says 1750 mm.
+- **How the hover is found:** a ray of its own on the canvas (`useHovered`),
+  at most once a frame, against her own meshes (their class's `raycast`; the
+  copy's own is switched off). The scene's pointer events still pass through
+  her, so she takes no click, exactly as before.
+- **When not shown:** while a mouse button is down, so a drag or an orbit
+  passing over her shows nothing, and while she is hidden for the plan
+  picture.
+
+**Checked:**
+- **`verify.mjs`:** 3 new checks: the label's words, the measured height and
+  the label shown only while hovered, the ray of its own (no click, not with a
+  button down, not while hidden, the listener removed).
+
+  6450 passed, 9 failed, the 9 known.
+- **Browser** (`figureHover.mjs`):
+  - Off her, no label; over her, "1700 mm" above her head and nothing else;
+    moved off, gone.
+  - A button held while passing over: nothing.
+  - A click on her selects nothing.
+  - No page errors.
+  - With the scan missing (404), the mannequin says 1750 mm the same way.
+- **Break test**, 6 faults, all caught: the wrong rounding, the height not
+  measured, the label always shown, the person taking clicks, the label
+  during a drag, the listener left behind.
+
+---
+
+## Measure: a dotted box round what is selected, with its length and breadth
+
+**Asked:** "we are changing the measure thing, we are are gonna remove the
+current measure functionality and the new one will be like, we will select
+single or multiple models and then click on measure and it will contrunct a
+kind of box around it with dotted line and that box will have length and
+breadth".
+
+**What went:** the clear gaps from the selected set to its neighbours within
+3 m: `gapBetween`, `neighbourGaps`, `MEASURE_RANGE_M`, `MEASURED_KINDS`,
+`MEASURE_PRODUCTS` and `measuresOn` in `lib/measure.js`, and
+`three/Dimensions.jsx`. Kept: `planRect`, each set's true size in plan, turned
+as it is turned.
+
+**What it is now:**
+- `selectionBox(items, ids, g)` (`lib/measure.js`, pure): the box round the
+  sets named, in metres, its two sides in mm. `length` is the longer, `breadth`
+  the shorter, each with its axis; a square's length lies along x. Null with
+  nothing selected or nothing of it on the ceiling.
+- `three/MeasureBox.jsx`, in the scene where Dimensions was:
+  - A dashed box (`LineDashedMaterial`, depth testing off) round the whole
+    selection. Its top is the ceiling and its bottom the lowest thing
+    selected, as drawn. The bottom is read off the scene when the selection
+    changes, then a few times a second while a model loads, and redrawn only
+    when it moves a millimetre. A set's invisible pick box, fully
+    transparent, is not counted.
+  - "Length … mm" and "Breadth … mm" on the bottom edges, each on the side it
+    measures.
+  - Dashes a deeper amber than the labels, to read on the white background.
+- **First tried flat on the ceiling plane:** round clouds hanging half a metre
+  lower the dotted line looked as if it ran through them, so it became a box.
+- **The button** (`TopBar.jsx`): still a toggle, off when the app opens.
+  - Greyed with nothing selected ("Select one or more models, then Measure: a
+    dotted box round them, with its length and breadth."), and in Preview.
+  - Lit only while it draws. On, it follows the selection: select something
+    else and the box goes round that.
+  - No longer gated per product (`measuresOn`): every product has a true size.
+- The tour's view-buttons step and the Measure tip say what it is now.
+
+**Checked:**
+- **`verify.mjs`:** the gap checks went with what they tested (the gaps
+  section, the range, nearest-first, tile blocks against hanging sets, the
+  anchor drawing from the clicked member). In their place:
+  - the box (one set, several, edge to edge of the outermost, the longer side
+    the length, a square, one deeper than wide, nothing selected, 8 tiles laid
+    4 × 2);
+  - the old code gone;
+  - the switch, the button greyed and lit;
+  - the box's top, bottom and uprights, the pick box left out, dashed;
+  - the labels and their sides;
+  - the tour and the tip;
+  - a mixed box round a cloud, a Fly and a Pebble;
+  - Measure's box round a whole group whichever member was clicked;
+  - stepping aside while a piece is turned.
+
+  6429 passed (fewer than before: the gap checks went), 9 failed, the 9 known.
+- **Browser** (`measureBox.mjs`):
+  - Measure greyed with nothing selected.
+  - One cloud selected and Measure clicked: a dashed box, "Length 677 mm",
+    "Breadth 586 mm", the 600 hexagon's real size across corners and flats.
+  - All three selected: one box round them, 2023 × 1452 mm; its top at the
+    ceiling and its bottom at the lowest cloud (the 700 mm drop).
+  - No old gap lines.
+  - Nothing selected: gone and greyed. Another selected: the box round it.
+  - Preview: gone.
+  - 8 tiles 4 × 2: "Length 2400 mm", "Breadth 1200 mm".
+  - No page errors.
+- **Break test**, 11 faults: 10 caught the first run (the box round the first
+  of the selection only, the union wrong, a box with nothing selected, a flat
+  rectangle, the pick box counted, shown in Preview, the button live with
+  nothing selected, a solid line, the label's words, the old tip back).
+  Missed: "length" always the x side, because every case was longer along x.
+  A deeper-than-wide case was added; caught on the rerun.
+
 ## Process notes
 
 **`app/src` is not in version control.** Thirty-odd source files with no history

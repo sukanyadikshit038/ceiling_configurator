@@ -1,14 +1,15 @@
-// Clear distances between placed sets, for the dimensions the scene draws.
+// What Measure measures: the box round what is selected.
 //
-// EDGE TO EDGE, never centre to centre. A centre-to-centre figure is not a
-// distance anyone sets out from: it changes when a set grows a fin, and it is
-// not what you measure on site with a tape. What is wanted is the clear gap —
-// the air between one set and the next.
+// "we are gonna remove the current measure functionality and the new one will
+// be like, we will select single or multiple models and then click on measure
+// and it will construct a kind of box around it with dotted line and that box
+// will have length and breadth". It was the clear gaps from the selected set
+// to its neighbours within 3 m; that went, whole.
 //
-// Measured off each set's TRUE extent, not its grid footprint. The footprint
-// rounds up to whole cells, so two sets that touch on the grid can still have
-// a few millimetres of reserved space between them, and a dimension that read
-// off the grid would report that gap rather than the real one.
+// Measured off each set's TRUE extent, not its grid footprint (planRect): the
+// footprint rounds up to whole cells and would add reserved space to the size.
+// The box is square to the ceiling — x and z — whatever the sets inside it are
+// turned to.
 //
 // Pure geometry: no three.js, no React, so the numbers can be asserted without
 // a renderer.
@@ -19,28 +20,6 @@ import { cloudExtent } from './clouds.js'
 import { flyExtent } from './fly.js'
 import { pebbleExtent } from './pebble.js'
 import { footprint, footprintCentre } from './grid.js'
-
-/** How far a neighbour may be before it stops being worth dimensioning. */
-export const MEASURE_RANGE_M = 3
-
-/**
- * The products Measure is offered for: EVERY ONE.
- *
- * It was baffles only — "remove measure button everywhere other than when on
- * baffles" — and then: "we have to put distance thing between models for
- * every product type not just baffles". So the button is in the top bar
- * whatever the Product, and the dimensions are drawn for whichever set is
- * selected.
- *
- * Baffles only was also the honest limit of planRect, which knew a baffle's
- * and a tile block's true size and nothing else's. It knows every product's
- * now (MEASURED_KINDS below). Still a list rather than "always": a product
- * added later is measured when it is taught its size, not before.
- */
-export const MEASURE_PRODUCTS = ['baffles', 'tiles', 'clouds', 'fly', 'pebble']
-
-/** Is Measure offered while this product is in the sidebar? */
-export const measuresOn = (type) => MEASURE_PRODUCTS.includes(type)
 
 /**
  * A set's footprint in the plan, in metres: centre, and the size it really is.
@@ -87,98 +66,25 @@ function trueExtent(item) {
 }
 
 /**
- * What measures against what. Everything that HANGS — baffles, clouds, Flies,
- * Pebbles — against every other thing that hangs, whatever its product: the
- * gap between a cloud and the baffle run beside it is the gap that matters.
- * A tile block against tile blocks only: it is part of the ceiling's own
- * plane, and a run of figures from a hanging set to it answers a question
- * nobody asked.
- *
- * A whitelist, as it has always been: a product not in it is not measured,
- * rather than measured as a baffle it is not.
+ * The box round the sets `ids` names, in the plan, in metres: its edges, and
+ * its two sides in millimetres — `length` the longer, `breadth` the shorter
+ * ("that box will have length and breadth"), each with the axis it lies along.
+ * Null when none of them is on the ceiling.
  */
-export const MEASURED_KINDS = { baffles: 'hanging', clouds: 'hanging', fly: 'hanging', pebble: 'hanging', tiles: 'tiles' }
-
-const sign = (v) => (v < 0 ? -1 : 1)
-
-/**
- * The clear gap between two plan rectangles, and where to draw it.
- *
- * Three cases, and they are genuinely different measurements rather than three
- * ways of writing one:
- *
- *   'x'  they overlap along z, so they face each other across a gap in x. The
- *        dimension runs square between the facing edges — a tape measurement.
- *   'z'  the same the other way round.
- *   'diagonal'  they overlap on neither axis, so the nearest points are two
- *        CORNERS. It is a real distance and the shortest one between them, but
- *        it is not square to anything and nobody sets out from it, so it is
- *        labelled as what it is.
- *
- * Returns null when the two overlap in plan, which the placement rules already
- * prevent — a gap of zero between overlapping sets would be a lie either way.
- */
-export function gapBetween(a, b) {
-  const dx = Math.abs(a.cx - b.cx) - (a.w + b.w) / 2
-  const dz = Math.abs(a.cz - b.cz) - (a.d + b.d) / 2
-  if (dx < 0 && dz < 0) return null
-
-  const sx = sign(b.cx - a.cx)
-  const sz = sign(b.cz - a.cz)
-
-  if (dz < 0) {
-    // facing across x; the line sits in the middle of the z they share
-    const lo = Math.max(a.cz - a.d / 2, b.cz - b.d / 2)
-    const hi = Math.min(a.cz + a.d / 2, b.cz + b.d / 2)
-    const z = (lo + hi) / 2
-    return {
-      m: dx,
-      kind: 'x',
-      from: [a.cx + sx * (a.w / 2), z],
-      to: [b.cx - sx * (b.w / 2), z],
-    }
+export function selectionBox(items, ids, g) {
+  const want = new Set(ids ?? [])
+  let minX = Infinity, maxX = -Infinity, minZ = Infinity, maxZ = -Infinity
+  for (const it of items ?? []) {
+    if (!want.has(it.id)) continue
+    const r = planRect(it, g)
+    minX = Math.min(minX, r.cx - r.w / 2); maxX = Math.max(maxX, r.cx + r.w / 2)
+    minZ = Math.min(minZ, r.cz - r.d / 2); maxZ = Math.max(maxZ, r.cz + r.d / 2)
   }
-  if (dx < 0) {
-    const lo = Math.max(a.cx - a.w / 2, b.cx - b.w / 2)
-    const hi = Math.min(a.cx + a.w / 2, b.cx + b.w / 2)
-    const x = (lo + hi) / 2
-    return {
-      m: dz,
-      kind: 'z',
-      from: [x, a.cz + sz * (a.d / 2)],
-      to: [x, b.cz - sz * (b.d / 2)],
-    }
-  }
-  return {
-    m: Math.hypot(dx, dz),
-    kind: 'diagonal',
-    from: [a.cx + sx * (a.w / 2), a.cz + sz * (a.d / 2)],
-    to: [b.cx - sx * (b.w / 2), b.cz - sz * (b.d / 2)],
-  }
-}
-
-/**
- * Every set within range of the selected one, with the gap to each.
- *
- * Within its kind (MEASURED_KINDS): a hanging set to every hanging set,
- * whatever the product; a tile block to tile blocks. Nearest first, so a
- * crowded ceiling reads in the order the eye wants.
- *
- * It was baffle to baffle, stated as "is a baffle" rather than "is not a tile":
- * written the other way it was right until clouds existed, and then it
- * silently sent them to `baffleExtent`, which reads baffle fields a cloud's
- * params do not have. Still a whitelist, for the same reason.
- */
-export function neighbourGaps(item, items, g, range = MEASURE_RANGE_M) {
-  const kind = MEASURED_KINDS[item?.type]
-  if (!kind) return []
-  const me = planRect(item, g)
-  const out = []
-  for (const other of items) {
-    if (other.id === item.id || MEASURED_KINDS[other.type] !== kind) continue
-    const gap = gapBetween(me, planRect(other, g))
-    if (!gap || gap.m > range) continue
-    out.push({ ...gap, id: other.id, mm: Math.round(gap.m * 1000) })
-  }
-  return out.sort((p, q) => p.m - q.m)
+  if (!Number.isFinite(minX)) return null
+  const x = Math.round((maxX - minX) * 1000)
+  const z = Math.round((maxZ - minZ) * 1000)
+  // the longer side is the length; square, the length lies along x
+  const length = z > x ? { mm: z, axis: 'z' } : { mm: x, axis: 'x' }
+  const breadth = z > x ? { mm: x, axis: 'x' } : { mm: z, axis: 'z' }
+  return { minX, maxX, minZ, maxZ, x, z, length, breadth }
 }

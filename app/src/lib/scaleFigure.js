@@ -6,6 +6,12 @@ export const SHOW_SCALE_FIGURE = true
 /** How tall the stand-in mannequin stands, in metres (shown only if the model fails). */
 export const FIGURE_HEIGHT_M = 1.75
 /**
+ * What hovering the person says: "on hovering the model, just show its
+ * height". Her height, in millimetres as every size in the app is, to the
+ * nearest 10 — the scan measures 1697 mm, said "1700 mm".
+ */
+export const figureHeightLabel = (m) => `${Math.round((m * 1000) / 10) * 10} mm`
+/**
  * The person: "I have put a human model in models/human , can you please look
  * at it and try to use it". A scanned figure (RenderPeople's "Mei", posed),
  * one mesh of 30,004 triangles, its colour texture inside the file. Under the

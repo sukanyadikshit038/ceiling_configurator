@@ -13,7 +13,7 @@ import TileSet from './TileSet.jsx'
 import CloudSet from './CloudSet.jsx'
 import FlySet from './FlySet.jsx'
 import PebbleSet from './PebbleSet.jsx'
-import Dimensions from './Dimensions.jsx'
+import MeasureBox from './MeasureBox.jsx'
 import CeilingEdgeHandles from './CeilingEdgeHandles.jsx'
 import CutawayRoom from './CutawayRoom.jsx'
 import ScaleFigure from './ScaleFigure.jsx'
@@ -531,8 +531,8 @@ function Contents({ goal, onPick }) {
           if (it.type === 'pebble') return <PebbleSet key={it.id} item={it} g={g} />
           return <BaffleSet key={it.id} item={it} g={g} />
         })}
-        {/* After the sets, so the figures sit over them rather than under. */}
-        <Dimensions g={g} />
+        {/* After the sets, so the box and its figures sit over them. */}
+        <MeasureBox g={g} />
         {/* An arrow on each edge, to drag the ceiling bigger or smaller. */}
         <CeilingEdgeHandles g={g} />
       </Suspense>
