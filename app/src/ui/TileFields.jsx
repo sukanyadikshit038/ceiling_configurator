@@ -16,7 +16,7 @@ import {
   TILE_SIZES, woodsFor, perforationsFor, drawnPanelMm,
   tileTypeOf, tileGridsFor, tileModelFor, TILE_FIELD, TILE_FILL_MAX, gridLabel, tileCountAllowed, tileCountRule, tileCountRuleText,
   tileCountOk, tileCountWhy, reconcileTile, tilesOnCeiling, DEFAULT_TILE_SIZE,
-  tileQuantity, tileBatch, tileAspect, TILE_QUANTITY_MAX, TILE_COUNT_RULES, tileFirstBlock,
+  tileBatch, tileAspect, TILE_QUANTITY_MAX, TILE_COUNT_RULES, tileFirstBlock,
   tileIsFabric, tileIsPattern, tileIsPerforated, patternsFor, PATTERN_TEX, PHOTO_FAMILIES,
   tileTypesOffered, tileRequired, tileSizesOffered, tileThicknessesOffered, tileRangeMisfit, tileRangeWithdrawn,
   tileBrushRequired, tileCategoriesOffered, tileCategoryMisfit, tileCategoryLabel, tileCategoryOf, arteFamiliesOffered,
@@ -429,23 +429,21 @@ export default function TileFields({ params: p, onChange, brush = false, printOn
   // (TileMinimum); a count not in its multiples is refused, with a note.
   const rule = tileCountRule(p)
   const onCeiling = useStore((s) => tilesOnCeiling(s.items, p.size ?? DEFAULT_TILE_SIZE))
-  // THE QUANTITY, on the brush: the order's total of this size, laid in these
-  // X x Y blocks until it is reached, and no block past it (tileQuantity).
+  // THE QUANTITY, on the brush: how many are being put on (not the
+  // ceiling's), laid in these X x Y blocks, none bigger than it (tileBatch).
   // ASKED, not given — "when i select a size, the quantity and tiles xy
   // fields are coming pre filled, we dont want that": null until chosen, and
   // so is the X x Y (tileBrushRequired)
-  // How many to place NOW — a batch, counted from the tiles up when it was
-  // set — held so the ceiling's total with it may be (tileBatch): "even if
-  // there are 40 on ceiling, u can still place lesser quantities, it should
-  // just be that the total should be eligible".
+  // How many to put on NOW, not the ceiling's: "the quantity on the input
+  // field is NOT the quantity on the ceiling ... the total (value in
+  // quantity field + number on ceiling) should be eligible". Held against the
+  // tiles up now, and laid as often as that allows (tileBatch).
   const batch = tileBatch(p, onCeiling)
   const quantity = batch?.quantity ?? null
   const left = batch?.left ?? 0
   // the least that may go up now, and the step: 8 on an empty ceiling, 8 with
   // 40 of 600 x 600 up, 4 with 40 of 600 x 1200, 1 with 7 of 600 x 600
   const firstNow = tileFirstBlock(rule, onCeiling)
-  // all placed: the same number again, from here
-  const again = quantity == null ? null : tileQuantity(quantity, p.size ?? DEFAULT_TILE_SIZE, onCeiling)
   const xyChosen = p.cols != null && p.rows != null
   const countOk = tileCountAllowed(nx * nz, rule, onCeiling) && (!brush || nx * nz <= left)
   const [refused, setRefused] = useState(null)
@@ -615,7 +613,7 @@ export default function TileFields({ params: p, onChange, brush = false, printOn
           label="Quantity"
           hint={quantity == null ? '—' : `${quantity} tiles`}
           summary={quantity == null ? null : `${quantity}`}
-          help={`How many tiles of this size to place now. Any number, so long as the ceiling's total of this size comes out ${rule.min} at least and in multiples of ${rule.step} — on an empty ceiling ${rule.min}, ${rule.min + rule.step}, ${rule.min + 2 * rule.step} …; a number between is taken up to the next. They are placed in the X × Y blocks below, and placing stops once they are all up. Set it again to place more.`}
+          help={`How many tiles of this size you are putting on — not how many the ceiling has. Any number, so long as it and the tiles of this size already up come to ${rule.min} at least, in multiples of ${rule.step} (on an empty ceiling ${rule.min}, ${rule.min + rule.step}, ${rule.min + 2 * rule.step} …); a number between is taken up to the next. Each click lays the X × Y block below, as often as the total allows.`}
         >
           <div data-tiles-quantity>
             <Stepper
@@ -636,24 +634,8 @@ export default function TileFields({ params: p, onChange, brush = false, printOn
                 ? (onCeiling
                   ? `With the ${onCeiling} up, ${firstNow}, ${firstNow + rule.step}, ${firstNow + 2 * rule.step} … — the total stays in multiples of ${rule.step}.`
                   : `${rule.min} at least, in multiples of ${rule.step}.`)
-                : batch.placed
-                ? (left
-                  ? `${batch.placed} of ${quantity} placed — ${left} more to place.`
-                  : `All ${quantity} placed (${onCeiling} on the ceiling).`)
-                : `Placed in the X × Y blocks below; placing stops at ${quantity}.`}
+                : `${onCeiling} on the ceiling — ${quantity} more makes ${onCeiling + quantity}. Each click lays the X × Y block below.`}
             </span>
-            {/* all of it up: the same number again, from here — the stepper
-                would not take a number it already shows */}
-            {quantity != null && batch.placed > 0 && !left && (
-              <button
-                type="button"
-                data-tiles-quantity-again
-                onClick={() => onChange({ quantity: again })}
-                className="ml-1 font-semibold text-accent hover:underline"
-              >
-                Place {again} more
-              </button>
-            )}
           </Note>
         </Field>
       )}
@@ -701,7 +683,7 @@ export default function TileFields({ params: p, onChange, brush = false, printOn
                   ? { min: tileFirstBlock(rule, onCeiling), max: left, step: rule.step, start: left }
                   : { min: rule.step, max: Math.max(TILE_FILL_MAX, nx, nz) ** 2, step: rule.step }}
                 note={brush
-                  ? (left ? `${left} of the Quantity, ${quantity}, left to place` : `All ${quantity} of the Quantity are placed`)
+                  ? `A block of up to the Quantity, ${quantity} — ${onCeiling} on the ceiling`
                   : null}
                 // what a block measures, under its picture in the modal: off
                 // the module, as the note under this field says it

@@ -32,7 +32,7 @@ export const GENERAL_TIPS = Object.freeze([
   { id: 'g-measure', text: 'Measure shows the clear gap from the selected set to its neighbours.' },
   { id: 'g-preview', text: 'Preview slides the controls away and stops sets taking clicks: the ceiling, clear, to show a client.' },
   { id: 'g-walls', text: 'Walls puts the room round the ceiling: the floor, and the walls facing you.' },
-  { id: 'g-cleanup', text: 'Clean up lines the sets up in neat rows, evenly spaced. Undo puts them back.' },
+  { id: 'g-cleanup', text: 'Arrange lines the sets up in neat rows, evenly spaced. Undo puts them back.' },
   { id: 'g-link', text: 'Copy link makes a link that reopens this ceiling, just as it is.' },
   { id: 'g-download', text: 'Download gives the plan to scale with its bill of materials: an image, a DXF for AutoCAD, or a SketchUp model.' },
   { id: 'g-draft', text: 'Save draft keeps the ceiling in your account, to come back to.' },
@@ -118,8 +118,9 @@ export const FIRST_TIP_MS = [40000, 75000]
 export const TIP_EVERY_MS = [150000, 270000]
 /** A tip due while something else is going on waits this long and looks again. */
 export const TIP_RETRY_MS = 10000
-/** How long a tip stays up, if nobody is pointing at it. */
-export const TIP_SHOWN_MS = 15000
+/** How long a tip stays up, if nobody is pointing at it: 22 s ("keep the
+ * tips for longer, like 7 seconds longer" — it was 15). */
+export const TIP_SHOWN_MS = 22000
 
 /**
  * Is something else going on, so a tip would be in the way: the product

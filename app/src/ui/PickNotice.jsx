@@ -49,6 +49,9 @@ export default function PickNotice() {
   const preview = useStore((s) => s.preview)
   const setPreview = useStore((s) => s.setPreview)
   const spacePan = useStore((s) => s.spacePan)
+  // the Pan button on the right, locked on (setPanLock)
+  const panLock = useStore((s) => s.panLock)
+  const setPanLock = useStore((s) => s.setPanLock)
   const setSpacePan = useStore((s) => s.setSpacePan)
   const placing = useStore((s) => s.tool === 'place')
   // placing a copy taken with Ctrl/Cmd+C, and how many sets it is
@@ -65,13 +68,17 @@ export default function PickNotice() {
   // CEILING TILES: how many of the quantity are up — the order's total of the
   // brush's size, laid in X x Y blocks (lib/tiles tileQuantity). Numbers, so
   // the selectors settle.
-  // (a batch now: how many of the Quantity have gone up since it was set —
-  // tileBatch — as "a/b", a string, so the selector settles)
+  // (how many are up, and what a click lays: the X × Y, or the Quantity
+  // until it is chosen — as "up/lays", a string, so the selector settles. The
+  // Quantity is what is put on, not the ceiling's: nothing is counted down.)
   const tilesSize = useStore((s) => (s.brush.type === 'tiles' && s.brush.params?.size ? s.brush.params.size : null))
   const tileCount = useStore((s) => {
     if (s.brush.type !== 'tiles' || !s.brush.params?.size) return null
-    const b = tileBatch(s.brush.params, tilesOnCeiling(s.items, s.brush.params.size ?? DEFAULT_TILE_SIZE))
-    return b ? `${b.placed}/${b.quantity}` : null
+    const up = tilesOnCeiling(s.items, s.brush.params.size ?? DEFAULT_TILE_SIZE)
+    const b = tileBatch(s.brush.params, up)
+    if (!b) return null
+    const p = s.brush.params
+    return `${up}/${p.cols != null && p.rows != null ? Math.min(p.cols * p.rows, b.quantity) : b.quantity}`
   })
   const [tilesPlaced, tileQty] = tileCount ? tileCount.split('/').map(Number) : [0, null]
   const flyNext = useStore((s) => s.flyNext)
@@ -86,12 +93,14 @@ export default function PickNotice() {
 
   const [kind, text, action, act] = preview
     ? ['preview', 'Preview is on — sets can\'t be hovered, selected or moved.', 'Turn off Preview', () => setPreview(false)]
+    : panLock
+      ? ['space', 'Pan is on — dragging pans the view, and sets can\'t be selected.', 'Turn off', () => setPanLock(false)]
     : spacePan
       ? ['space', 'Space is held — dragging pans the view, and sets can\'t be selected.', 'Release', () => setSpacePan(false)]
       : placing && single
         ? ['place', `Single flies: ${batchPlaced} of ${batchTotal} placed, half of them mirrored — next:`, 'Stop', () => setTool('select')]
         : placing && tilesSize && tileQty
-          ? ['place', `Ceiling tiles: ${tilesPlaced} of ${tileQty} placed — ${tileQty - tilesPlaced ? `${tileQty - tilesPlaced} more` : 'all placed'}. Esc or`, 'Exit Place', () => setTool('select')]
+          ? ['place', `Ceiling tiles: ${tilesPlaced} on the ceiling — a click lays ${tileQty}. Esc or`, 'Exit Place', () => setTool('select')]
         : placing
           ? ['place', 'You\'re in Place mode — press Esc or', 'Exit Place', () => setTool('select')]
           : pasting

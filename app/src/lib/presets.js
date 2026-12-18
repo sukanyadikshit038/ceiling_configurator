@@ -100,6 +100,72 @@ function field(params, g, { gapMm = FIELD_GAP_MM, marginMm = 300,
   return out
 }
 
+/** The row a `field` cell is in, and how many rows the field has — for a vary that runs across them. */
+function fieldRowOf(params, g, cell, { gapMm = FIELD_GAP_MM, marginMm = 300, cells = baffleCells } = {}) {
+  const gap = cellsOfMm(gapMm, g)
+  const margin = cellsOfMm(marginMm, g)
+  const { cj } = cells(params, g.pitch)
+  const usableJ = g.rows - 2 * margin
+  const stepJ = cj + gap
+  const rows = Math.max(1, Math.floor((usableJ + gap) / stepJ))
+  const j0 = margin + Math.floor((usableJ - (rows * cj + (rows - 1) * gap)) / 2)
+  return { r: Math.round((cell[1] - j0) / stepJ), rows }
+}
+
+/**
+ * A grid of SQUARE places, each as big as the set's longer side, centred —
+ * so a set turned a quarter keeps to its own square, for the Woven parquet.
+ * The set is centred in its square, turned or not.
+ */
+function squaresGrid(params, g, { gapMm = 300, marginMm = 300, cells = baffleCells } = {}) {
+  const gap = cellsOfMm(gapMm, g)
+  const margin = cellsOfMm(marginMm, g)
+  const { ci, cj } = cells(params, g.pitch)
+  const side = Math.max(ci, cj)
+  const usableI = g.cols - 2 * margin
+  const usableJ = g.rows - 2 * margin
+  if (side > usableI || side > usableJ) return null
+  const step = side + gap
+  const nI = Math.max(1, Math.floor((usableI + gap) / step))
+  const nJ = Math.max(1, Math.floor((usableJ + gap) / step))
+  const i0 = margin + Math.floor((usableI - (nI * side + (nI - 1) * gap)) / 2)
+  const j0 = margin + Math.floor((usableJ - (nJ * side + (nJ - 1) * gap)) / 2)
+  return { ci, cj, side, step, nI, nJ, i0, j0 }
+}
+
+function squares(params, g, opts = {}) {
+  const q = squaresGrid(params, g, opts)
+  if (!q) return []
+  const { ci, cj, side, step, nI, nJ, i0, j0 } = q
+  const out = []
+  for (let r = 0; r < nJ; r++) {
+    for (let c = 0; c < nI; c++) {
+      const turned = (r + c) % 2 === 1
+      // the footprint's own corner, the set centred in the square
+      const w = turned ? cj : ci
+      const h = turned ? ci : cj
+      out.push([i0 + c * step + Math.floor((side - w) / 2), j0 + r * step + Math.floor((side - h) / 2)])
+    }
+  }
+  return out
+}
+
+/**
+ * Whether a `squares` place is one of the turned ones: the chequer's odd
+ * squares, counted on the same grid squares() lays (a set sits inside its
+ * square, so the square is the corner's floor over the step).
+ */
+function squareParity(params, g, cell, opts = {}) {
+  const q = squaresGrid(params, g, opts)
+  if (!q) return false
+  const c = Math.floor((cell[0] - q.i0) / q.step)
+  const r = Math.floor((cell[1] - q.j0) / q.step)
+  return (r + c) % 2 === 1
+}
+
+/** The Sunset gradient's colours, light to dark: Coloured PET's straw through spice to plum. */
+const SUNSET = ['Straw', 'Old Gold', 'Marigold', 'Latte', 'Marmalade', 'Arabian Spice', 'Pomegranate', 'Plum']
+
 /**
  * A single centred row spanning the ceiling.
  *
@@ -931,6 +997,87 @@ export const PRESETS = [
     arrange: (params, g, { isModel }) =>
       (isModel ? row(params, g, { gapMm: 600, marginMm: 300 }) : centred(params, g)),
   },
+  // THREE TO SHOW — "add better baffle presets, make 3 aesthetic ones be
+  // creative". The bar for baffles is hidden (PRESET_BARS_HIDDEN); these are
+  // `offered`, so it shows them alone. The five above stay defined.
+  {
+    key: 'baffle-ripple',
+    type: 'baffles',
+    offered: true,
+    label: 'Ripple canopy',
+    hint: 'Coloured PET blades rising and falling in a slow wave, each row a beat behind the last',
+    product(g) {
+      const base = {
+        ...defaultBaffleParams(),
+        btype: 'blade', shape: 'standard', thickness: 25, width: 150,
+        length: longestLength('blade', g, 300),
+        family: 'pet-solid', colour: 'Smoke Blue',
+        // open enough between fins for the wave to read from below
+        spacing: 225, drop: 0.45,
+      }
+      return { ...base, count: clamp(Math.round(fitCount(base, g, 300) / 2), 6, 12) }
+    },
+    arrange: (params, g) => field(params, g, { gapMm: 300, marginMm: 300 }),
+    // One full wave across each run's fins, 0.23 to 0.67 m down; each row's
+    // wave a little further on, so the crests run diagonally over the room.
+    vary(params, cell, i, g) {
+      const { r } = fieldRowOf(params, g, cell, { gapMm: 300, marginMm: 300 })
+      const n = Math.max(2, params.count | 0)
+      const finOverrides = {}
+      for (let f = 0; f < n; f++) {
+        finOverrides[f] = { drop: Math.round((0.45 + 0.22 * Math.sin((f / (n - 1)) * Math.PI * 2 + r * 1.1)) * 100) / 100 }
+      }
+      return { ...params, finOverrides }
+    },
+  },
+  {
+    key: 'baffle-sunset',
+    type: 'baffles',
+    offered: true,
+    label: 'Sunset gradient',
+    hint: 'Rows of blades graded straw to plum across the room, like light going down',
+    product(g) {
+      const base = {
+        ...defaultBaffleParams(),
+        btype: 'blade', shape: 'standard', thickness: 25, width: 200,
+        length: longestLength('blade', g, 300),
+        family: 'pet-solid', colour: SUNSET[0],
+        spacing: 100, drop: 0.35,
+      }
+      return { ...base, count: clamp(Math.round(fitCount(base, g, 300) / 5), 3, 6) }
+    },
+    arrange: (params, g) => field(params, g, { gapMm: 250, marginMm: 300 }),
+    // The row's place across the room picks its colour along the palette, so
+    // the whole gradient fits whatever number of rows the room takes.
+    vary(params, cell, i, g) {
+      const { r, rows } = fieldRowOf(params, g, cell, { gapMm: 250, marginMm: 300 })
+      const k = rows > 1 ? Math.round((r / (rows - 1)) * (SUNSET.length - 1)) : 0
+      return { ...params, colour: SUNSET[clamp(k, 0, SUNSET.length - 1)] }
+    },
+  },
+  {
+    key: 'baffle-parquet',
+    type: 'baffles',
+    offered: true,
+    label: 'Woven parquet',
+    hint: 'Square blocks of Wood Classic, every other one turned a quarter — a basketweave overhead',
+    product() {
+      // 1200 long, six fins 225 apart: 1150 across, near enough square that a
+      // block turned a quarter keeps to its square
+      return {
+        ...defaultBaffleParams(),
+        btype: 'vmt', thickness: 25, width: 150, length: 1200,
+        family: 'wood-classic', colour: 'WD-NC-13',
+        spacing: 200, drop: 0.4, count: 6,
+      }
+    },
+    arrange: (params, g) => squares(params, g, { gapMm: 300, marginMm: 300 }),
+    // a chequer of two veneers, the turned ones the second
+    vary(params, cell, i, g) {
+      return { ...params, colour: squareParity(params, g, cell, { gapMm: 300, marginMm: 300 }) ? 'WD-NC-22' : 'WD-NC-13' }
+    },
+    turn: (i, cell, g, params) => (squareParity(params, g, cell, { gapMm: 300, marginMm: 300 }) ? 90 : 0),
+  },
   {
     key: 'perimeter',
     type: 'baffles',
@@ -1290,8 +1437,14 @@ export const presetsFor = (type) => PRESETS.filter((p) => (p.type ?? 'baffles') 
 // Series field, and are not touched.
 export const PRESET_BARS_HIDDEN = Object.freeze(['fly', 'baffles', 'pebble'])
 
-/** The shipped presets the bar offers for this product: none for a hidden bar, else presetsFor. */
-export const presetsShownFor = (type) => (PRESET_BARS_HIDDEN.includes(type) ? [] : presetsFor(type))
+/**
+ * The shipped presets the bar offers for this product: a hidden bar only those
+ * marked `offered` (the baffles' three new ones — "add better baffle presets"),
+ * else presetsFor.
+ */
+export const presetsShownFor = (type) => (PRESET_BARS_HIDDEN.includes(type)
+  ? presetsFor(type).filter((p) => p.offered)
+  : presetsFor(type))
 
 /**
  * Build a preset's placements.
@@ -1325,7 +1478,8 @@ export function buildPreset(key, room, g, brushParams = null) {
     // a model keeps its own materials, so per-placement variation is skipped
     params: !isModel && p.vary ? p.vary(params, cell, i, g) : params,
     cell,
-    // a composition's own half turns (composition()); every other preset lays unturned
-    rot: !isModel && p.turn ? p.turn(i) : 0,
+    // a composition's own half turns (composition()), the Woven parquet's
+    // quarter turns by its square; every other preset lays unturned
+    rot: !isModel && p.turn ? p.turn(i, cell, g, params) : 0,
   }))
 }

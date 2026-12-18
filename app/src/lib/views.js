@@ -126,6 +126,43 @@ export function quarterTurn(offset, sense) {
   return [flat * Math.sin(to), up, flat * Math.cos(to)]
 }
 
+/**
+ * A QUARTER TILT, for the cube's arrow down its right side: "the upper arrow
+ * should rotate horizontally and the bottom arrow should rotate vertically".
+ * Round the horizontal line across the view, through the target, a quarter
+ * DOWN AS SEEN each press (`sense` -1; +1 would go up): from eye level to
+ * straight below, then on under and up to eye level from the far side, then
+ * below again, and back — four presses round to where it began.
+ *
+ * As seen, because the camera keeps its up (Y): a turn carried on round one
+ * fixed axis would hang the view upside down past the pole, and the controls
+ * turn it back over — so a fixed axis goes over the top on one press and
+ * under on the next, never the same way twice. Measured from the view each
+ * time, every press tilts the picture the same way.
+ *
+ * The tilt is squared to the nearest eighth first, as quarterTurn squares the
+ * turn; the heading and the distance stay. Past the pole the camera comes up
+ * the far side, the heading half a turn on. Dead on the pole it is nudged off
+ * it, as Top and Bottom are, so the camera keeps a heading.
+ */
+export function tiltTurn(offset, sense) {
+  const [x, y, z] = offset
+  const r = Math.hypot(x, y, z) || 1e-9
+  const flat = Math.hypot(x, z)
+  let az = flat > r * 1e-6 ? Math.atan2(x, z) : 0
+  const eighth = Math.PI / 4
+  let el = Math.round(Math.atan2(y, flat) / eighth) * eighth + sense * (Math.PI / 2)
+  if (el > Math.PI / 2 + 1e-9) { el = Math.PI - el; az += Math.PI }
+  else if (el < -Math.PI / 2 - 1e-9) { el = -Math.PI - el; az += Math.PI }
+  let fl = r * Math.cos(el)
+  let up = r * Math.sin(el)
+  if (fl < r * 0.02) {
+    fl = r * 0.02
+    up = Math.sign(up || 1) * Math.sqrt(r * r - fl * fl)
+  }
+  return [fl * Math.sin(az), up, fl * Math.cos(az)]
+}
+
 /** How much of what is left of a swing one frame takes: of the angles, and of the distance. */
 export const SWING_TURN = 0.15
 export const SWING_REACH = 0.12

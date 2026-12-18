@@ -147,6 +147,8 @@ export default function App({ startup = null }) {
         return s.undo()
       }
       if (e.key === 'Escape') {
+        // the Pan button, on, goes off first: it is the mode the view is in
+        if (s.panLock) return s.setPanLock(false)
         if (s.focusAsk) return s.cancelFocusAsk()
         if (s.focusId) return s.closeFocus()
         if (fabricsOpen) return setFabricsOpen(false)

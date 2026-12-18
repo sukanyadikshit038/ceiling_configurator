@@ -541,6 +541,82 @@ export function matchFaceUVs(geometry) {
 }
 
 /**
+ * THE EDGE BAND AND THE ENDS, MAPPED AS THE FACES ARE. Reported, with a
+ * picture of the bottom edges of Wood Classic VMT fins circled: "on the edge
+ * band of the baffles, the textures appear distorted". Blade's file maps its
+ * edges with the fin's LENGTH running along v — across the sheet, the grain
+ * turned sideways — and barely any u, so the veneer was drawn across the edge
+ * and squashed. Only the two big faces were matched (matchFaceUVs, "edges and
+ * ends are not our business").
+ *
+ * So a face's own mapping is read off the front face — u per unit of x, v per
+ * unit of y, fitted by least squares — and the thin faces are mapped as a
+ * box-mapped panel's are (boxUV): an EDGE (facing up or down) takes u from x,
+ * exactly as the face does, so the grain runs along it; and v a slice from 0
+ * across its thickness (z) at the face's own rate. An END (facing along x)
+ * takes v from y as the face does, and u a slice from 0 across z at the
+ * face's u rate. trueScaleEdges then re-slices both at the size the fin is
+ * drawn, as it does a Box's (the unit's `uvEdges`). Curved and slanted faces,
+ * and a fin whose thin faces share corners with its big ones, are left as
+ * they are; so is a Box, mapped at build. Returns { edges, ends } changed,
+ * or null.
+ */
+export function matchEdgeUVs(geometry) {
+  if ('uvEdgesMatched' in geometry.userData) return geometry.userData.uvEdgesMatched
+  const done = (r) => { geometry.userData.uvEdgesMatched = r; return r }
+  const pos = geometry.attributes.position
+  const uv = geometry.attributes.uv
+  if (!pos || !uv) return done(null)
+  const index = geometry.index
+  const count = index ? index.count : pos.count
+  const at = (i) => (index ? index.getX(i) : i)
+  const big = new Set()
+  const front = []
+  const edge = new Set()
+  const end = new Set()
+  const a = new THREE.Vector3(); const b = new THREE.Vector3(); const c = new THREE.Vector3()
+  const e1 = new THREE.Vector3(); const e2 = new THREE.Vector3(); const n = new THREE.Vector3()
+  for (let t = 0; t + 2 < count; t += 3) {
+    const tri = [at(t), at(t + 1), at(t + 2)]
+    a.fromBufferAttribute(pos, tri[0]); b.fromBufferAttribute(pos, tri[1]); c.fromBufferAttribute(pos, tri[2])
+    e1.subVectors(b, a); e2.subVectors(c, a); n.crossVectors(e1, e2)
+    const area = n.length()
+    if (area < 1e-12) continue
+    if (Math.abs(n.z) >= area * 0.7) {
+      for (const i of tri) big.add(i)
+      if (n.z > 0) front.push(...tri)
+    } else if (Math.abs(n.y) >= area * 0.9) {
+      for (const i of tri) edge.add(i)
+    } else if (Math.abs(n.x) >= area * 0.9) {
+      for (const i of tri) end.add(i)
+    }
+  }
+  if (front.length < 3 || (!edge.size && !end.size)) return done(null)
+  // welded to the big faces: a corner cannot carry two mappings
+  for (const i of edge) if (big.has(i)) return done(null)
+  for (const i of end) if (big.has(i)) return done(null)
+  // the face's mapping, u = au * x + bu and v = av * y + bv
+  const fit = (xs, ys) => {
+    const m = xs.length
+    let sx = 0; let sy = 0; let sxx = 0; let sxy = 0
+    for (let k = 0; k < m; k++) { sx += xs[k]; sy += ys[k]; sxx += xs[k] * xs[k]; sxy += xs[k] * ys[k] }
+    const d = m * sxx - sx * sx
+    if (Math.abs(d) < 1e-12) return null
+    const s = (m * sxy - sx * sy) / d
+    return [s, (sy - s * sx) / m]
+  }
+  const fu = fit(front.map((i) => pos.getX(i)), front.map((i) => uv.getX(i)))
+  const fv = fit(front.map((i) => pos.getY(i)), front.map((i) => uv.getY(i)))
+  if (!fu || !fv || !fu[0] || !fv[0]) return done(null)
+  let zMin = Infinity
+  for (const i of [...edge, ...end]) zMin = Math.min(zMin, pos.getZ(i))
+  for (const i of edge) uv.setXY(i, fu[0] * pos.getX(i) + fu[1], Math.abs(fv[0]) * (pos.getZ(i) - zMin))
+  for (const i of end) uv.setXY(i, Math.abs(fu[0]) * (pos.getZ(i) - zMin), fv[0] * pos.getY(i) + fv[1])
+  uv.needsUpdate = true
+  return done({ edges: edge.size, ends: end.size })
+}
+
+/**
  * Analyse a normalised model (flat group, metres, top at y = 0, centred).
  *
  * Returns null when nothing in the file looks like a run of fins — a single
@@ -996,7 +1072,8 @@ export const BOX_MAPPED = /^BoxPanel/
  * triangles.
  */
 export function trueScaleEdges(unit, finSize, sizeMm) {
-  if (!BOX_MAPPED.test(unit?.fin?.name ?? '') || !sizeMm || !finSize) return unit.fin.geometry
+  // a Box, mapped at build; or a fin whose edges matchEdgeUVs mapped the same way
+  if (!(BOX_MAPPED.test(unit?.fin?.name ?? '') || unit?.uvEdges) || !sizeMm || !finSize) return unit.fin.geometry
   const key = `${sizeMm.l}|${sizeMm.w}|${sizeMm.h}`
   unit.edgeScaled ??= new Map()
   if (unit.edgeScaled.has(key)) return unit.edgeScaled.get(key)

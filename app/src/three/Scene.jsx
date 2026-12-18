@@ -16,10 +16,12 @@ import PebbleSet from './PebbleSet.jsx'
 import Dimensions from './Dimensions.jsx'
 import CeilingEdgeHandles from './CeilingEdgeHandles.jsx'
 import CutawayRoom from './CutawayRoom.jsx'
+import ScaleFigure from './ScaleFigure.jsx'
+import { SHOW_SCALE_FIGURE } from '../lib/scaleFigure.js'
 import { useStore, useAccent } from '../lib/store.js'
 import { gridOf, footprint, footprintCentre } from '../lib/grid.js'
 import {
-  viewsFor, homeView, frameView, cameraGoal, cubeGoal, shellHidden, HOME_VIEW, CUBE_FACES, quarterTurn,
+  viewsFor, homeView, frameView, cameraGoal, cubeGoal, shellHidden, HOME_VIEW, CUBE_FACES, quarterTurn, tiltTurn,
   CAMERA_FOV, orthoZoomFor, distanceForZoom, lensOf, swingStep, ORTHO_STANDOFF,
 } from '../lib/views.js'
 import { registerPlanShot, shootPlan } from '../lib/sheet.js'
@@ -75,7 +77,8 @@ function CameraRig({ goal, room }) {
       const from = on
         ? new THREE.Vector3(...on.pos).sub(new THREE.Vector3(...on.target))
         : camera.position.clone().sub(target)
-      const next = new THREE.Vector3(...quarterTurn(from.toArray(), goal.turn))
+      // round the vertical (the top arrow), or over the top (the side one)
+      const next = new THREE.Vector3(...(goal.tilt ? tiltTurn(from.toArray(), goal.turn) : quarterTurn(from.toArray(), goal.turn)))
       want.current = { turn: { target: target.toArray(), pos: target.clone().add(next).toArray(), distance: next.length() } }
       return
     }
@@ -518,6 +521,8 @@ function Contents({ goal, onPick }) {
           ? <Room room={room} visible={showRoom} hideCeiling={hideCeiling} hideFloor={hideFloor} />
           : <ProceduralRoom room={room} visible={showRoom} hideCeiling={hideCeiling} hideFloor={hideFloor} />}
         {showWalls && <CutawayRoom room={room} />}
+        {/* a person on the floor, for scale — see ScaleFigure */}
+        {SHOW_SCALE_FIGURE && <ScaleFigure room={room} />}
         <CeilingGrid g={g} />
         {items.map((it) => {
           if (it.type === 'tiles') return <TileSet key={it.id} item={it} g={g} />
@@ -577,8 +582,12 @@ export default function Scene() {
   const home = () => setGoal((was) => ({ n: was.n + 1, dir: null }))
   // +1 clockwise as seen, -1 anticlockwise — see quarterTurn.
   const turn = (sense) => setGoal((was) => ({ n: was.n + 1, dir: null, turn: sense }))
+  // a quarter over or under, round the horizontal — see tiltTurn
+  const tilt = (sense) => setGoal((was) => ({ n: was.n + 1, dir: null, turn: sense, tilt: true }))
   const ortho = useStore((s) => s.ortho)
   const toggle = useStore((s) => s.toggle)
+  const panLock = useStore((s) => s.panLock)
+  const setPanLock = useStore((s) => s.setPanLock)
   return (
     <>
     <Canvas
@@ -634,12 +643,15 @@ export default function Scene() {
         go all the way round. Placed off CUBE_MARGIN's centre (60 px in, 76
         down), outside the cube's 30 px half-width face-on. */}
     <div data-view-turns className="pointer-events-none absolute right-0 top-0 z-[15] h-[110px] w-[80px]">
+      {/* "the upper arrow should rotate horizontally and the bottom arrow
+          should rotate vertically": this one round the vertical, the one
+          down the side round the horizontal (tiltTurn) */}
       <button
         type="button"
         data-view-turn="ccw"
         onClick={() => turn(-1)}
         aria-label="Turn the view a quarter anticlockwise"
-        title="Turn the view a quarter anticlockwise"
+        title="Turn the view a quarter round, horizontally"
         className="group pointer-events-auto absolute right-[30px] top-[10px] h-5 w-7"
       >
         <svg viewBox="0 0 28 20" className="h-full w-full" aria-hidden="true">
@@ -649,10 +661,10 @@ export default function Scene() {
       </button>
       <button
         type="button"
-        data-view-turn="cw"
-        onClick={() => turn(1)}
-        aria-label="Turn the view a quarter clockwise"
-        title="Turn the view a quarter clockwise"
+        data-view-turn="tilt"
+        onClick={() => tilt(-1)}
+        aria-label="Tilt the view a quarter, vertically"
+        title="Tilt the view a quarter over, vertically — eye level, below, the far side, above"
         className="group pointer-events-auto absolute right-[4px] top-[64px] h-7 w-5"
       >
         <svg viewBox="0 0 20 28" className="h-full w-full" aria-hidden="true">
@@ -708,6 +720,32 @@ export default function Scene() {
         as "keep the paint button as a bucket icon on the right side under
         ortho button". See PaintButton. */}
     <PaintButton />
+    {/* PAN, under Paint: "pan tool add to the side as well — so either u
+        can pan by holding right click, holding space, or toggling with the
+        button". Locked on until pressed again or Esc (setPanLock); lit while
+        on. */}
+    <button
+      type="button"
+      data-view-pan
+      onClick={() => setPanLock(!panLock)}
+      aria-pressed={panLock}
+      aria-label={panLock ? 'Pan is on — click to turn it off' : 'Pan the view'}
+      title={panLock
+        ? 'Pan is on: dragging moves the view. Click again or press Esc to stop.'
+        : 'Pan: dragging moves the view, until clicked again or Esc. (Holding Space or the right mouse button pans too.)'}
+      className={`pointer-events-auto flex h-8 w-8 items-center justify-center rounded-md border shadow-sm transition-colors ${
+        panLock
+          ? 'border-accent bg-accent text-on-accent'
+          : 'border-line bg-surface/90 text-txt-2 hover:border-accent hover:text-accent'
+      }`}
+    >
+      <svg viewBox="0 0 16 16" className="h-4 w-4" aria-hidden="true" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" strokeLinejoin="round">
+        <path d="M5.5 8.5V3.8a1 1 0 0 1 2 0V7.5" />
+        <path d="M7.5 7V2.8a1 1 0 0 1 2 0V7" />
+        <path d="M9.5 7.2V3.8a1 1 0 0 1 2 0v4.4" />
+        <path d="M11.5 6.2a1 1 0 0 1 2 0V9.5a5 5 0 0 1-5 5h-.6a4.4 4.4 0 0 1-3.6-1.9L2.2 9.6a1 1 0 0 1 1.6-1.2l1.7 1.9" />
+      </svg>
+    </button>
     </div>
     </>
   )

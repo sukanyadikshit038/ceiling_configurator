@@ -261,8 +261,8 @@ export function tileCountRuleText(p, onCeiling = 0, n = null, batch = null) {
   if (n != null && b && Number.isFinite(onCeiling) && onCeiling + n > b.total) {
     const left = Math.min(b.quantity, tilesLeft(b.total, onCeiling))
     return left
-      ? `only ${left} more of the quantity, ${b.quantity}, to place — make the block ${left} or fewer`
-      : `the quantity, ${b.quantity}, is placed — set a quantity again to place more`
+      ? `more than the quantity, ${b.quantity}, allows — make the block ${left} or fewer`
+      : `the quantity, ${b.quantity}, is used up — raise it to place more`
   }
   const first = tileFirstBlock(rule, onCeiling)
   const series = [first, first + rule.step, first + 2 * rule.step].join(', ')
@@ -337,20 +337,23 @@ export function tileQuantity(q, size = DEFAULT_TILE_SIZE, from = 0) {
 }
 
 /**
- * THE BRUSH'S BATCH: { quantity, from, placed, left, total } — or null before
- * a Quantity is chosen. `quantityFrom` is how many of its size were up when it
- * was set (the store keeps it); what has gone up since counts as placed, and
- * `total` is where the ceiling stops — what the count rules and the block's
- * fit are held to. Tiles deleted below where it started count from there.
+ * THE QUANTITY, AGAINST THE CEILING AS IT IS NOW: { quantity, left, total } —
+ * or null before one is chosen. "the quantity on the input field is NOT the
+ * quantity on the ceiling, it just what the user is deciding to put on the
+ * screen. it doesnt matter how much quantity is on the ceiling ... the
+ * total (value in quantity field + number on ceiling) should be eligible".
+ * So nothing is counted down: every placement may lay up to the Quantity,
+ * again and again, the Quantity held so that it and the tiles up now make a
+ * total that may be (tileQuantity). `total`, the ceiling with this placement
+ * on it, is what the count rules and the block's fit are held to; `left` is
+ * the Quantity itself. (It was a batch, counted down as it went up, with
+ * "Place 16 more" to start another: "it actually can place 8 more, idk why
+ * this shows it".)
  */
 export function tileBatch(p, onCeiling = 0) {
   if (p?.quantity == null) return null
-  const size = p.size ?? DEFAULT_TILE_SIZE
-  const set = Number.isFinite(p.quantityFrom) ? p.quantityFrom : 0
-  const quantity = tileQuantity(p.quantity, size, set)
-  const from = Math.min(set, onCeiling)
-  const placed = Math.max(0, Math.min(quantity, onCeiling - from))
-  return { quantity, from, placed, left: quantity - placed, total: from + quantity }
+  const quantity = tileQuantity(p.quantity, p.size ?? DEFAULT_TILE_SIZE, onCeiling)
+  return { quantity, left: quantity, total: onCeiling + quantity }
 }
 
 /**
@@ -2409,10 +2412,12 @@ export function reconcileTile(p = {}) {
     drop: Math.min(TILE_DROP.max, Math.max(TILE_DROP.min,
       Number.isFinite(p.drop) ? p.drop : TILE_DROP.default)),
     rot: p.rot ?? 0,
-    // the brush's quantity, held so the ceiling's total with it may be — from
-    // the tiles up when it was set (quantityFrom); none on a placed block
-    quantity: p.quantity == null ? null : tileQuantity(p.quantity, size ?? DEFAULT_TILE_SIZE, p.quantityFrom ?? 0),
-    quantityFrom: p.quantity == null ? null : (Number.isFinite(p.quantityFrom) ? p.quantityFrom : 0),
+    // the brush's quantity, a whole number; none on a placed block. Held to
+    // the count rule against the ceiling as it is (tileBatch, and the store
+    // as it is set), not here: a spec does not know the ceiling, and holding
+    // it against an empty one would make a 4 meant for 4 up an 8.
+    quantity: p.quantity == null ? null
+      : Math.min(TILE_QUANTITY_MAX, Math.max(1, Math.round(Number(p.quantity)) || 1)),
   }
 }
 

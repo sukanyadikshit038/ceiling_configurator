@@ -24,6 +24,7 @@ import { useStore, useAccent, bomHighlightOf } from '../lib/store.js'
 import EditChip from './EditChip.jsx'
 import Hairline from './Hairline.jsx'
 import TurnHandles, { overTurnHandle, CLASH_COLOUR } from './TurnHandles.jsx'
+import { registerPieces } from './pieceRegistry.js'
 import { paintDown, paintCursor, painting } from './paintPointer.js'
 import { isLeft } from './pointer.js'
 import { BoxOutline, BOM_HIGHLIGHT } from './Outline.jsx'
@@ -200,6 +201,12 @@ export default function PebbleSet({ item, g }) {
   const clashing = useStore((s) => (s.turnClash?.id === item.id ? s.turnClash.index : null))
   const model = usePebble(item.params.model)
   const parts = usePebbleParts(model)
+
+  // Its pieces, for a turn stepped or typed in the sidebar to be tested as a
+  // dragged one is (three/pieceRegistry) — this canvas's scene only.
+  const scene = useThree((s) => s.scene)
+  useEffect(() => (parts?.object && parts.pivots ? registerPieces(item.id, { scene, host: parts.object, pivots: parts.pivots }) : undefined),
+    [item.id, parts, scene])
   // The pebble under the pointer while painting — what a left click paints.
   const [paintOver, setPaintOver] = useState(null)
   const inner = useRef(null)

@@ -469,6 +469,11 @@ export default function LeftPanel() {
           them, which is why it is its own panel and not a copy per product. */}
       <CeilingZone />
 
+      {/* THE BACKGROUND, JUST UNDER THE CEILING'S SIZE: "background color
+          option should show just under the ceiling dimensions". It was after
+          the product's fields, and only once they were all answered. */}
+      <BackgroundPanel />
+
       {/* NO PRODUCT SECTION. The product is chosen over the canvas's top-right
           corner now, above the view cube — see ProductSwitcher, which replaced
           the Product dropdown that stood here ("the product selector button
@@ -588,7 +593,6 @@ export default function LeftPanel() {
           for when Tool is not behind it. */}
       {canPlaceYet && (
       <>
-      <BackgroundPanel />
 
       {/* THE TOOL SECTION, LAST. Asked for as "place tool section at the
           bottom", and decided with the user: at the end of the list rather

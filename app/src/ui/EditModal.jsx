@@ -51,7 +51,7 @@
 // Focus closes this and opens one of those, so the two are never both up.
 
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
-import { useStore, ISOLATE_OFFERED } from '../lib/store.js'
+import { useStore, ISOLATE_OFFERED, isTileGroup } from '../lib/store.js'
 import { itemLabel, footprintLabel } from '../lib/itemLabel.js'
 import { gridOf } from '../lib/grid.js'
 import SetEditor from './SetEditor.jsx'
@@ -84,6 +84,20 @@ export function GroupTag({ item }) {
   const removeFromGroup = useStore((s) => s.removeFromGroup)
   const group = groups.find((gr) => gr.id === item.groupId)
   if (!group) return null
+  // A TILE GROUP's tile is edited here, alone, but stays in it — no way out,
+  // and deleted only with the rest (isTileGroup in the store)
+  if (group.tiles) {
+    return (
+      <div data-tile-group-tag className="rounded-md border border-line bg-fill p-2 text-[11px] text-txt-3">
+        One of <button
+          type="button"
+          onClick={() => selectGroup(group.id)}
+          className="font-medium text-accent hover:underline"
+        >{group.name}</button>. Edit this tile here; the tiles placed together
+        are deleted together.
+      </div>
+    )
+  }
   return (
     <div className="rounded-md border border-line bg-fill p-2">
       <div className="text-[11px] text-txt-3">
@@ -171,6 +185,7 @@ function EditDialog({ item }) {
   const update = useStore((s) => s.update)
   const duplicate = useStore((s) => s.duplicate)
   const remove = useStore((s) => s.remove)
+  const inTileGroup = useStore((s) => isTileGroup(s.groups, s.items.find((i) => i.id === s.editId)?.groupId))
   const askFocus = useStore((s) => s.askFocus)
   // The room, not grid(): room() is cached and grid() is a fresh object every
   // call, which a selector would take for a change on every store write.
@@ -500,7 +515,16 @@ function EditDialog({ item }) {
                 >
                   Duplicate
                 </Button>
-                <Button variant="danger" className="h-8" onClick={() => remove(item.id)}>Delete</Button>
+                {/* one tile of a tile group is not deleted alone */}
+                <Button
+                  variant="danger" className="h-8"
+                  data-edit-delete
+                  disabled={inTileGroup}
+                  title={inTileGroup ? 'Tiles placed together are deleted together — select the group to delete it' : undefined}
+                  onClick={() => remove(item.id)}
+                >
+                  Delete
+                </Button>
               </div>
               {turnRefused && (
                 <p data-edit-turn-refused className="text-[11px] leading-snug text-red-500">

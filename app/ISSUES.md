@@ -28035,6 +28035,351 @@ empty Presets area was just blank. The picture drew every cell square.
   - the fabric not zoomable;
   - "Place more" re-setting the old number.
 
+---
+
+## Tips up longer; tiles placed as a group; Fly / Pebble + / − kept off the hardware
+
+**Asked:**
+1. "keep the tips for longer, like 7 seconds longer".
+2. "when putting multiple tiles, put them as a group, and u cannot delete any
+   individual time from it, but yes u can still edit the individual tiles".
+3. "in fly pebble, when we do rotate the indidiual fly pebble from + -
+   buttons, it is hotting the hardware sometimes, its not hitting when we do
+   it from handle".
+
+**Cause of 3:** the clash test ran only while a turn handle was dragged. An
+angle from the boxes, stepped with + / − or typed, was taken as it was. That
+was by design at first ("Typed angles are not tested").
+
+**Change:**
+- **Tips:** `TIP_SHOWN_MS` is 22 s (was 15 s).
+- **Tile groups** (`lib/store.js`):
+  - A placed block's tiles land with `landAsGroup(…, { tiles: true })`,
+    named "Tiles C × R"; so does an old saved block split when one tile
+    changes range.
+  - `remove` and `removeMany` keep any tile group only partly asked for, go
+    ahead with the rest, and say why in the bar (`TILE_GROUP_SAID`).
+  - `ungroup`, `removeFromGroup` and `groupSelected` refuse a tile group.
+  - `toJSON` and `keepGroups` keep the mark.
+  - The bar and the group panel show no Ungroup for one; the editor shows
+    no "Take out of …" and turns its Delete off for one tile, saying the
+    tiles placed together are deleted together.
+  - Editing a tile alone is as before.
+- **Turns from the boxes** (`ui/PieceTurnFields.jsx`):
+  - Each Fly and Pebble set registers its model, pivots and scene in
+    `three/pieceRegistry.js`.
+  - The boxes ask `turnTouches(item, index, turn, start)`, the handles'
+    own `clashTest`, from where the piece is now.
+  - A step or angle that would touch is not taken, and the box says so in
+    red.
+
+**Checked:**
+- **`verify.mjs`:**
+  - 18 older checks updated. They expected loose tiles, single tiles
+    deleted, 15 s, and the old turn code; where a test needed loose tiles it
+    now frees them first, as a ceiling saved before this would have them.
+  - A new section, 10 assertions: the tip time; a tile group edited one tile
+    at a time, deleted whole, saved and read back; a single tile is no
+    group; the controls.
+  - **The turn check in a real three.js scene:** a piece and a rod set where
+    a quarter spin takes it. One direction is refused, the other and level
+    are clear, and a set not drawn is taken as before.
+
+  6284 passed, 9 failed, the 9 known.
+- **Browser** (`tileGroupTurn.mjs`):
+  - **Tiles:** a 2 × 4 lands as "Tiles 2 × 4" with no Ungroup. One tile
+    Alt-clicked and Delete pressed: nothing goes, and the bar says why. Its
+    editor says it is one of the group, with Delete off. It is edited alone
+    and stays in the group. The whole group selected and deleted: all 8 go.
+  - **Turns, with real Pebble and Fly models:** stepping pieces with
+    + / −, the step that would touch is refused. "Tilt X 10° would touch the
+    hardware or another wing — it stays at 5°" on a Fly 4.
+  - No page errors.
+- **Break test:** 11 faults, all caught:
+  - the tips back to 15 s;
+  - tiles landing loose;
+  - part of a tile group deleted, or one tile let go by `remove`;
+  - a tile group ungrouped, or saved without its mark;
+  - the boxes turning unchecked;
+  - the registry never saying "touching";
+  - a Pebble set not registered;
+  - the editor's Delete on for a tile;
+  - the bar offering Ungroup.
+
+  Two were missed at first. A new check crashed where it should have
+  failed, and the registration check didn't look at the condition around
+  the call. Both checks were fixed.
+
+---
+
+## The tiles' Quantity is what is put on, not counted down
+
+**Reported**, with a picture: 16 tiles up, Quantity 8, a 1 × 8; the field
+said "All 8 placed (16 on the ceiling). Place 8 more", and the X × Y said
+"8 tiles can't be placed: the quantity, 8, is placed". "it actually can
+place 8 more, idk why this shows it." Then: "the quantity on the input
+field is NOT the quantity on the ceiling, it just what the user is deciding
+to put on the screen. it doesnt matter how much quantity is on the ceiling,
+u get it? the total (value in quanitity field + number on ceiling) should
+be eligible".
+
+**Cause:** the Quantity had been made a batch, counted down from where it
+was set (`quantityFrom`). Once 8 had gone up, nothing more could, until
+"Place 8 more".
+
+**Change:**
+- `tileBatch(p, onCeiling)` is `{ quantity, left: quantity, total: onCeiling + quantity }`,
+  with the Quantity held against the ceiling as it is now.
+  - Nothing is counted down, and `quantityFrom` is gone.
+  - Each click may lay the X × Y block, no bigger than the Quantity, as
+    often as the total allows.
+- The store holds a Quantity as it is set, against the tiles up. The spec
+  (`reconcileTile`) only makes it a whole number, since it can't know the
+  ceiling.
+- **The field** says "16 on the ceiling — 8 more makes 24. Each click lays
+  the X × Y block below." The "All N placed" note and the "Place N more"
+  button are gone.
+- **The canvas notice** says "Ceiling tiles: 40 on the ceiling — a click
+  lays 8".
+- **The X × Y modal** says "A block of up to the Quantity, 8 — 40 on the
+  ceiling".
+
+**Checked:**
+- **`verify.mjs`:** the Quantity section rewritten, 11 checks in all.
+  - The picture's case: 16 up, a 1 × 8 laid three times to 40, still ready.
+  - A block past the Quantity says why.
+  - With 7 up, 8 is held to 9; placed, the field holds it to 16.
+  - The spec keeps the number as typed.
+
+  6284 passed, 9 failed, the 9 known.
+- **Browser** (`qnow.mjs`):
+  - 16 up, Quantity 8, a 1 × 8: the field says "16 on the ceiling — 8 more
+    makes 24", with no warning and no "Place 8 more".
+  - It went down three times, to 40. The field then said "40 on the
+    ceiling — 8 more makes 48", the canvas "a click lays 8", and the X × Y
+    offered blocks of 8.
+  - No page errors.
+- **Break test:**
+  - **Caught:** the Quantity counted as the ceiling's total again (16
+    failures, the picture's case among them); held against an empty
+    ceiling; held by the spec; taken unheld by the store.
+  - **"Nothing may go at all":** verify stops with an error instead of a
+    count, because older tests assume a tile placement worked. One of them
+    is now guarded.
+  - **Held against an empty ceiling** was missed at first: the checks used
+    numbers that come out the same either way (9 with 16 up). Two that
+    differ were added: 1 with 7 up, and 4 of 600 × 1200 with 4 up.
+
+---
+
+## A Pan button; Wood Classic grain varied fin to fin; fabric zoom (already in)
+
+**Asked:**
+1. "pan tool add to the side as well- so either u can pan by holdring right
+   click, holding space, or toggling with the button".
+2. "the fabric is desinger textile needs to have a zoomed in popup too if not
+   done already".
+3. and 4. "we have to randomize … for wooden textures on baffle, we need a
+   little vareity, their grain looks all the same right now … randomize the
+   grain, when u are wrappign textures in baffles, try wrapping it
+   differently each time, the direction of the grains or the angle should
+   not change".
+
+**2 was already done:** the Designer Textile fabric swatches zoom on hover
+since the change before last (the shared picker, so baffles, clouds and
+tiles), and the Fly's and Pebble's shades already did. It isn't on the live
+site yet, which still runs the deployed build.
+
+**Change:**
+- **Pan** (`three/Scene.jsx`, store):
+  - A hand button under the paint bucket. It sets `panLock`.
+  - `spacePan` (what every set and the grid already obey) is now Space held
+    (`spaceHeld`) or the lock, so letting Space go doesn't end a locked pan.
+  - Esc turns the lock off first; so does taking up a tool.
+  - The canvas notice says "Pan is on — … Turn off".
+- **Grain** (`lib/baffle.js`):
+  - `finGrainCut(seed, finIndex, repX, repY)` gives each Wood Classic fin
+    its own strip across the sheet and shift along it. It is seeded,
+    inside the sheet, and changes offsets only.
+  - `grainSeed(item.id)` is passed from `BaffleSet` and `FocusView` through
+    `useBaffleGroup` to both a parametric run (`buildBaffleSet`) and a
+    model run (`finishMaterial`).
+  - Only a family of kind `wood` varies; Concrete, Univic Strip and textiles
+    keep FIN_CUT's middle strip.
+
+**Checked:**
+- **`verify.mjs`:**
+  - 3 older checks moved to the new code.
+  - A new section, 4 assertions:
+    - the pan lock against Space, Esc and tools;
+    - the button, Esc and the notice;
+    - the cut's variety, stability, bounds and seeding;
+    - offsets only, veneer only, wired through both kinds of run.
+
+  6288 passed, 9 failed, the 9 known.
+- **Browser** (`panGrain.mjs`):
+  - **Pan:** the button locks pan (lit, "Pan is on", the grab cursor), and
+    a left drag pans. Space pressed and released leaves it on. Esc turns it
+    off, and so do two clicks.
+  - **Grain, on real Wood Classic (the VMT field preset):** 8 fins, 8
+    different strips, with the same repeat and no rotation on every fin.
+    6 sets, each different, and each fin keeps its cut when redrawn after a
+    height change.
+  - No page errors.
+- **Break test:** 7 faults, all caught:
+  - the grain never varied;
+  - a run's veneer not seeded;
+  - the set's id not passed;
+  - the cut off the sheet's edge;
+  - Space let go ending a locked pan;
+  - Esc leaving it on;
+  - the button doing nothing.
+
+  "Never varied" was missed at first: the checks covered the cut and its
+  wiring but not the line that uses it. A check for that line was added.
+
+---
+
+## The cube's side arrow tilts; Background under the ceiling; no Fill; the edge band; three baffle presets
+
+**Asked:**
+1. "in the angle cube on the top right, the upper arrow should rotate
+   horizontally and the bottom arrow should rotate vertically".
+2. "background color option should show just under the ceiling dimensions".
+3. "on the edge band of the baffles, the textures appear distorted", with a
+   picture of the bottom edges of Wood Classic VMT fins circled.
+4. "remove fill the rest and whole ceilign buttons".
+5. "add better baffle presets, make 3 aesthetic ones be creative".
+
+**Change:**
+1. **Arrows:** the top one still turns the view a quarter round the
+   vertical. The side one now tilts it: `tiltTurn`, a quarter down as seen
+   each press (eye level, straight below, the far side's eye level, below,
+   back).
+   - A turn round one fixed room axis was tried first, so that presses
+     would carry on over the top.
+   - The browser showed it going over on one press and under the next,
+     because the controls keep the view upright past the pole. It was
+     reverted.
+2. **Background** is rendered just under Ceiling zone, outside the gate that
+   waits for the product's answers.
+3. **Edge band:**
+   - **Cause:** Blade's file maps its bottom and top edges with the fin's
+     length along v, across the sheet, and almost no u. The veneer was drawn
+     sideways across the edge and squashed.
+   - **Fix:** `matchEdgeUVs` (on load) fits the front face's mapping and
+     maps the edges and ends as a Box's are: along the fin, plus a slice
+     across. `trueScaleEdges` re-slices them at the drawn size (it ran for a
+     Box only before).
+   - **Found while testing:** the first version continued the face's row
+     onto the edge. The Box's rate check caught that it put the top and
+     bottom at different heights of the map, at the model's rate rather
+     than the drawn one. The Box convention fixed both.
+4. **Fill buttons:** hidden by `SHOW_FILL = false` in `ui/FillButtons.jsx`;
+   the fill is kept.
+5. **Presets:** Ripple canopy, Sunset gradient and Woven parquet
+   (`lib/presets.js`), marked `offered`. A hidden bar shows those alone, so
+   the baffles' bar shows these three, and the old five stay defined.
+   - `buildPreset` hands `turn` the cell too, for the parquet's chequer.
+   - The Ripple first had its fins 125 mm apart. Its wave didn't read from
+     below, so it was opened to 225 mm with a deeper wave.
+
+**Checked:**
+- **`verify.mjs`:**
+  - A new section, 10 assertions:
+    - the tilt's path and squaring;
+    - the Fill switch;
+    - Blade's edges mapped on load, and at 2400 × 150 and 1200 × 300 every
+      thin face at the faces' rate along and across;
+    - the three presets placed whole on a 9 m ceiling: the ripple's wave
+      and rows, the sunset's order, the parquet's chequer.
+  - 9 older checks moved: the arrows, the gate order, the preset counts and
+    bar, the carousel filter, a Blade run's geometry (now its drawn-size
+    copy).
+
+  6387 passed, 9 failed, the 9 known.
+- **Browser** (`five.mjs`, `edgeUV.mjs`):
+  - Background sits second in the sidebar before anything is chosen.
+  - No Fill button for any product.
+  - The top arrow moves the azimuth a quarter, the tilt kept. The side
+    arrow moves the elevation a quarter each press.
+  - The baffles' bar shows the three, each placed whole. The ripple's
+    drops differ row to row, the sunset runs through four or more colours,
+    and the parquet has both 0 and 90 in two veneers.
+  - A real VMT fin's edges now run along the fin, u 0–0.5 as its faces;
+    before, they ran 0.4955–0.5045 with v across.
+  - Close-up and preset screenshots looked over. No page errors.
+- **Break test:** 11 faults, all caught:
+  - the side arrow turning round instead;
+  - the tilt stopping at the pole;
+  - Background back below the form;
+  - Fill shown;
+  - Blade's edges not mapped, not re-sliced at the drawn size, or smeared
+    as one row;
+  - the new presets not offered;
+  - the ripple flat, the parquet unturned, the sunset one colour.
+
+---
+
+## Wood ascending; Measure off to start; Arrange; a person for scale
+
+**Asked:**
+1. "put the swatches for wooden in baffles in ascending order".
+2. "make the measurement off by default".
+3. "Clean up is the wrong term to use - use something like organise,
+   arrange, assemble".
+4. "Add a person at the floor for scale just to see how it looks".
+
+**Change:**
+1. **Wood order:** VMT's eight Wood Classic codes are ascending in
+   `swatchCodes` (07, 12, 13, 21, 22, 33, 34, 36), and `baffleSwatches` sorts
+   any wood family by code (`woodAscending`). A VMT saved in another wood now
+   falls back to WD-NC-07, the first.
+2. **Measure:** `showMeasures` starts `false`. It is in no session or
+   document, so every load opens with it off.
+3. **Arrange:** the button reads "Arrange", and its message "Arranged N sets
+   into M rows". The tip and the walkthrough say Arrange; `cleanUp` and
+   `data-cleanup` stay underneath.
+4. **A person:**
+   - `three/ScaleFigure.jsx`, a 1.75 m grey mannequin of capsules and a
+     sphere, on the floor. It takes no click and is `planHide`, out of the
+     plan picture.
+   - `lib/scaleFigure.js` places it (`figurePlace`) a metre in from the
+     (minX, minZ) corner, facing the middle.
+   - It stood by the other corner first. Home stands at eye level by
+     (maxX, maxZ) and looks up across the ceiling, so it was out of the
+     picture; by the far corner it stands under the ceiling, in view.
+
+**Checked:**
+- **`verify.mjs`:**
+  - 8 older checks moved: Measure starting on, the VMT order and fallback,
+    the Clean up label, the switch kept as left.
+  - A new section, 5 assertions:
+    - wood ascending, VMT's and a whole family's;
+    - Measure off on load;
+    - Arrange everywhere, Clean up nowhere;
+    - the person's place, height and facing, shown;
+    - out of clicks and the plan picture, nearer in on a small ceiling.
+
+  6392 passed, 9 failed, the 9 known.
+- **Browser** (`person.mjs`):
+  - On load Measure is off, and the button says Arrange.
+  - The person stands from 0 to 1.75 m inside the zone, flagged `planHide`,
+    and a click on it selects nothing.
+  - The VMT Colour step's swatches, picked in turn, give WD-NC-07 through
+    WD-NC-36 ascending.
+  - The Home screenshot shows the person under the far side of the
+    ceiling. No page errors.
+- **Break test:** 8 faults.
+  - **Caught:**
+    - Measure on to start;
+    - the button saying Clean up;
+    - the wood sort removed (after adding a check on that line);
+    - no person; the person clickable, in the plan picture, or by the
+      camera's corner.
+  - **Not caught, and can't be:** the VMT list put back in the sheet's
+    order. The sort puts it right again, so nothing changes on screen.
+
 ## Process notes
 
 **`app/src` is not in version control.** Thirty-odd source files with no history

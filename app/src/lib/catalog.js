@@ -558,7 +558,9 @@ export const BAFFLE_TYPES = {
     // ITS WOOD CLASSIC IS THE SHEET'S EIGHT, in the sheet's order:
     // WD-NC-12, 34, 36, 21, 13, 07, 22, 33 — not the family's 37. See
     // baffleSwatches.
-    swatchCodes: { 'wood-classic': ['WD-NC-12', 'WD-NC-34', 'WD-NC-36', 'WD-NC-21', 'WD-NC-13', 'WD-NC-07', 'WD-NC-22', 'WD-NC-33'] },
+    // (in ASCENDING order now: "put the swatches for wooden in baffles in
+    // ascending order" — they were in the sheet's order, 12, 34, 36, 21 …)
+    swatchCodes: { 'wood-classic': ['WD-NC-07', 'WD-NC-12', 'WD-NC-13', 'WD-NC-21', 'WD-NC-22', 'WD-NC-33', 'WD-NC-34', 'WD-NC-36'] },
     // WOOD CLASSIC ALONE, those eight: "vmt will only have the wood finished
     // in the series like in the excel". Designer Textiles and Concrete were
     // kept as extras at first; not any more. Signature Ombré went before them
@@ -986,9 +988,14 @@ export const baffleFamilyLabel = (btype, family) =>
 export function baffleSwatches(btype, family, userFabrics = []) {
   const all = familySwatches(family, userFabrics)
   const only = BAFFLE_TYPES[btype]?.swatchCodes?.[family]
-  if (!only) return all
-  return only.map((code) => all.find((s) => s.code === code)).filter(Boolean)
+  const list = only ? only.map((code) => all.find((s) => s.code === code)).filter(Boolean) : all
+  // A WOOD in ascending order of its code, whichever type offers it: "put the
+  // swatches for wooden in baffles in ascending order"
+  return COLOUR_FAMILIES[family]?.kind === 'wood' ? woodAscending(list) : list
 }
+
+/** Wood swatches by their code, ascending: WD-NC-07, WD-NC-12, WD-NC-13 … */
+export const woodAscending = (list) => [...list].sort((a, b) => String(a.code).localeCompare(String(b.code), undefined, { numeric: true }))
 
 /** A baffle thickness as its type names it: "25 mm HD", or just "25 mm". */
 export const baffleThicknessLabel = (btype, t) => BAFFLE_TYPES[btype]?.thicknessLabels?.[t] ?? `${t} mm`

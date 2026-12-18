@@ -32,6 +32,7 @@ import { useStore, useAccent, bomHighlightOf } from '../lib/store.js'
 import EditChip from './EditChip.jsx'
 import Hairline from './Hairline.jsx'
 import TurnHandles, { overTurnHandle, CLASH_COLOUR } from './TurnHandles.jsx'
+import { registerPieces } from './pieceRegistry.js'
 import { paintDown, paintCursor, painting } from './paintPointer.js'
 import { isLeft } from './pointer.js'
 import { BoxOutline, BOM_HIGHLIGHT } from './Outline.jsx'
@@ -71,6 +72,12 @@ export default function FlySet({ item, g }) {
   const lit = useStore((s) => bomHighlightOf(s.items, s.bomHighlight).get(item.id) ?? null)
   const model = useFly(item.params.size, item.params.mirrored)
   const parts = useFlyParts(model)
+
+  // Its pieces, for a turn stepped or typed in the sidebar to be tested as a
+  // dragged one is (three/pieceRegistry) — this canvas's scene only.
+  const sceneOf = useThree((s) => s.scene)
+  useEffect(() => (parts?.object && parts.pivots ? registerPieces(item.id, { scene: sceneOf, host: parts.object, pivots: parts.pivots }) : undefined),
+    [item.id, parts, sceneOf])
   useFlyFinish(parts, model, item.params)
   // The wing chosen in the editor's plan of this Fly, if it is this one — the
   // store's part pick, shared with the Pebble's.

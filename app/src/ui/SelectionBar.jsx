@@ -152,7 +152,8 @@ export default function SelectionBar() {
             Auto align
           </button>
         )}
-        {group ? (
+        {/* a tile group stays one: no Ungroup (isTileGroup in the store) */}
+        {group?.tiles ? null : group ? (
           <button
             type="button"
             data-ungroup

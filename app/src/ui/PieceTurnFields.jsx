@@ -15,7 +15,9 @@
 // Offered on a preset too: a preset's textures are fixed, not how its pieces
 // hang.
 
+import { useState, useEffect } from 'react'
 import { useStore } from '../lib/store.js'
+import { turnTouches } from '../three/pieceRegistry.js'
 import { Field, Stepper } from './bits.jsx'
 import { PIECE_STEP, TURN_KEYS, LEVEL, PIECE_SLOPE_MAX, UP, pieceTurnAt, withPieceTurn, turnSaid, heldAngle, slopeOf } from '../lib/pieceTurns.js'
 import { pieceBase } from '../lib/pieceBase.js'
@@ -29,9 +31,23 @@ export function TurnBoxes({ item, index, noun = 'Pebble' }) {
   // A tilt typed is held as a dragged one is: the face no more than
   // PIECE_SLOPE_MAX from the ceiling, its own lean counted (heldAngle).
   const base = pieceBase(item, index) ?? UP
+  // NOT INTO THE HARDWARE: "when we do rotate the individual fly pebble from
+  // + - buttons, it is hitting the hardware sometimes, its not hitting when we
+  // do it from handle". A step or a typed angle is tested as a drag is (the
+  // same clash test, three/pieceRegistry), from where the piece is now; one
+  // that would touch a rail, a rod, a fitting or another piece is not taken,
+  // and the box says so — as a drag let go red goes back.
+  const [refused, setRefused] = useState(null)
+  useEffect(() => { setRefused(null) }, [item.id, index])
   const set = (patch) => {
     const [key, v] = Object.entries(patch)[0]
-    update(item.id, { params: { pieceTurns: withPieceTurn(turns, index, { [key]: heldAngle(t, key, v, base) }) } })
+    const angle = heldAngle(t, key, v, base)
+    if (angle !== t[key] && turnTouches(item, index, { ...t, [key]: angle }, t)) {
+      setRefused({ key, angle })
+      return
+    }
+    setRefused(null)
+    update(item.id, { params: { pieceTurns: withPieceTurn(turns, index, { [key]: angle }) } })
   }
   const turned = !!(t.spin || t.tilt || t.roll)
   const slope = Math.round(slopeOf(t, base))
@@ -53,6 +69,12 @@ export function TurnBoxes({ item, index, noun = 'Pebble' }) {
           </div>
         ))}
       </div>
+      {refused && (
+        <p data-piece-refused={refused.key} role="status" className="mt-1 text-[10px] font-medium leading-snug text-red-500">
+          {TURN_KEYS.find((k) => k.key === refused.key)?.label} {refused.angle}° would touch the hardware or
+          another {noun.toLowerCase()} — it stays at {t[refused.key]}°.
+        </p>
+      )}
       <p data-piece-slope className="mt-1 text-[10px] leading-snug text-txt-3">
         Its face slopes {slope}° from the ceiling — {PIECE_SLOPE_MAX}° at most, both tilts together.
       </p>

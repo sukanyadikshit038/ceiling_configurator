@@ -19,7 +19,19 @@ const TILES = { one: 'tile block', many: 'tile blocks' }
 // the baffles have no X × Y now, so no words of theirs in XY_WORDS
 const RUNS = { one: 'run', many: 'runs' }
 
-export default function FillButtons({ type }) {
+/**
+ * HIDDEN, NOT DELETED: "remove fill the rest and whole ceiling buttons". One
+ * word brings them back everywhere they stood (the tiles' X × Y, the baffles'
+ * run, the other products' forms); the store's fillCeiling is untouched.
+ */
+export const SHOW_FILL = false
+
+export default function FillButtons(props) {
+  if (!SHOW_FILL) return null
+  return <FillButtonsShown {...props} />
+}
+
+function FillButtonsShown({ type }) {
   const brush = useStore((s) => s.brush)
   const fillCeiling = useStore((s) => s.fillCeiling)
   // as the fill asks it: a tile block's X x Y count is the Place click's, not the fill's

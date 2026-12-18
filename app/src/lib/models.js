@@ -11,7 +11,7 @@
 // y = 0 so it hangs from the ceiling, and metres.
 
 import * as THREE from 'three'
-import { analyseFins, matchFaceUVs, planarFinUV, normaliseFinUV, faceUVBand } from './modelFins.js'
+import { analyseFins, matchFaceUVs, matchEdgeUVs, planarFinUV, normaliseFinUV, faceUVBand, BOX_MAPPED } from './modelFins.js'
 import { catalogUrl, modelUrl } from './assets.js'
 import { toMm } from './units.js'
 
@@ -219,6 +219,10 @@ export async function loadWhole(buffer, kind, unitScaleOverride = null) {
     // samples the edge of a clamped panel and renders in one flat colour
     finset.unit.uvScaled = normaliseFinUV(finset.unit.fin.geometry)
     finset.unit.uvFix = matchFaceUVs(finset.unit.fin.geometry)
+    // the edge band and the ends mapped as the faces are, the grain along
+    // them: "on the edge band of the baffles, the textures appear distorted"
+    // (not a Box's: build-box.mjs maps those already — see BOX_MAPPED)
+    finset.unit.uvEdges = BOX_MAPPED.test(finset.unit.fin.name ?? '') ? null : matchEdgeUVs(finset.unit.fin.geometry)
     // and, with the UVs final, the part of the map the faces really use — a
     // finish cut to scale stretches itself over that rather than over 0..1
     finset.unit.faceBand = faceUVBand(finset.unit.fin.geometry)

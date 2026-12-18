@@ -995,14 +995,16 @@ export default function TopBar({ onOpenFabrics, startup = null }) {
             setMsg(r.why ? `Nothing moved: ${r.why}`
               : r.tidy ? 'Already tidy — nothing to move'
                 : [
-                  `Cleaned up ${each(r.moved, 'set', 'sets')} into ${each(r.rows, 'row', 'rows')}`,
+                  `Arranged ${each(r.moved, 'set', 'sets')} into ${each(r.rows, 'row', 'rows')}`,
                   r.cols > 1 ? `${r.gapMm[0]} mm apart` : '',
                   r.rows > 1 ? `rows ${r.gapMm[1]} mm apart` : '',
                 ].filter(Boolean).join(' · '))
             setTimeout(() => setMsg(null), 6000)
           }}
         >
-          Clean up
+          {/* "Clean up is the wrong term to use - use something like
+              organise, arrange, assemble": Arrange (cleanUp underneath) */}
+          Arrange
         </Button>
 
         {confirmClear ? (

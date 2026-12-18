@@ -19,6 +19,7 @@ import * as THREE from 'three'
 import { setMaxAnisotropy } from '../lib/gpu.js'
 import { useStore } from '../lib/store.js'
 import { useBaffleGroup } from './useBaffleGroup.js'
+import { grainSeed } from '../lib/baffle.js'
 import { showOnlyFin } from '../lib/modelFins.js'
 
 /**
@@ -102,7 +103,8 @@ function Contents({ item, resetKey }) {
   const background = useStore((s) => s.background)
   const scene = useThree((s) => s.scene)
 
-  const { group, extent, depth, effectiveDrop, dropOffset } = useBaffleGroup(item.params)
+  // the set's own grain, as on the ceiling (grainSeed)
+  const { group, extent, depth, effectiveDrop, dropOffset } = useBaffleGroup(item.params, grainSeed(item.id))
 
   // the ceiling scene's backdrop, not one of its own: a finish judged against a
   // different background is a finish judged wrong

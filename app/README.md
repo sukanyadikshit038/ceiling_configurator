@@ -584,8 +584,11 @@ manifest the API serves as `/api/catalog/pebble-statement`:
     the note says why (Auto align tries its next-best line first). One undo
     step.
   - `lib/align.js`, `alignSelected()` in the store.
-- **Clean up** ("please add a cleanup button , on clicking which , the models
-  on the ceiling auto aligns in a good way"), in the top bar beside Clear all.
+- **Arrange** — it was **Clean up** ("please add a cleanup button , on
+  clicking which , the models on the ceiling auto aligns in a good way"),
+  renamed as "Clean up is the wrong term to use - use something like organise,
+  arrange, assemble" (its message "Arranged 6 sets into 2 rows", the tip and
+  the walkthrough too; `cleanUp` underneath). In the top bar beside Clear all.
   One click lines every set up in neat rows and columns, with the same gap
   between every two and the whole arrangement centred on the ceiling.
   - Sets that are already roughly a grid (a messy 3 × 3, a row of four) keep
@@ -660,7 +663,16 @@ manifest the API serves as `/api/catalog/pebble-statement`:
       hit the hardware previosly while we were holding it, we dont want
       that". Before this, the test was swept: a piece turned through
       anything stayed red for the rest of that drag.
-    - **Typed angles are not tested.**
+    - **The + / − buttons and typed angles are tested too.** Asked: "when
+      we do rotate the individual fly pebble from + - buttons, it is hitting
+      the hardware sometimes, its not hitting when we do it from handle".
+      Each step, or angle typed, is put through the same clash test from
+      where the piece is now. One that would touch is not taken: the angle
+      stays, and the box says "Tilt X 10° would touch the hardware or
+      another wing — it stays at 5°". The boxes are outside the 3D view, so
+      each Fly and Pebble set registers its model and pieces for them
+      (`three/pieceRegistry.js`, `turnTouches`). (Typed angles were not
+      tested before.)
     - **The piece is tested as its real shape:** its convex hull in 3D, the
       wing or pebble itself. Before, it was its outline seen from above,
       stretched from its lowest point to its highest. That wrongly reported
@@ -1455,9 +1467,12 @@ the two types on the sheet are the only ones, in its finishes alone.
   come in. A new set, and an imported model, open at 2400 now
   (`OPENING_LENGTH`; it was 1800).
 - **Finishes:**
-  - VMT's Wood Classic is the sheet's eight codes, in the sheet's order
-    (`swatchCodes`, `baffleSwatches`). A VMT saved in another wood opens in
-    the first of them, and the Paint tool won't put another on one and says
+  - VMT's Wood Classic is the sheet's eight codes, in ASCENDING order:
+    WD-NC-07, 12, 13, 21, 22, 33, 34, 36 ("put the swatches for wooden in
+    baffles in ascending order"; they were in the sheet's order, 12, 34, 36,
+    21 …). Any baffle's wood is listed ascending (`woodAscending` in
+    `baffleSwatches`). A VMT saved in another wood opens in the first of them
+    (WD-NC-07 now), and the Paint tool won't put another on one and says
     why. The "Perimeter band" preset wears WD-NC-21 (it wore WD-NC-15).
   - The Blade's Solid Coloured PET reads "Coloured HD PET" on the Blade alone
     (`familyLabels`, `baffleFamilyLabel`). Pebble wears the same family under
@@ -1868,7 +1883,18 @@ Filenames with spaces and brackets are fine; the path is URL-encoded.
     end's slice, cut for the model's 25 mm, was stretched 2.3 times across
     50 mm. So each size gets a copy of the panel with its ends' and edges'
     slices put right, kept on the unit and shared by every fin that size. It
-    applies only to a box-mapped panel (`BOX_MAPPED`, `BoxPanel…`).
+    applies to a box-mapped panel (`BOX_MAPPED`, `BoxPanel…`) and to a fin
+    whose edges `matchEdgeUVs` mapped (below).
+  - **A Blade's edge band and ends, mapped as a Box's** (`matchEdgeUVs`, on
+    load). Reported, with the bottom edges of Wood Classic VMT fins circled:
+    "on the edge band of the baffles, the textures appear distorted". Blade's
+    file maps its edges with the fin's length running ACROSS the sheet and
+    almost no u, so the veneer was drawn sideways across the edge and
+    squashed. Now the front face's own mapping is fitted (u per unit along,
+    v per unit down). An edge takes u along the fin as the face does, so the
+    grain runs along it, and a v slice across its thickness. An end takes v
+    down as the face does, and a u slice across. `trueScaleEdges` then
+    re-slices them at the drawn size. A Box, mapped at build, is left alone.
   - **No shape to choose.** Box takes its type's one model in `reconcile`, so
     there is nothing to wait for.
   - **Stretching:** the rails' slots go a little oval on a run much longer or
@@ -2235,6 +2261,24 @@ Filenames with spaces and brackets are fine; the path is URL-encoded.
   or drag one out of position. Right-drag still pans as well. Releasing Space,
   or the window losing focus, restores orbiting — the blur case matters because
   alt-tabbing away never delivers the keyup.
+- **A person on the floor, for scale** ("Add a person at the floor for scale
+  just to see how it looks"): a plain grey mannequin, 1.75 m, made of capsules
+  and a sphere (`three/ScaleFigure.jsx`, no file to load).
+  - **Where:** a metre in from the corner of the ceiling zone that Home looks
+    toward (`figurePlace` in `lib/scaleFigure.js`), facing the middle.
+  - **Why that corner:** Home stands at eye level by the opposite corner,
+    looking up across the ceiling. A person by the camera's own corner, or a
+    side one, falls below the frame.
+  - **Never in the way:** it takes no click, is left out of the plan picture
+    (`planHide`), and is in no document. `SHOW_SCALE_FIGURE` takes it away.
+- **The Pan button**, under the paint bucket on the right (a hand): "pan tool
+  add to the side as well — so either u can pan by holding right click,
+  holding space, or toggling with the button". Click it and pan stays on,
+  the button lit and the canvas saying "Pan is on — dragging pans the view
+  … Turn off", until it is clicked again, Esc is pressed, or a tool (Place,
+  Paint) is taken up. Space held and the button are kept apart
+  (`spaceHeld`, `panLock`; `spacePan` is either), so letting Space go leaves
+  a locked pan on.
 - **Only the left button acts** (`three/pointer.js`). Selecting and moving a
   set, placing one, Drag to select, painting, clearing the selection on bare
   ceiling, and picking a fin or tile in Isolate all take the left button. The
@@ -2396,16 +2440,25 @@ Filenames with spaces and brackets are fine; the path is URL-encoded.
   2. **Tile size** — 600 × 600 or 600 × 1200. The long one is still keyed
      `1200x600` in files; only the label changed. A fresh tile brush opens on
      this alone.
-  3. **Quantity** — how many tiles of this size to place now, laid in
-     X × Y blocks until they are all up. Asked for: "before tiles xy input
-     field, put in a quantity input field where the user puts in the
-     quantity it wants, it will start from minimum 8 and then increase by 4,
-     user can also custom put but these conditions should still apply". It
-     was first the ceiling's total. Then: "no the quantity flow wouldnt be
-     like that, even if there are 40 on ceiling, u can still place lesser
-     quantities, it should just be that the total should be eligible". So it
-     is a batch, counted from the tiles of its size on the ceiling when it
-     is set (`quantityFrom`, `tileBatch` in `lib/tiles.js`).
+  3. **Quantity** — how many tiles of this size you are putting on, not
+     how many the ceiling has. Asked for: "before tiles xy input field, put
+     in a quantity input field where the user puts in the quantity it wants,
+     it will start from minimum 8 and then increase by 4, user can also
+     custom put but these conditions should still apply". How it got here:
+     - It was first the ceiling's total.
+     - Then "no the quantity flow wouldnt be like that, even if there are 40
+       on ceiling, u can still place lesser quantities, it should just be
+       that the total should be eligible". It became a batch, counted down as
+       it went up, with "Place 16 more" to start another.
+     - Then, with a picture of "All 8 placed": "it actually can place 8
+       more" — "the quantity on the input field is NOT the quantity on the
+       ceiling, it just what the user is deciding to put on the screen. it
+       doesnt matter how much quantity is on the ceiling ... the total
+       (value in quanitity field + number on ceiling) should be eligible".
+
+     So nothing is counted down. Each click lays the X × Y block (no bigger
+     than the Quantity), again and again, as long as the ceiling's count
+     plus the Quantity is eligible (`tileBatch` in `lib/tiles.js`).
      - **The total stays eligible:** what is up plus the Quantity is the
        size's minimum (8) or more, in its multiples. With 40 of 600 × 600 up,
        16 is fine (56); with 40 of 600 × 1200 up, 4 is (44); with 7 of
@@ -2422,37 +2475,33 @@ Filenames with spaces and brackets are fine; the path is URL-encoded.
        lands on the size's minimum, 8 (`tileQuantity` in `lib/tiles.js`; 8 is
        also what an unreadable number falls back on, `TILE_QUANTITY_DEFAULT`,
        which was 16).
-     - **Set again, it starts again:** setting the Quantity (or the size)
-       counts from the tiles up at that moment. Reported: "suppose some tiles
-       are placed lets say 16, and then i selected 40 as quantity and then
-       placed it and then i selected 16" — the X × Y said "All 16 of the
-       Quantity are placed" with 40 up. Now 16 means 16 more.
-     - **All placed:** the field says "All 16 placed (72 on the ceiling)",
-       with a **Place 16 more** button: the stepper would not take the number
-       it already shows.
-     - **Nothing left to place:** the X × Y modal says "No tiles to place
-       now" and why, in the room the presets take (it was a red line over an
-       empty box).
-     - **No block past it:** with 8 of 16 placed, a 4 × 4 warns "only 8 more
-       of the quantity, 16, to place — make the block 8 or fewer" and a click
-       lays nothing. Once it is all up, "set a quantity again to place more".
+     - **Held against the ceiling as it is now:** set, it is held so that it
+       and the tiles up make a total that may be. It is held again as tiles
+       go up: with 7 up, 8 becomes 9 (16); placed, 16 up, the field shows 16.
+       The spec itself keeps the number as typed (`reconcileTile` only makes
+       it a whole number).
+     - **The field says where it takes the ceiling:** "16 on the ceiling —
+       8 more makes 24. Each click lays the X × Y block below." The notice
+       over the canvas while placing says "Ceiling tiles: 40 on the ceiling —
+       a click lays 8".
+     - **Nothing left to place** can't happen now. Its empty state stays in
+       the X × Y modal ("No tiles to place now", in the room the presets
+       take) for a block nothing can take.
+     - **No block past it:** with Quantity 8, a 2 × 8 warns "more than the
+       quantity, 8, allows — make the block 8 or fewer", and a click lays
+       nothing.
      - **The block follows it** (`tileBlockFit`). Asked, with a picture of a
        sidebar all answered and no Place: "why no place button here". The
        quantity had been stepped down to 8 under the opening 4 × 4, and the
        reason sat in the folded X × Y step. Now the block is fitted to what
-       is left of the quantity, so Place stays:
-       - when the quantity or the size changes, so 8 makes the 4 × 4 a
-         4 × 2 (and, of 600 × 1200, 12 makes it 4 × 3);
-       - after each block goes down: with 24 ordered and a 4 × 4 placed,
-         the next block is the 4 × 2 still to place.
+       is left of the quantity, so Place stays: when the quantity or the
+       size changes, 8 makes the 4 × 4 a 4 × 2 (and, of 600 × 1200, 12
+       makes it 4 × 3). After a block goes down it stays as it is: the
+       Quantity is not counted down.
 
        It keeps the most tiles the count rule allows, keeping X, then Y, as
        near as it can. A block typed bigger than what is left is left as
        typed, and the X × Y says why.
-     - **Counted as you go:** the field says "8 of 16 placed — 8 more to
-       place", and while placing, the notice over the canvas says "Ceiling
-       tiles: 8 of 16 placed — 8 more". Tiles deleted below where the batch
-       started count from there.
      - **What counts:** the ceiling's tiles of this size, every range
        together, as the minimum is counted. The brush's own: a placed block
        carries no quantity, and the Fill buttons lay their own blocks
@@ -2823,7 +2872,11 @@ Filenames with spaces and brackets are fine; the path is URL-encoded.
   sheen the nearest, most directly lit tile blew out to white with its artwork
   on it.
 
-- **Fill rest of the ceiling / Fill whole ceiling** — two buttons under every
+- **Fill rest of the ceiling / Fill whole ceiling — HIDDEN:** "remove fill the
+  rest and whole ceilign buttons". `SHOW_FILL = false` in `ui/FillButtons.jsx`
+  takes them off everywhere they stood; the fill itself (`fillCeiling`) is kept,
+  and one word brings them back. As they were:
+  two buttons under every
   product's X × Y in the sidebar (the tiles' too), as asked: "near the x y
   section, there should be two buttons - fill rest of the ceiling, fill whole
   ceiling". Decided with the user:
@@ -3227,12 +3280,28 @@ picture has two clouds in it.
   are placing models as a group, they should be grouped on placing (they can
   be ungrouped later on)", then changed: "when placing models, make them
   ungrouped by default".
-  - **Ungrouped:** an X × Y of any product, a tile block (laid as its tiles,
-    each its own piece) and both Fill buttons land as separate sets
-    (`landLoose`). They're all selected once down, so a drag straight away
-    still moves them together, and one undo takes the lot back. A click
-    afterwards takes one, to edit or move alone. Select several and **Group**
-    makes them one.
+  - **Ungrouped:** an X × Y of any product and both Fill buttons land as
+    separate sets (`landLoose`). They're all selected once down, so a drag
+    straight away still moves them together, and one undo takes the lot
+    back. A click afterwards takes one, to edit or move alone. Select several
+    and **Group** makes them one.
+  - **A tile block is a TILE GROUP:** "when putting multiple tiles, put them
+    as a group, and u cannot delete any individual tile from it, but yes u
+    can still edit the individual tiles". Laid as its tiles, each its own
+    piece, in one group named for the block ("Tiles 2 × 4"), marked
+    `tiles: true` (`isTileGroup` in the store; kept when saved).
+    - **Deleted whole or not at all.** A click on any tile selects the group,
+      and Delete takes all of it. One tile picked out with Alt-click and
+      deleted, or the editor's Delete on one tile, is refused: nothing goes,
+      and the bar says "Tiles placed together stay together — delete the
+      whole group …". In a mixed delete, the rest still goes.
+    - **It stays a group.** No Ungroup in the bar or the group panel, no
+      "Take out of …", and it is not folded into another group.
+    - **Each tile is still edited alone:** Alt-click it (or Edit on it) for
+      its own editor (finish, range, turn), which says "One of Tiles 2 × 4.
+      Edit this tile here; the tiles placed together are deleted together."
+    - A single tile is no group. A ceiling saved before this has its tiles
+      loose; they stay as they are.
   - **Presets stay grouped:** a layout preset lands as one group named for
     it ("Green hive", "Blade field"), with nothing selected
     (`landAsGroup`). **Ungroup** in the selection bar frees its sets.
@@ -4477,13 +4546,28 @@ picture has two clouds in it.
 - **Layout presets** — five one-click layouts for every product (thirteen
   for the clouds, all from pictures),
   in the carousel while that product is the current one:
-  - **Baffles — hidden for now:** "remove the current presets from baffles".
-    The bar shows none of them, and as there are no custom ones it shows saved
-    layouts only. Still defined, as the Fly's are (`PRESET_BARS_HIDDEN` is
-    `['fly', 'baffles']`): VMT field, Blade field (two alternating PET
-    colours), Tapered wave, Flow run (key `ombre-run`: an ombré run until the
-    Blade became Coloured PET alone), Perimeter band. A ceiling with one
-    placed still opens.
+  - **Baffles — three new ones:** "add better baffle presets, make 3
+    aesthetic ones be creative". The bar is still a hidden one
+    (`PRESET_BARS_HIDDEN`), but a hidden bar now shows the presets marked
+    `offered`, and only these three are:
+    - **Ripple canopy** (`baffle-ripple`). Coloured PET Blades in Smoke Blue,
+      225 mm apart. Each run's fins hang at one full wave of drops, 0.23 to
+      0.67 m, and each row's wave is a little further on, so the crests run
+      diagonally over the room (per-fin drops, `finOverrides`).
+    - **Sunset gradient** (`baffle-sunset`). Rows of 200 mm Blades graded
+      across the room through Straw, Old Gold, Marigold, Latte, Marmalade,
+      Arabian Spice, Pomegranate and Plum. The row's place picks its colour,
+      so the whole gradient fits any number of rows (`fieldRowOf`).
+    - **Woven parquet** (`baffle-parquet`). Near-square blocks of Wood
+      Classic VMT (1200 long, six fins: 1150 across) on a grid of squares
+      (`squares`). Every other block is turned a quarter, in a second veneer
+      (WD-NC-22 against WD-NC-13), a basketweave overhead. A preset's `turn`
+      is given the cell as well as the index for it (`squareParity`).
+    - **The five before them** stay defined and are not offered: VMT field,
+      Blade field (two alternating PET colours), Tapered wave, Flow run (key
+      `ombre-run`: an ombré run until the Blade became Coloured PET alone),
+      Perimeter band. A ceiling with one placed still opens. They were taken
+      off as "remove the current presets from baffles".
   - **Clouds:** thirteen from pictures — the five plain layouts that came
     first (Hexagon field, Circle drift, Chequer, Centre cluster, Perimeter
     ring) are gone: "remove cloud presets until perimeter ring". The
@@ -5186,8 +5270,9 @@ picture has two clouds in it.
     starts again once all of it has been seen. What has been seen is kept in
     the browser.
   - **When:** the first 40–75 s after arriving, then one every 2½–4½
-    minutes, each wait drawn at random. It goes by itself after 15 s, but
-    not while it is pointed at or has the keyboard.
+    minutes, each wait drawn at random. It goes by itself after 22 s ("keep
+    the tips for longer, like 7 seconds longer"; it was 15 s), but not while
+    it is pointed at or has the keyboard.
   - **Never in the way** (`tipsBusy`): not while the product screen, the
     sign-in box, an editor, Isolate, Preview, the walkthrough or any modal
     viewer is up, nor during a drag or with the tab out of sight. A tip due
@@ -5263,8 +5348,18 @@ picture has two clouds in it.
   - **Drag it to orbit.** A drag that ends on the cube is not taken as a click.
   - **Two curved arrows turn the view a quarter at a time**, as on AutoCAD's
     cube, as asked: "arrows to turn the view completely around the cube". The
-    anticlockwise one sits over the cube's top right, the clockwise one down
-    its right side; the accent colour fills them under the pointer.
+    one over the cube's top right turns the view ROUND (horizontally); the one
+    down its right side TILTS it (vertically): "the upper arrow should rotate
+    horizontally and the bottom arrow should rotate vertically". The accent
+    colour fills them under the pointer.
+    - **The side arrow** (`tiltTurn` in `lib/views.js`) tilts the view a
+      quarter down as seen, each press: from eye level to straight below,
+      then on under and up to eye level from the far side, then below again,
+      and back. As seen, because the camera keeps its up. A turn carried on
+      round one fixed axis was tried: past the pole the controls turn the view
+      back over, so it went over the top on one press and under on the next.
+      Squared to the eighth first; nudged off the pole as Top and Bottom are.
+      (It used to turn round the vertical the other way.)
     - **Round the vertical**, round what the camera is looking at, at the
       distance it is: four clicks go all the way round. AutoCAD rolls about
       the line of sight instead, but the camera here keeps its up. From below
@@ -5398,7 +5493,8 @@ picture has two clouds in it.
     says how many were.
   - **The file** is named like the others:
     `office-open-ceiling-2026-10-12-sketchup.zip`.
-- **Measure** — a toggle in the top bar, **on by default**. With a set
+- **Measure** — a toggle in the top bar, **off when the app opens** ("make the
+  measurement off by default"; it was on). With a set
   selected, the clear distance to every neighbour within `MEASURE_RANGE_M`
   (3 m) is drawn on the ceiling plane, square gaps in amber and corner-to-corner
   ones in grey. It starts on because the question it answers — how far apart are
@@ -5485,7 +5581,10 @@ picture has two clouds in it.
   included. Load is switched off (`SHOW_LOAD`), so the file half is still
   one-way — a link is the way a layout comes back in.
 
-- **Background.** White or Grey, and nothing else, as asked: "keep only grey
+- **Background.** Just under Ceiling zone in the sidebar, shown before
+  anything is chosen ("background color option should show just under the
+  ceiling dimensions"; it was after the product's fields, once they were all
+  answered). White or Grey, and nothing else, as asked: "keep only grey
   and white options as background color, no need for custom colors". Dark
   grey and the colour picker are gone.
   - **Any other colour becomes the nearer of the two** (`offeredBackground` in
@@ -5589,13 +5688,22 @@ were drawn in.
   invoice — so `buildSchedule` expands a set through `finSchedule` rather than
   multiplying it. Per-fin colour overrides split into their own rows, which is
   exactly the case a naive count of items gets wrong.
-- **Every fin wears the same cut of a photographed panel.** Wood Classic and
-  Univic Strip are cut to scale — 150 mm of fin shows 150 mm of panel — and
-  every fin in the run takes the SAME strip, the middle one, which is what the
-  ceiling tiles do too. It used to step: each fin the next strip across the
-  sheet, the way production cuts a run from one panel. That is still one word
-  away (`FIN_CUT = 'successive'` in `lib/baffle.js`), because which is wanted
-  is a question about the product.
+- **A veneer's grain varies fin to fin; other panels don't.** Every
+  photographed panel is cut to scale: 150 mm of fin shows 150 mm of panel.
+  - **Wood Classic:** each fin is cut from its own place on the sheet, a
+    strip across it and a shift along it (`finGrainCut` in `lib/baffle.js`).
+    Asked for: "their grain looks all the same right now … randomize the
+    grain … try wrapping it differently each time, the direction of the
+    grains or the angle should not change".
+    - Only the offsets change. The grain's direction, angle and scale are
+      the sheet's, and no fin straddles the sheet's edge.
+    - Seeded by the set's id (`grainSeed`) and the fin's number, so a fin
+      keeps its grain when the set is redrawn, the same in Isolate, and two
+      sets differ.
+  - **Everything else** (Univic Strip, Concrete, a Designer Textile strip)
+    still takes the same middle strip on every fin, which is what the
+    ceiling tiles do too. `FIN_CUT = 'successive'` would step one strip per
+    fin instead.
 - **Everything built in a `useMemo` is disposed in an `useEffect` cleanup.**
   Leaked three.js resources are the top cause of "it gets laggy after a while",
   and it does not show up in testing because you only switch scenes twice

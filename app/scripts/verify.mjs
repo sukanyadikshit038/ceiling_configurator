@@ -3467,7 +3467,8 @@ section('LAYOUT PRESETS NAME THEIR PRODUCT — baffles and clouds')
     ok('and it lists only the presets of the product on the brush',
       /const mine = presetsShownFor\(product\)/.test(src)
       && /export const presetsFor = \(type\) => PRESETS\.filter\(\(p\) => \(p\.type \?\? 'baffles'\) === type\)/.test(fs.readFileSync('src/lib/presets.js', 'utf8'))
-      && /export const presetsShownFor = \(type\) => \(PRESET_BARS_HIDDEN\.includes\(type\) \? \[\] : presetsFor\(type\)\)/.test(fs.readFileSync('src/lib/presets.js', 'utf8')),
+      // (a hidden bar shows its `offered` ones alone — the baffles' three)
+      && /export const presetsShownFor = \(type\) => \(PRESET_BARS_HIDDEN\.includes\(type\)\s*\? presetsFor\(type\)\.filter\(\(p\) => p\.offered\)\s*: presetsFor\(type\)\)/.test(fs.readFileSync('src/lib/presets.js', 'utf8').replace(/\r/g, '')),
       'the carousel shows every preset whatever the product')
 
     // ONE CARD EACH, a picture and a name, where it was one dropdown. A card
@@ -9951,8 +9952,9 @@ section('DIMENSIONS ON A SWITCH — on to start with')
   const dims = codeOf(fs.readFileSync('src/three/Dimensions.jsx', 'utf8'))
   const bar = codeOf(fs.readFileSync('src/ui/TopBar.jsx', 'utf8'))
 
-  ok('the flag starts ON', /showMeasures: true/.test(store),
-    'dimensions no longer open switched on')
+  // (then "make the measurement off by default")
+  ok('the flag starts OFF', /showMeasures: false/.test(store),
+    'dimensions open switched on')
   ok('the scene reads it', /const showMeasures = useStore\(\(s\) => s\.showMeasures\)/.test(dims))
   ok('and draws nothing when it is off', /!showMeasures/.test(dims),
     'the toggle is read and ignored')
@@ -9982,11 +9984,11 @@ section('DIMENSIONS ON A SWITCH — on to start with')
     Object.keys(S().toJSON()).join(','))
 
   // --- and it actually flips ----------------------------------------------
-  ok('a session opens with it on', S().showMeasures === true, String(S().showMeasures))
+  ok('a session opens with it off', S().showMeasures === false, String(S().showMeasures))
   S().toggle('showMeasures')
-  ok('the toggle turns it off', S().showMeasures === false)
+  ok('the toggle turns it on', S().showMeasures === true)
   S().toggle('showMeasures')
-  ok('and on again', S().showMeasures === true)
+  ok('and off again', S().showMeasures === false)
 
   // The measurement itself is untouched — the switch decides whether it is
   // DRAWN, never what it says.
@@ -11096,7 +11098,7 @@ section('A CUT TO SCALE FILLS THE FACE IT IS ON — blade models included')
   ok('a model run hands it to the finish', /faceBand: modelParts\.finset\.unit\.faceBand/.test(runSrc),
     'the band is measured and never used')
   ok('and the cutter fits both axes to it',
-    /bandRepeat\(flip \? -repX : repX, flip \? repX : 0, faceBand\?\.u\)/.test(bafSrc3)
+    /bandRepeat\(flip \? -repX : repX, \(flip \? repX : 0\) \+ \(cut\?\.dx \?\? 0\), faceBand\?\.u\)/.test(bafSrc3)
     // the offset is FIN_CUT's business (see that section); this asks only that
     // the band is applied on the v axis too, whichever strip is cut
     && /bandRepeat\(repY, [^)]*\), faceBand\?\.v\)/.test(bafSrc3))
@@ -11149,8 +11151,10 @@ section('EVERY FIN THE SAME CUT OF THE PANEL')
 
   // ...and it is what the cutter actually uses, for every sheet it cuts.
   const bafSrc4 = codeOf(fs.readFileSync('src/lib/baffle.js', 'utf8'))
-  ok('the cutter takes its strip from FIN_CUT',
-    /bandRepeat\(repY, finCutOffset\(finIndex, repY\), faceBand\?\.v\)/.test(bafSrc4)
+  // (a veneer's from finGrainCut since "randomize the grain" — see the
+  // section on it; every other sheet still FIN_CUT's)
+  ok('the cutter takes its strip from FIN_CUT, a veneer\'s from finGrainCut',
+    /bandRepeat\(repY, cut \? cut\.dy : finCutOffset\(finIndex, repY\), faceBand\?\.v\)/.test(bafSrc4)
     && !/finIndex % strips\) \* repY, faceBand/.test(bafSrc4),
     'fins still step across the sheet')
 }
@@ -11600,7 +11604,9 @@ section('WOOD CLASSIC AND PERFORATION ARE TWO RANGES — and saved ceilings keep
     v4.version >= 4 && v4.items[0]?.params.ttype === 'perforated' && v4.items[0]?.params.perforation === 'PF-NC-08')
   const v3 = JSON.parse(JSON.stringify(v4))
   v3.version = 3
-  v3.items[0].params.ttype = 'wood-classic' // how this ceiling was written before the split
+  // how this ceiling was written before the split (guarded: with nothing
+  // placed above, the checks below fail rather than this line throwing)
+  if (v3.items[0]) v3.items[0].params.ttype = 'wood-classic'
   S().fromJSON(v3)
   const back = S().items[0]?.params
   ok('a version-3 file of that ceiling opens with its perforation, as Perforation',
@@ -11922,10 +11928,10 @@ section('FLORAL COMES IN SETS OF FOUR — picked a panel at a time, or all four 
       !!id && tiles8.length === 8 && tiles8.every((t) => t.params.cols === 1 && t.params.rows === 1) && quarterOk
       && new Set(tiles8.map((t) => t.params.pattern)).size === 4 && g8.pitch > 0,
       JSON.stringify(tiles8.map((t) => [t.cell, t.params.pattern])))
-    // "when placing models, make them ungrouped by default" (it was "they
-    // should be grouped on placing (they can be ungrouped later on)")
-    ok('  the 8 land ungrouped, all of them selected — each its own piece',
-      tiles8.every((t) => !t.groupId) && S().groups.length === 0 && S().selectedIds.length === 8,
+    // "when placing models, make them ungrouped by default", and then, for
+    // tiles: "when putting multiple tiles, put them as a group"
+    ok('  the 8 land as one tile group, all of them selected — each its own piece',
+      S().groups.length === 1 && S().groups[0].tiles === true && tiles8.every((t) => t.groupId === S().groups[0].id) && S().selectedIds.length === 8,
       JSON.stringify(S().groups))
     useStore.setState({ items: [], groups: [], selectedIds: [], selectedId: null })
   } else {
@@ -12757,6 +12763,9 @@ section('A GROUP BUTTON, TOP RIGHT, WHEN MORE THAN ONE SET IS SELECTED')
     // each placement goes down as its tiles (splitTileBlock): all of both
     S().placeAt(2000, 2000); const aIds = [...S().selectedIds]
     S().placeAt(4000, 2000); const bIds = [...S().selectedIds]
+    // (each lands as a tile group now, which stays one; loose, as a ceiling
+    // saved before that has them, for the group and ungroup themselves)
+    useStore.setState((s) => ({ groups: [], items: s.items.map((i) => ({ ...i, groupId: null })) }))
     S().selectMany([...aIds, ...bIds])
     const id = S().groupSelected()
     ok('Group makes the two one group, still selected, and the bar then names it',
@@ -13874,7 +13883,7 @@ section('MEASURE ON EVERY PRODUCT')
   }
   ok('switching Product keeps it, on every one',
     seen.join(' ') === 'baffles:true clouds:true tiles:true fly:true pebble:true baffles:true', seen.join(' '))
-  ok('and the switch itself is kept, so it comes back as it was left', S().showMeasures === true)
+  ok('and the switch itself is kept, so it comes back as it was left (off, as it opens)', S().showMeasures === false)
   reset()
 
   // Each product by its own true size, turned by the set's own turn.
@@ -14241,7 +14250,11 @@ section('VMT ON BLADE’S MODELS, PLAIN — THE WHITE TOP EDGE IS BLADE’S')
     const plain = M.buildModelRun(fs2, { ...std, count: 2 }, null)
     const plainBlades = []
     plain.traverse((o) => { if (o.isMesh && o.userData.finBlade) plainBlades.push(o) })
-    ok(`while a run built without it is untouched`, plainBlades.every((b) => !Array.isArray(b.material) && b.geometry === fs2.unit.fin.geometry))
+    // (the unit's geometry, or its copy at the drawn size since the edges are
+    // mapped and re-sliced at it — trueScaleEdges; no top-edge group either way)
+    ok(`while a run built without it is untouched`, plainBlades.every((b) => !Array.isArray(b.material)
+      && (b.geometry === fs2.unit.fin.geometry || [...(fs2.unit.edgeScaled?.values() ?? [])].includes(b.geometry))
+      && (b.geometry.groups?.length ?? 0) <= 1))
   }
   ok('one shared white per colour, which a set never frees',
     M.topEdgeMaterial('#f4f4f1') === M.topEdgeMaterial('#f4f4f1')
@@ -14421,7 +14434,7 @@ section('VMT’S FINISHES, FROM THE HANDOFF IN textures/baffles/vmt')
   const hook = codeOf(fs.readFileSync('src/three/useBaffleGroup.js', 'utf8'))
   ok('a set rebuilds when its panel lands, and a model fin gets the blend',
     /const panels = useSyncExternalStore\(subscribePanels, panelsVersion, \(\) => 0\)/.test(hook)
-    && /\[params, modelParts, modelScale, colourCore, textile, panels\]/.test(hook) && /blend: params\.blend,/.test(hook))
+    && /\[params, modelParts, modelScale, colourCore, textile, panels, seed\]/.test(hook) && /blend: params\.blend,/.test(hook))
   const fields = codeOf(fs.readFileSync('src/ui/BaffleFields.jsx', 'utf8'))
   ok('the panel offers the Blend for a Signature Ombré set',
     /\{p\.family === 'signature-ombre' && chosen && \(\s*<Field label="Blend"/.test(fields)
@@ -14895,7 +14908,7 @@ section('DUPLICATE, ON THE SELECTION BAR — ONE SET, SEVERAL, OR A GROUP')
   // Rotate in all three now: see ROTATE WHILE MULTISELECTED.
   ok('one set: its name; several: Group; a group: Ungroup — and Rotate and Delete in all three',
     /one \? \([\s\S]*?\{label\.name\}/.test(src)
-    && /Duplicate\s*<\/button>\s*\{rotateButton\}\s*(\{\}\s*)?\{count > 1 && \([\s\S]*?Auto align\s*<\/button>\s*\)\}\s*\{group \? \(/.test(src)
+    && /Duplicate\s*<\/button>\s*\{rotateButton\}\s*(\{\}\s*)?\{count > 1 && \([\s\S]*?Auto align\s*<\/button>\s*\)\}\s*(\{\}\s*)?\{group\?\.tiles \? null : group \? \(/.test(src)
     && /data-delete-selected\s*onClick=\{\(\) => removeMany\(useStore\.getState\(\)\.selectedIds\)\}/.test(src))
   ok('gone while the editor, Isolate or Preview is open — as the keys are',
     /const quiet = useStore\(\(s\) => s\.editId != null \|\| s\.focusId != null \|\| s\.focusAsk != null \|\| s\.preview\)/.test(src))
@@ -15777,11 +15790,15 @@ section('NOTHING BELOW AN UNANSWERED QUESTION — AND LAYOUT PRESETS WITHOUT ITS
   const gate = left.indexOf('{canPlaceYet && (')
   const tail = left.slice(gate)
   const at = (t) => tail.indexOf(t)
-  ok('Background, Tool and the shortcuts wait for every answer — in that order',
+  // (Background left the gate for its own place, just under the ceiling's
+  // size: "background color option should show just under the ceiling
+  // dimensions")
+  ok('Tool and the shortcuts wait for every answer — in that order; Background just under Ceiling zone, always',
     gate > left.indexOf('</Steps>')
-    && at('<BackgroundPanel />') > 0 && at('<Panel title="Tool"') > at('<BackgroundPanel />')
-    && at('<Empty>') > at('<Panel title="Tool"')
-    && ['<BackgroundPanel />', '<Panel title="Tool"', '<Empty>'].every((t) => left.indexOf(t) > gate)
+    && at('<Panel title="Tool"') > 0 && at('<Empty>') > at('<Panel title="Tool"')
+    && ['<Panel title="Tool"', '<Empty>'].every((t) => left.indexOf(t) > gate)
+    && /<CeilingZone \/>\s*(\{\}\s*)?<BackgroundPanel \/>/.test(left) && left.indexOf('<BackgroundPanel />') < gate
+    && (left.match(/<BackgroundPanel \/>/g) ?? []).length === 1
     && !/<PresetPanel/.test(left),
     'one of them is outside the gate, or out of order')
   ok('nothing else is drawn after the gate',
@@ -17110,14 +17127,15 @@ section('BAFFLES MAPPED TO THE COLLECTION SHEET')
     vmt.lengths.includes(saved.length) && saved.width === 150, JSON.stringify([saved.length, saved.width]))
   // Then "vmt will only have the wood finished in the series like in the
   // excel": the extras kept at first went
-  ok('VMT\'s finish is Wood Classic alone, the sheet\'s eight, in its order',
-    JSON.stringify(C.baffleSwatches('vmt', 'wood-classic').map((s) => s.code)) === JSON.stringify(['WD-NC-12', 'WD-NC-34', 'WD-NC-36', 'WD-NC-21', 'WD-NC-13', 'WD-NC-07', 'WD-NC-22', 'WD-NC-33'])
+  // (in ascending order since "put the swatches for wooden in baffles in ascending order")
+  ok('VMT\'s finish is Wood Classic alone, the sheet\'s eight, in ascending order',
+    JSON.stringify(C.baffleSwatches('vmt', 'wood-classic').map((s) => s.code)) === JSON.stringify(['WD-NC-07', 'WD-NC-12', 'WD-NC-13', 'WD-NC-21', 'WD-NC-22', 'WD-NC-33', 'WD-NC-34', 'WD-NC-36'])
     && JSON.stringify(vmt.families) === '["wood-classic"]'
     && C.baffleSwatches('blade', 'pet-solid').length === C.COLOUR_FAMILIES['pet-solid'].swatches.length,
     C.baffleSwatches('vmt', 'wood-classic').map((s) => s.code).join())
   const off = St.reconcile({ ...defaultBaffleParams(), btype: 'vmt', shape: 'standard', thickness: 25, width: 150, length: 2400, family: 'wood-classic', colour: 'WD-NC-15' })
-  ok('  a VMT saved in another wood (WD-NC-15) opens in the first of the eight; one of the eight is kept',
-    off.colour === 'WD-NC-12'
+  ok('  a VMT saved in another wood (WD-NC-15) opens in the first of the eight (WD-NC-07, ascending); one of the eight is kept',
+    off.colour === 'WD-NC-07'
     && St.reconcile({ ...off, colour: 'WD-NC-36' }).colour === 'WD-NC-36', off.colour)
   // and "the colored blade will have only colored pet panels": Colour Core went
   ok('the Coloured PET Blade wears Coloured PET alone, read "Coloured HD PET" — on it alone',
@@ -17396,7 +17414,7 @@ section('ROTATE WHILE MULTISELECTED — EACH ON ITS OWN CENTRE')
   const store = codeOf(fs.readFileSync('src/lib/store.js', 'utf8'))
   ok('Rotate is on the selection bar for one set, several, and a group',
     /const rotateButton = \(\s*<button\s*type="button"\s*data-rotate\s*onClick=\{turn\}/.test(bar)
-    && /Duplicate\s*<\/button>\s*\{rotateButton\}\s*(\{\}\s*)?\{count > 1 && \([\s\S]*?Auto align\s*<\/button>\s*\)\}\s*\{group \? \(/.test(bar))
+    && /Duplicate\s*<\/button>\s*\{rotateButton\}\s*(\{\}\s*)?\{count > 1 && \([\s\S]*?Auto align\s*<\/button>\s*\)\}\s*(\{\}\s*)?\{group\?\.tiles \? null : group \? \(/.test(bar))
   ok('it turns everything selected, and says so for a moment when it cannot',
     /const turn = \(\) => \(rotateSelected\(\) \? setFull\(null\) : refused\('turn'\)\)/.test(bar)
     && /full === 'turn' && \(\s*<span data-rotate-full/.test(bar))
@@ -19594,14 +19612,17 @@ section('THE VIEW CUBE\'S TURN ARROWS — a quarter round the vertical, all the 
   ok('the rig turns round what the camera looks at, from where a turn under way is going',
     /if \(goal\.turn && controls\) \{/.test(scene)
     && /const on = want\.current\?\.turn\s*const from = on\s*\? new THREE\.Vector3\(\.\.\.on\.pos\)\.sub\(new THREE\.Vector3\(\.\.\.on\.target\)\)\s*: camera\.position\.clone\(\)\.sub\(target\)/.test(scene)
-    && /const next = new THREE\.Vector3\(\.\.\.quarterTurn\(from\.toArray\(\), goal\.turn\)\)/.test(scene))
+    && /const next = new THREE\.Vector3\(\.\.\.\(goal\.tilt \? tiltTurn\(from\.toArray\(\), goal\.turn\) : quarterTurn\(from\.toArray\(\), goal\.turn\)\)\)/.test(scene))
   ok('  swung like a pick on the cube, and an orthographic zoom kept',
     /const g = w\.turn \?\? cubeGoal\(w\.dir, room, lens\)/.test(scene)
     && /const zoomed = w\.turn \? true : easeZoom\(g\.distance\)/.test(scene))
-  ok('two arrows round the cube — anticlockwise over its top right, clockwise down its right side — each a real button',
+  // ("the upper arrow should rotate horizontally and the bottom arrow should
+  // rotate vertically": the side one tilts now — see tiltTurn)
+  ok('two arrows round the cube — round, horizontally, over its top right; over, vertically, down its right side — each a real button',
     /const turn = \(sense\) => setGoal\(\(was\) => \(\{ n: was\.n \+ 1, dir: null, turn: sense \}\)\)/.test(scene)
+    && /const tilt = \(sense\) => setGoal\(\(was\) => \(\{ n: was\.n \+ 1, dir: null, turn: sense, tilt: true \}\)\)/.test(scene)
     && /data-view-turn="ccw"\s*onClick=\{\(\) => turn\(-1\)\}\s*aria-label="Turn the view a quarter anticlockwise"/.test(scene)
-    && /data-view-turn="cw"\s*onClick=\{\(\) => turn\(1\)\}\s*aria-label="Turn the view a quarter clockwise"/.test(scene)
+    && /data-view-turn="tilt"\s*onClick=\{\(\) => tilt\(-1\)\}\s*aria-label="Tilt the view a quarter, vertically"/.test(scene)
     && /className="group pointer-events-auto absolute right-\[30px\] top-\[10px\] h-5 w-7"/.test(scene)
     && /className="group pointer-events-auto absolute right-\[4px\] top-\[64px\] h-7 w-5"/.test(scene))
   ok('  outlined in the theme, filled with the accent under the pointer',
@@ -19641,8 +19662,8 @@ section('PRESETS FOR CEILING TILES, FLY AND PEBBLE')
     ok(`${type}: its presets, by name`, JSON.stringify(PR.presetsFor(type).map((p) => p.label)) === JSON.stringify(labels),
       PR.presetsFor(type).map((p) => p.label).join(', '))
   }
-  ok('every product has presets now — five each (the clouds thirteen, from pictures), the Fly twenty-one (its five, its thirteen designs and its three of single flies), the Pebble four (its three and Sea Glass)',
-    ['baffles', 'tiles'].every((t) => PR.presetsFor(t).length === 5) && PR.presetsFor('clouds').length === 13
+  ok('every product has presets now — the baffles eight (five kept, three shown), the tiles five, the clouds thirteen (from pictures), the Fly twenty-one (its five, its thirteen designs and its three of single flies), the Pebble four (its three and Sea Glass)',
+    PR.presetsFor('baffles').length === 8 && PR.presetsFor('tiles').length === 5 && PR.presetsFor('clouds').length === 13
     && PR.presetsFor('fly').length === 21
     && PR.presetsFor('pebble').length === 4)
 
@@ -20273,7 +20294,7 @@ section('X × Y AND FILL LAND UNGROUPED; PRESETS GROUPED')
     && !/They land as one group/.test(xf))
   const stc = codeOf(fs.readFileSync('src/lib/store.js', 'utf8'))
   ok('  one helper lays them ungrouped — X × Y, a tile block, Fill, a block\'s tiles when one changes range — and a preset alone is grouped',
-    (stc.match(/landLoose\(/g) ?? []).length === 5 && (stc.match(/landAsGroup\(/g) ?? []).length === 2
+    (stc.match(/landLoose\(/g) ?? []).length === 3 && (stc.match(/landAsGroup\(/g) ?? []).length === 4
     && /set\(\(s\) => landAsGroup\(add \? s : \{ items: \[\], groups: \[\] \}, items, \{ name: preset\?\.label, select: false \}\)\)/.test(stc))
 }
 
@@ -22924,7 +22945,7 @@ section('TURN HANDLES — Fusion\'s Move/Copy for one pebble or wing: two tilts 
       /d\.base = pieceBase\(item, index\) \?\? UP/.test(th) && /turnBy\(d\.start, d\.key, d\.sum \* DEG, \{ snap, base: d\.base \}\)/.test(th)
       && /data-turn-slope/.test(th) && /slopeOf\(turn, pieceBase\(item, index\) \?\? UP\)/.test(th))
     ok('  a typed tilt is held the same, and the boxes say the slope',
-      /withPieceTurn\(turns, index, \{ \[key\]: heldAngle\(t, key, v, base\) \}\)/.test(tb) && /const base = pieceBase\(item, index\) \?\? UP/.test(tb)
+      /const angle = heldAngle\(t, key, v, base\)/.test(tb) && /withPieceTurn\(turns, index, \{ \[key\]: angle \}\)/.test(tb) && /const base = pieceBase\(item, index\) \?\? UP/.test(tb)
       && /data-piece-slope/.test(tb) && /\{PIECE_SLOPE_MAX\}° at most, both tilts together/.test(tb))
     ok('  each piece\'s face measured as its model loads, a wing\'s and a pebble\'s, and looked up by set and number',
       ['src/lib/fly.js', 'src/lib/pebble.js'].every((f) => /normal: planeNormal\(pts3\),/.test(codeOf(fs.readFileSync(f, 'utf8')))
@@ -23385,9 +23406,10 @@ section('CLEAN UP — the sets into neat rows and columns, evenly spaced, centre
   useStore.setState({ items: [], groups: [] })
 
   const bar = codeOf(fs.readFileSync('src/ui/TopBar.jsx', 'utf8'))
-  ok('the top bar has a Clean up button that calls it and says what happened (or why nothing did)',
+  // (called Arrange since "Clean up is the wrong term to use - use something like organise, arrange, assemble")
+  ok('the top bar has an Arrange button that calls it and says what happened (or why nothing did)',
     /const cleanUp = useStore\(\(s\) => s\.cleanUp\)/.test(bar) && /data-cleanup[\s\S]{0,700}?const r = cleanUp\(\)[\s\S]{0,300}?setMsg\(r\.why \? \x60Nothing moved: \$\{r\.why\}\x60/.test(bar)
-    && />\s*Clean up\s*<\/Button>/.test(bar))
+    && /\{\}\s*Arrange\s*<\/Button>|>\s*Arrange\s*<\/Button>/.test(bar) && !/>\s*Clean up\s*<\/Button>/.test(bar))
 }
 
 section('LINE UP — the selected sets with one edge on one line (Auto align, and the six by name)')
@@ -25141,6 +25163,10 @@ section('CEILING TILES: COUNTED ON THE CEILING — 600 x 600 8 AT LEAST, THEN FO
   S().removeMany(eightIds)
   ok('deleting the first 8 leaves 16 (8 + 8 printed): no reminder', !S().items.some((i) => i.id === eight) && T.tileShortfall(S().items).length === 0)
   S().removeMany(eightMoreIds)
+  ok('  4 of the printed group alone are not deleted: a tile group goes whole ("u cannot delete any individual tile from it")',
+    S().removeMany(printedIds.slice(0, 4)) === false && T.tilesOnCeiling(S().items, '600x600') === 8)
+  // (loose, as a ceiling saved before tiles were grouped has them)
+  useStore.setState((s) => ({ groups: [], items: s.items.map((i) => ({ ...i, groupId: null })) }))
   S().removeMany(printedIds.slice(0, 4))
   ok('  deleting the next 8, and 4 of the printed, leaves 4 — allowed, and the reminder says "place 4 more"',
     !S().items.some((i) => i.id === eightMore) && T.tilesOnCeiling(S().items, '600x600') === 4
@@ -25218,20 +25244,22 @@ section('CEILING TILES: A QUANTITY, THE ORDER\'S TOTAL — FROM 8, IN FOURS — 
     [[4, 8], [2, 8], [6, 8], [8, 8], [10, 12], [12, 12], [null, 8], ['x', 8]].every(([q, want]) => T.tileQuantity(q, '1200x600') === want))
   ok('  how many are left: the quantity less those up, never below none',
     T.tilesLeft(16, 0) === 16 && T.tilesLeft(16, 8) === 8 && T.tilesLeft(16, 20) === 0)
-  ok('a spec keeps its quantity, held to its size; a placed block (none) keeps none',
-    T.reconcileTile({ ...full, quantity: 10 }).quantity === 16 && T.reconcileTile({ ...full, size: '1200x600', quantity: 2 }).quantity === 8
-    && T.reconcileTile({ ...full, size: '1200x600', quantity: 10 }).quantity === 12
+  // (held against the ceiling as it is — tileBatch, and the store as it is
+  // set — not by the spec, which does not know the ceiling: a 4 meant for 4 up
+  // would be made an 8)
+  ok('a spec keeps its quantity as a whole number, not held to an empty ceiling; a placed block (none) keeps none',
+    T.reconcileTile({ ...full, quantity: 10 }).quantity === 10 && T.reconcileTile({ ...full, size: '1200x600', quantity: 4 }).quantity === 4
+    && T.reconcileTile({ ...full, quantity: 10.6 }).quantity === 11 && T.reconcileTile({ ...full, quantity: 0 }).quantity === 1
     && T.reconcileTile({ ...full, quantity: null }).quantity === null)
   const blk = (cols, rows) => T.reconcileTile({ ...full, cols, rows })
   ok('no block past the quantity: with 8 of 16 up, a 4 × 4 is still to answer, a 2 × 4 is not; with no quantity given, only the count is asked',
     JSON.stringify(T.tileMissingFields(blk(4, 4), { onCeiling: 8, quantity: 16 })) === '["Tiles X × Y"]'
     && !T.tileMissingFields(blk(2, 4), { onCeiling: 8, quantity: 16 }).length
     && !T.tileMissingFields(blk(4, 4), { onCeiling: 8 }).length)
-  ok('  said: "only 8 more of the quantity, 16, to place — make the block 8 or fewer"; once up, "set a quantity again to place more"',
-    T.tileCountRuleText(full, 8, 16, 16) === 'only 8 more of the quantity, 16, to place — make the block 8 or fewer'
-    && T.tileCountRuleText(full, 16, 4, 16) === 'the quantity, 16, is placed — set a quantity again to place more'
-    && T.tileCountRuleText(full, 8, 8, 16) === null
-    && T.tileCountRuleText(full, 48, 16, { quantity: 16, total: 56 }) === 'only 8 more of the quantity, 16, to place — make the block 8 or fewer')
+  ok('  said, a block past the quantity: "more than the quantity, 8, allows — make the block 8 or fewer"',
+    T.tileCountRuleText(full, 48, 16, { quantity: 8, total: 56 }) === 'more than the quantity, 8, allows — make the block 8 or fewer'
+    && T.tileCountRuleText(full, 48, 8, { quantity: 8, total: 56 }) === null
+    && T.tileCountRuleText(full, 16, 4, 16) === 'the quantity, 16, is used up — raise it to place more')
 
   // through the store
   reset()
@@ -25245,8 +25273,8 @@ section('CEILING TILES: A QUANTITY, THE ORDER\'S TOTAL — FROM 8, IN FOURS — 
     !!a && over == null && T.tilesOnCeiling(S().items, '600x600') === 8 && !St.productReady(S().brush, S().items))
   S().setBrush({ quantity: 16, cols: 2, rows: 4 })
   const four = S().placeAt(...at(70, 30))
-  ok('  set again, to 16, it counts from the 8 up: a 2 × 4 goes up — 8 of the 16, 16 on the ceiling',
-    !!four && T.tilesOnCeiling(S().items, '600x600') === 16 && T.tileBatch(S().brush.params, 16).placed === 8 && T.tileBatch(S().brush.params, 16).left === 8)
+  ok('  raised to 16 with 8 up (24): a 2 × 4 goes up, 16 on the ceiling — and another may still go, the Quantity not counted down',
+    !!four && T.tilesOnCeiling(S().items, '600x600') === 16 && T.tileBatch(S().brush.params, 16).left === 16 && St.productReady(S().brush, S().items))
   ok('  a placed block carries no quantity of its own; the brush keeps its',
     S().items.every((i) => i.params.quantity == null) && S().brush.params.quantity === 16)
   ok('  a fill is not held to it', St.fillPlacements(S().brush, S().grid(), { whole: true }).length > 0)
@@ -25260,9 +25288,9 @@ section('CEILING TILES: A QUANTITY, THE ORDER\'S TOTAL — FROM 8, IN FOURS — 
     && /onChange=\{\(n\) => onChange\(\{ quantity: n \}\)\}/.test(tf)
     && /data-tiles-quantity-left/.test(tf) && /quantity: brush \? gate\.before\('quantity'\) : gate\('size'\),/.test(tf))
   const pn = codeOf(fs.readFileSync('src/ui/PickNotice.jsx', 'utf8'))
-  ok('  and while placing, the counter: "Ceiling tiles: 8 of 16 placed — 8 more", of this batch',
-    /: placing && tilesSize && tileQty\s*\? \['place', `Ceiling tiles: \$\{tilesPlaced\} of \$\{tileQty\} placed — /.test(pn)
-    && /const b = tileBatch\(s\.brush\.params, tilesOnCeiling\(s\.items, s\.brush\.params\.size \?\? DEFAULT_TILE_SIZE\)\)\s*return b \? `\$\{b\.placed\}\/\$\{b\.quantity\}` : null/.test(pn))
+  ok('  and while placing, the notice: "Ceiling tiles: 16 on the ceiling — a click lays 8"',
+    /: placing && tilesSize && tileQty\s*\? \['place', `Ceiling tiles: \$\{tilesPlaced\} on the ceiling — a click lays \$\{tileQty\}\. Esc or`/.test(pn)
+    && /const b = tileBatch\(s\.brush\.params, up\)/.test(pn))
   ok('  a placed block is laid without the brush\'s quantity',
     /if \(fields\.type === 'tiles'\) \{ fields\.params\.quantity = null; fields\.params\.quantityFrom = null \}/.test(codeOf(fs.readFileSync('src/lib/store.js', 'utf8'))))
 }
@@ -25291,10 +25319,12 @@ section('CEILING TILES: A PLACED BLOCK GOES DOWN AS ITS TILES, EACH ITS OWN PIEC
   const block = T.tileCells(T.reconcileTile({ ...full, cols: 2, rows: 4 }), g().pitch)
   const id = S().placeAt(...at(40, 40))
   const tiles = placedNow()
-  // ungrouped since "when placing models, make them ungrouped by default"
-  ok('a 2 × 4 placed goes down as its 8 tiles, each 1 × 1 — ungrouped, all selected, one undo step',
+  // as one TILE GROUP: "when putting multiple tiles, put them as a group"
+  // (it was ungrouped, "when placing models, make them ungrouped by default")
+  ok('a 2 × 4 placed goes down as its 8 tiles, each 1 × 1 — one tile group, "Tiles 2 × 4", all selected, one undo step',
     !!id && tiles.length === 8 && S().items.length === 8 && tiles.every((t) => t.params.cols === 1 && t.params.rows === 1)
-    && tiles.every((t) => !t.groupId) && S().groups.length === 0 && S().selectedIds.length === 8
+    && S().groups.length === 1 && S().groups[0].tiles === true && S().groups[0].name === 'Tiles 2 × 4'
+    && tiles.every((t) => t.groupId === S().groups[0].id) && S().selectedIds.length === 8
     && S().undoStack.length === undo0 + 1)
   const u = union(tiles)
   ok('  together they fill exactly the block\'s footprint, edge to edge, a module apart, overlapping nothing',
@@ -25311,8 +25341,16 @@ section('CEILING TILES: A PLACED BLOCK GOES DOWN AS ITS TILES, EACH ITS OWN PIEC
   // one deleted on its own: the reminder, and one tile may go up
   if (S().items.length !== 8) { S().setBrush({ tileOverrides: {} }); S().placeAt(...at(40, 40)) }
   const lone = S().items[0].id
+  ok('one tile of the group deleted on its own: refused — all 8 stay, and the bar says why',
+    S().removeMany([lone]) === false && S().remove(lone) === false && S().items.length === 8
+    && /Tiles placed together stay together/.test(S().barNote?.text ?? ''))
+  ok('  nor ungrouped, nor taken out of it, nor folded into another group',
+    S().groups.length === 1 && S().ungroup(S().groups[0]?.id) === false && S().removeFromGroup([lone]) === false && S().groups.length === 1
+    && (S().selectMany([lone, S().items[1]?.id]), S().groupSelected() == null) && S().items.every((i) => i.groupId && i.groupId === S().groups[0]?.id))
+  // (loose, as a ceiling saved before tiles were grouped has them: one by one)
+  useStore.setState((s) => ({ groups: [], items: s.items.map((i) => ({ ...i, groupId: null })) }))
   S().removeMany([lone])
-  ok('one tile deleted on its own: allowed, 7 left, and the reminder says "place 1 more"',
+  ok('one tile deleted on its own (loose): allowed, 7 left, and the reminder says "place 1 more"',
     S().items.length === 7 && JSON.stringify(T.tileShortfall(S().items).map((t) => [t.onCeiling, t.more])) === '[[7,1]]')
   S().setBrush({ cols: 1, rows: 1, tileOverrides: {} })
   const back1 = S().placeAt(...at(120, 120))
@@ -25340,8 +25378,8 @@ section('CEILING TILES: A PLACED BLOCK GOES DOWN AS ITS TILES, EACH ITS OWN PIEC
     JSON.stringify({ ru, rb }))
   reset()
   const st = codeOf(fs.readFileSync('src/lib/store.js', 'utf8'))
-  ok('the store lays a tile block as its tiles: one undo step, all selected, ungrouped',
-    /if \(fields\.type === 'tiles'\) \{\s*const tiles = splitTileBlock\(\{ id: uid\(\), cell: \[i0, j0\], rot, \.\.\.fields \}, fp, g\)\s*get\(\)\.pushUndo\(\)\s*set\(\(s\) => landLoose\(s, tiles\)\)/.test(st)
+  ok('the store lays a tile block as its tiles: one undo step, all selected, one tile group',
+    /if \(fields\.type === 'tiles'\) \{\s*const tiles = splitTileBlock\(\{ id: uid\(\), cell: \[i0, j0\], rot, \.\.\.fields \}, fp, g\)\s*get\(\)\.pushUndo\(\)\s*set\(\(s\) => landAsGroup\(s, tiles, \{ name: tileGroupName\(fields\.params\), tiles: true \}\)\)/.test(st)
     && /function splitTileBlock\(block, fp, g\)/.test(st))
   const tf = codeOf(fs.readFileSync('src/ui/TileFields.jsx', 'utf8'))
   ok('  and a placed single tile has no X × Y to change', /const showsXY = brush \|\| nx \* nz > 1/.test(tf) && /\{asksTiles && showsXY && \(/.test(tf))
@@ -25868,17 +25906,19 @@ section('CEILING TILES: THE BLOCK FITTED TO WHAT IS LEFT OF THE QUANTITY, SO PLA
     S().brush.params.rows === 4 && St.productMissing(S().brush, { items: S().items })[0] === 'Tiles X × Y')
   S().setBrush({ quantity: 24 })
   const first = S().placeAt(...at(30, 30))
-  ok('  24 with a 4 × 4: one block down, the next fitted to the 8 left — 4 × 2 — and ready',
-    !!first && T.tilesOnCeiling(S().items, '600x600') === 16 && S().brush.params.cols === 4 && S().brush.params.rows === 2
+  // (the Quantity is what is put on, not counted down: "it actually can
+  // place 8 more" — so after a block the 4 × 4 stays, and may go again)
+  ok('  24 with a 4 × 4: one block down (16), the 4 × 4 kept and ready again',
+    !!first && T.tilesOnCeiling(S().items, '600x600') === 16 && S().brush.params.cols === 4 && S().brush.params.rows === 4
     && St.productReady(S().brush, S().items), JSON.stringify([S().brush.params.cols, S().brush.params.rows]))
   const second = S().placeAt(...at(70, 30))
-  ok('  and it goes down: 24 of 24, the brush left as it was', !!second && T.tilesOnCeiling(S().items, '600x600') === 24
-    && S().brush.params.rows === 2 && !St.productReady(S().brush, S().items))
+  ok('  and it goes down again: 32, the brush left as it was', !!second && T.tilesOnCeiling(S().items, '600x600') === 32
+    && S().brush.params.rows === 4 && St.productReady(S().brush, S().items))
   reset()
   const st = fs.readFileSync('src/lib/store.js', 'utf8')
   ok('  the store fits it as the quantity or size changes (not a typed block) and after each block',
     /const refit = \('quantity' in patch \|\| 'size' in patch\) && !\('cols' in patch \|\| 'rows' in patch\)/.test(st)
-    && /set\(\(s\) => landLoose\(s, tiles\)\)\s*\/\/[^\n]*\n[^\n]*\n\s*set\(\(s\) => \(s\.brush\.type === 'tiles' \? \{ brush: \{ \.\.\.s\.brush, params: fitTileBrush\(s\.brush\.params, s\.items\) \} \} : \{\}\)\)/.test(st))
+    && /set\(\(s\) => landAsGroup\(s, tiles, \{ name: tileGroupName\(fields\.params\), tiles: true \}\)\)\s*\/\/[^\n]*\n[^\n]*\n\s*set\(\(s\) => \(s\.brush\.type === 'tiles' \? \{ brush: \{ \.\.\.s\.brush, params: fitTileBrush\(s\.brush\.params, s\.items\) \} \} : \{\}\)\)/.test(st.replace(/\r/g, '')))
 }
 
 section('CEILING TILES: ONE TILE IN ANOTHER RANGE, FROM THE EDITOR')
@@ -25929,9 +25969,9 @@ section('CEILING TILES: ONE TILE IN ANOTHER RANGE, FROM THE EDITOR')
     n > 1 && pieces.length === n && pieces.filter((i) => i.params.ttype === 'CT2').length === 1
     && changed?.params.ttype === 'CT2' && changed.params.pattern === firstArt && pieces.every((i) => i.params.cols === 1 && i.params.rows === 1),
     JSON.stringify({ n, len: pieces.length }))
-  // ungrouped, as a placement is now (landLoose)
-  ok('  ungrouped, the rest keeping their veneers',
-    S().groups.length === 0 && pieces.every((i) => !i.groupId)
+  // a tile group, as a placement is now
+  ok('  a tile group, the rest keeping their veneers',
+    S().groups.length === 1 && S().groups[0].tiles === true && pieces.every((i) => i.groupId === S().groups[0].id)
     && pieces.filter((i) => i !== changed).every((i) => woods.includes(T.tileFinishOf(i.params, 0).wood))
     && new Set(pieces.filter((i) => i !== changed).map((i) => T.tileFinishOf(i.params, 0).wood)).size === new Set(woods.filter((_, k) => k !== 14)).size)
   const cfp = changed ? footprint(changed, g) : null
@@ -26493,10 +26533,12 @@ section('THE EDIT BUTTON ZOOMS IN; ISOLATE HIDDEN; NEST; THE BAFFLES\' PRESETS, 
     ['src/lib/tiles.js', 'src/lib/presets.js'].every((f) => !/['"`][^'"`\n]*HeraBoard/.test(codeOf(fs.readFileSync(f, 'utf8')))))
 
   // ---- the baffles' presets, hidden ---------------------------------------------
-  ok('the baffles\' bar offers none of its presets now',
-    PRI.presetsShownFor('baffles').length === 0 && PRI.PRESET_BARS_HIDDEN.includes('baffles'))
+  // (then "add better baffle presets, make 3 aesthetic ones": the bar shows
+  // those three alone — `offered` — and the five stay hidden)
+  ok('the baffles\' bar offers only its three new presets',
+    PRI.presetsShownFor('baffles').map((p) => p.key).join() === 'baffle-ripple,baffle-sunset,baffle-parquet' && PRI.PRESET_BARS_HIDDEN.includes('baffles'))
   ok('  all five are still defined, for when they come back',
-    PRI.presetsFor('baffles').map((p) => p.key).join() === 'vmt-field,blade-field,tapered-wave,ombre-run,perimeter',
+    PRI.presetsFor('baffles').filter((p) => !p.offered).map((p) => p.key).join() === 'vmt-field,blade-field,tapered-wave,ombre-run,perimeter',
     PRI.presetsFor('baffles').map((p) => p.key).join())
   ok('  and a ceiling with one placed still builds it',
     PRI.buildPreset('vmt-field', S().room(), S().grid()).length > 0)
@@ -26724,7 +26766,7 @@ section('VMT PRINT SERIES AND TILE THICKNESS; THE TILE EDITOR: THE PRINT ALONE; 
     && /\{\(blockOf === 1 \|\| tileIsField\(p\)\) && \(/.test(te) && !/\{!printOnly && \(blockOf === 1/.test(te)
     && /if \(type === 'tiles'\) return <TileFields params=\{params\} onChange=\{onChange\} printOnly \/>/.test(gp))
   ok('  Rotate, Duplicate and Delete stay (decided with the user); the sidebar keeps every field',
-    /data-edit-rotate/.test(em) && />\s*Duplicate\s*<\/Button>/.test(em) && />Delete<\/Button>/.test(em)
+    /data-edit-rotate/.test(em) && />\s*Duplicate\s*<\/Button>/.test(em) && />\s*Delete\s*<\/Button>/.test(em)
     && /<TileFields params=\{brush\.params\} onChange=\{answer\} brush \/>/.test(codeOf(fs.readFileSync('src/ui/LeftPanel.jsx', 'utf8'))))
 
   // ---- 3. a turn: measured as the square it is, and saying why when it cannot ------
@@ -27421,9 +27463,9 @@ section('TIPS, NOW AND THEN — GENERAL, AND THE PRODUCT\'S OWN')
   localStorage.removeItem('univ.tips.seen')
 
   // ---- when
-  ok('when: the first 40 to 75 s after arriving, then one every 2½ to 4½ minutes, drawn at random; 15 s up; 10 s more when in the way',
+  ok('when: the first 40 to 75 s after arriving, then one every 2½ to 4½ minutes, drawn at random; 22 s up (it was 15: "like 7 seconds longer"); 10 s more when in the way',
     JSON.stringify(TP.FIRST_TIP_MS) === '[40000,75000]' && JSON.stringify(TP.TIP_EVERY_MS) === '[150000,270000]'
-    && TP.TIP_SHOWN_MS === 15000 && TP.TIP_RETRY_MS === 10000
+    && TP.TIP_SHOWN_MS === 22000 && TP.TIP_RETRY_MS === 10000
     && TP.nextDelay([100, 200], () => 0) === 100 && TP.nextDelay([100, 200], () => 0.999999) === 200 && TP.nextDelay([100, 200], () => 0.5) === 150)
   reset()
   // signed in, for these (nobody signed in is the door: busy too — see THE DOOR)
@@ -27581,23 +27623,30 @@ section('THE TECHNICAL SHEET, BY PRODUCT')
 }
 
 // ---------------------------------------------------------------------------
-section('CEILING TILES: THE QUANTITY IS HOW MANY TO PLACE NOW — THE TOTAL HELD ELIGIBLE; THE PICTURE IN THE TILE\'S SHAPE')
+section('CEILING TILES: THE QUANTITY IS WHAT IS PUT ON, NOT THE CEILING\'S — QUANTITY + CEILING ELIGIBLE; THE PICTURE IN THE TILE\'S SHAPE')
 {
-  // "some glitch is happenin, suppose some tiles are placed lets say 16, and
-  // then i selected 40 as quantity and then placed it and then i selected 16"
-  // — then, told it was held to what was up: "no the quantity flow wouldnt be
-  // like that, even if there are 40 on ceiling, u can still place lesser
-  // quantities, it should just be that the total should be eligible".
+  // "some glitch is happenin ... i selected 16"; then "even if there are 40 on
+  // ceiling, u can still place lesser quantities, it should just be that the
+  // total should be eligible"; then, of a batch counted down: "it actually
+  // can place 8 more, idk why this shows it" — "the quantity on the input
+  // field is NOT the quantity on the ceiling, it just what the user is
+  // deciding to put on the screen. it doesnt matter how much quantity is on
+  // the ceiling, u get it? the total (value in quanitity field + number on
+  // ceiling) should be eligible".
   const T = await import('../src/lib/tiles.js')
+  const St = await import('../src/lib/store.js')
   const full = { grid: 24, gridColour: 'black', size: '1200x600', thickness: 25, ttype: 'wood-classic', wood: 'WD-NC-05' }
-  ok('a quantity held so the total with it may be: none up, 8, 16 … of 600 × 600; 40 up, 16 stays 16 (56); 7 up, 8 becomes 9 (16) and 1 stays 1 (8); 600 × 1200 with 40 up, 4 stays 4 (44)',
+  ok('a quantity held so it and the ceiling make a total that may be: none up, 8, 16 … of 600 × 600; 40 up, 16 stays 16 (56); 7 up, 8 becomes 9 (16) and 1 stays 1 (8); 600 × 1200 with 40 up, 4 stays 4 (44)',
     T.tileQuantity(16, '600x600', 40) === 16 && T.tileQuantity(10, '600x600', 40) === 16 && T.tileQuantity(8, '600x600', 7) === 9
     && T.tileQuantity(1, '600x600', 7) === 1 && T.tileQuantity(4, '1200x600', 40) === 4 && T.tileQuantity(2, '1200x600', 40) === 4
     && T.tileQuantity(4, '600x600', 0) === 8 && T.tileQuantity(9, '600x600', 0) === 16 && T.tileQuantity(4, '1200x600', 0) === 8
     && (T.tileQuantity(5000, '600x600', 7) + 7) % 8 === 0 && T.tileQuantity(5000, '600x600', 7) <= T.TILE_QUANTITY_MAX)
-  ok('  the batch: counted from where it was set — placed, left, and the total it stops at; a delete below where it started counts from there',
-    JSON.stringify(T.tileBatch({ size: '600x600', quantity: 16, quantityFrom: 40 }, 48)) === '{"quantity":16,"from":40,"placed":8,"left":8,"total":56}'
-    && T.tileBatch({ size: '600x600', quantity: 16, quantityFrom: 40 }, 30).left === 16 && T.tileBatch({ size: '600x600', quantity: null }, 8) === null)
+  ok('  nothing counted down: against the ceiling as it is, the whole Quantity may always go — total the ceiling with it',
+    JSON.stringify(T.tileBatch({ size: '600x600', quantity: 8 }, 16)) === '{"quantity":8,"left":8,"total":24}'
+    && T.tileBatch({ size: '600x600', quantity: 8 }, 24).left === 8 && T.tileBatch({ size: '600x600', quantity: 9 }, 16).quantity === 16
+    // against the ceiling as it is, not an empty one: 1 with 7 up, 4 of 600 × 1200 with 4 up
+    && T.tileBatch({ size: '600x600', quantity: 1 }, 7).quantity === 1 && T.tileBatch({ size: '1200x600', quantity: 4 }, 4).quantity === 4
+    && T.tileBatch({ size: '600x600', quantity: null }, 8) === null)
   reset()
   S().setProduct('tiles')
   // room for six 4 × 4s of 600 × 1200 (4.8 × 2.4 m each)
@@ -27606,43 +27655,37 @@ section('CEILING TILES: THE QUANTITY IS HOW MANY TO PLACE NOW — THE TOTAL HELD
   S().setBrush({ ...full, quantity: 16, cols: 4, rows: 4 })
   const a = S().placeAt(...spot(0))
   S().setBrush({ quantity: 40 })
-  const b40 = T.tileBatch(S().brush.params, T.tilesOnCeiling(S().items, '1200x600'))
-  S().setBrush({ cols: 4, rows: 4 })
+  const q40 = S().brush.params.quantity
+  S().setBrush({ quantity: 8, cols: 1, rows: 8 })
   const p1 = S().placeAt(...spot(1))
   const p2 = S().placeAt(...spot(2))
-  S().setBrush({ cols: 2, rows: 4 })
   const p3 = S().placeAt(...spot(3))
-  const up = T.tilesOnCeiling(S().items, '1200x600')
-  const done = T.tileBatch(S().brush.params, up)
-  S().setBrush({ quantity: 16 })
-  const b16 = T.tileBatch(S().brush.params, up)
-  S().setBrush({ cols: 4, rows: 4 })
-  const p4 = S().placeAt(...spot(4))
-  const after = T.tileBatch(S().brush.params, T.tilesOnCeiling(S().items, '1200x600'))
-  ok('as reported: 16 placed; 40 set and placed — 40 more, 56 up; then 16 set: 16 more may go, a 4 × 4 goes up (72), the 16 all placed',
-    !!a && b40.quantity === 40 && b40.from === 16 && !!p1 && !!p2 && !!p3 && up === 56 && done.left === 0
-    && b16.quantity === 16 && b16.from === 56 && b16.left === 16 && !!p4 && T.tilesOnCeiling(S().items, '1200x600') === 72 && after.left === 0,
-    JSON.stringify({ b40, up, done, b16, after }))
-  S().setBrush({ quantity: 16 })
-  ok('  the same number set again starts again from there: 16 more', T.tileBatch(S().brush.params, 72).left === 16 && S().brush.params.quantityFrom === 72)
+  ok('as in the picture: 16 up, Quantity 8 as a 1 × 8 — it goes down, and again, and again (24, 32, 40), never "all placed"',
+    !!a && q40 === 40 && !!p1 && !!p2 && !!p3 && T.tilesOnCeiling(S().items, '1200x600') === 40
+    && St.productReady(S().brush, S().items) && T.tileBatch(S().brush.params, 40).left === 8)
+  S().setBrush({ cols: 2, rows: 8 })
+  ok('  a block bigger than the Quantity is still to answer, and says why',
+    St.productMissing(S().brush, { items: S().items })[0] === 'Tiles X × Y'
+    && T.tileCountRuleText(S().brush.params, 40, 16, T.tileBatch(S().brush.params, 40)) === 'more than the quantity, 8, allows — make the block 8 or fewer')
   reset()
   S().setProduct('tiles')
   S().setBrush({ ...full, size: '600x600', quantity: 8, cols: 2, rows: 4 })
   S().placeAt(...at(30, 30))
+  // (loose, as a ceiling saved before tiles were grouped: one deleted alone)
+  useStore.setState((s) => ({ groups: [], items: s.items.map((i) => ({ ...i, groupId: null })) }))
   S().removeMany([S().items[0].id])
   S().setBrush({ quantity: 8 })
-  ok('  600 × 600 with 7 up (one deleted): a quantity of 8 is taken to 9, so the total comes to 16',
-    S().brush.params.quantity === 9 && S().brush.params.quantityFrom === 7)
+  ok('  600 × 600 with 7 up (one deleted): a quantity of 8 is taken to 9, so the total comes to 16; placed, 16 up, the field holds it to 16',
+    S().brush.params.quantity === 9 && T.tileBatch(S().brush.params, 16).quantity === 16)
   reset()
   const st = codeOf(fs.readFileSync('src/lib/store.js', 'utf8'))
   const tf = codeOf(fs.readFileSync('src/ui/TileFields.jsx', 'utf8'))
   const tp = codeOf(fs.readFileSync('src/ui/TablePicker.jsx', 'utf8'))
-  ok('  held in the store as it is set, or the size changes, from the tiles up then; the stepper starts at the least that may go now; all placed, "Place 16 more"',
-    /if \(next\.quantity != null && \('quantity' in patch \|\| 'size' in patch\)\) \{\s*const size = next\.size \?\? DEFAULT_TILE_SIZE\s*const from = tilesOnCeiling\(s\.items, size\)\s*const asked = 'quantity' in patch \? patch\.quantity : base\.quantity\s*next = \{ \.\.\.next, quantityFrom: from, quantity: tileQuantity\(asked, size, from\) \}/.test(st)
+  ok('  held in the store as it is set, or the size changes, against the tiles up then; the stepper starts at the least that may go now; no "Place 16 more"',
+    /if \(next\.quantity != null && \('quantity' in patch \|\| 'size' in patch\)\) \{\s*const size = next\.size \?\? DEFAULT_TILE_SIZE\s*const asked = 'quantity' in patch \? patch\.quantity : base\.quantity\s*next = \{ \.\.\.next, quantity: tileQuantity\(asked, size, tilesOnCeiling\(s\.items, size\)\) \}/.test(st)
     && /const firstNow = tileFirstBlock\(rule, onCeiling\)/.test(tf)
     && /startAt=\{firstNow\}\s*min=\{firstNow\} max=\{TILE_QUANTITY_MAX\} step=\{rule\.step\}/.test(tf)
-    && /data-tiles-quantity-again\s*onClick=\{\(\) => onChange\(\{ quantity: again \}\)\}/.test(tf)
-    && /const again = quantity == null \? null : tileQuantity\(quantity, p\.size \?\? DEFAULT_TILE_SIZE, onCeiling\)/.test(tf))
+    && !/data-tiles-quantity-again/.test(tf) && !/quantityFrom/.test(tf) && /more makes \$\{onCeiling \+ quantity\}/.test(tf))
   ok('nothing to place: said in the room the presets take, not a red line over an empty box',
     /<div data-picker-no-presets className="flex h-full flex-col items-center justify-center[^"]*">\s*<span[^>]*>\{`No \$\{many\} to place now`\}<\/span>/.test(tp))
   ok('the picture in the tile\'s own shape: 600 × 1200 twice as wide as deep, 600 × 600 square, square until the size is chosen',
@@ -27709,6 +27752,282 @@ section('CLOUDS PRESETS: REPLACE THE CEILING, OR ADD TO IT; DESIGNER TEXTILE FAB
   ok('the Designer Textile fabrics zoom on hover, as the colours do, named',
     /data-zoom-label=\{`\$\{f\} · \$\{shadeId\}`\}[\s\S]{0,200}className=\{`swatch-zoom block aspect-square w-full rounded/.test(tcp)
     && /className=\{`\$\{SWATCH\} \$\{/.test(tcp))
+}
+
+// ---------------------------------------------------------------------------
+section('TIPS UP LONGER; TILES PLACED AS A GROUP, DELETED WHOLE; A TURN FROM THE BOXES KEPT OFF THE HARDWARE')
+{
+  // "keep the tips for longer, like 7 seconds longer"; "when putting multiple
+  // tiles, put them as a group, and u cannot delete any individual time from
+  // it, but yes u can still edit the individual tiles"; "in fly pebble, when
+  // we do rotate the indidiual fly pebble from + - buttons, it is hitting the
+  // hardware sometimes, its not hitting when we do it from handle".
+  const TP = await import('../src/lib/tips.js')
+  ok('a tip stays up 22 s (15 + 7)', TP.TIP_SHOWN_MS === 22000)
+
+  // --- the tile group, through the store
+  const T = await import('../src/lib/tiles.js')
+  const St = await import('../src/lib/store.js')
+  const full = { grid: 24, gridColour: 'black', size: '600x600', thickness: 25, ttype: 'wood-classic', wood: 'WD-NC-05' }
+  reset()
+  S().setProduct('tiles')
+  askTiles()
+  S().setBrush({ ...full, quantity: 32, cols: 2, rows: 4 })
+  S().placeAt(...at(30, 30))
+  const gA = S().groups[0]
+  const one = S().items[0]
+  // editing one tile on its own: its veneer changed, the rest as they were
+  S().update(one.id, { params: { wood: 'WD-NC-33' } })
+  const edited = S().items.find((i) => i.id === one.id)
+  ok('a placed block is one tile group; one tile of it still edited on its own, staying in the group',
+    gA?.tiles === true && S().items.length === 8 && edited?.params.wood === 'WD-NC-33' && edited.groupId === gA.id
+    && S().items.filter((i) => i.id !== one.id).every((i) => i.params.wood === 'WD-NC-05'))
+  // the whole group: deleted, as one
+  if (gA) S().selectGroup(gA.id)
+  ok('  the group selected whole is deleted whole', S().removeMany(S().selectedIds) === true && S().items.length === 0)
+  S().undo()
+  // saved and read back: still a tile group
+  const doc = S().toJSON()
+  const kept = St.keepGroups(structuredClone(doc.items), doc.groups)
+  ok('  saved and read back, it is still a tile group', doc.groups[0]?.tiles === true && kept[0]?.tiles === true)
+  // a group made by hand is not one: Ungroup still works there
+  reset()
+  S().setProduct('tiles')
+  askTiles()
+  // 7 loose (a ceiling saved before, one deleted), so a single tile may go up
+  S().setBrush({ ...full, quantity: 32, cols: 2, rows: 4 })
+  S().placeAt(...at(30, 30))
+  useStore.setState((s) => ({ groups: [], items: s.items.map((i) => ({ ...i, groupId: null })) }))
+  S().removeMany([S().items[0].id])
+  S().setBrush({ quantity: 1, cols: 1, rows: 1 })
+  const single = S().placeAt(...at(120, 120))
+  ok('  a single tile is no group, and is deleted alone',
+    !!single && S().groups.length === 0 && S().removeMany([single]) === true && S().items.length === 7)
+  reset()
+  // --- the controls
+  const sb = codeOf(fs.readFileSync('src/ui/SelectionBar.jsx', 'utf8'))
+  const gp = codeOf(fs.readFileSync('src/ui/GroupPanel.jsx', 'utf8'))
+  const em = codeOf(fs.readFileSync('src/ui/EditModal.jsx', 'utf8'))
+  ok('  no Ungroup for a tile group in the bar or the group panel, no "take out", and the editor\'s Delete off for one tile of it',
+    /\{group\?\.tiles \? null : group \? \(/.test(sb) && /\{group\.tiles \? \(\s*<Note>\s*<span data-tile-group-note>/.test(gp)
+    && /\{partial && !partial\.tiles && \(/.test(gp) && /if \(group\.tiles\) \{\s*return \(\s*<div data-tile-group-tag/.test(em)
+    && /data-edit-delete\s*disabled=\{inTileGroup\}/.test(em))
+
+  // --- the turn from the boxes: the handles' clash test, on the scene as drawn
+  const THREE = await import('three')
+  const PR = await import('../src/three/pieceRegistry.js')
+  const scene = new THREE.Scene()
+  const setGroup = new THREE.Group(); setGroup.userData.setId = 'peb-1'; scene.add(setGroup)
+  const host = new THREE.Group(); setGroup.add(host)
+  const pivot = new THREE.Group(); pivot.userData.pieceIndex = 0; host.add(pivot)
+  const mat = new THREE.MeshBasicMaterial()
+  // the piece: 600 x 20 x 300 mm, off to +x of where it hangs
+  const piece = new THREE.Mesh(new THREE.BoxGeometry(0.6, 0.02, 0.3), mat); piece.userData.pebbleIndex = 0
+  piece.position.set(0.3, -0.05, 0); pivot.add(piece)
+  // a small rod at its height, 400 mm off along z: where a quarter spin takes it
+  const rod = new THREE.Mesh(new THREE.BoxGeometry(0.04, 0.01, 0.04), mat); rod.position.set(0, -0.05, 0.4); host.add(rod)
+  const item = { id: 'peb-1', params: {} }
+  const off = PR.registerPieces('peb-1', { scene, host, pivots: [pivot] })
+  const level = { spin: 0, tilt: 0, roll: 0 }
+  const at90 = [90, -90].map((a) => PR.turnTouches(item, 0, { ...level, spin: a }, level))
+  ok('  a quarter spin one way runs into the rod and the other way not; level and a half turn are clear',
+    at90.filter(Boolean).length === 1 && !PR.turnTouches(item, 0, { ...level, spin: 180 }, level) && !PR.turnTouches(item, 0, { ...level, spin: 10 }, level),
+    JSON.stringify(at90))
+  off()
+  ok('  a set not drawn has nothing to test: taken as before', PR.turnTouches(item, 0, { ...level, spin: 90 }, level) === false)
+  const tb = codeOf(fs.readFileSync('src/ui/PieceTurnFields.jsx', 'utf8'))
+  ok('  the boxes (+ / − and typed) ask it before turning, from where the piece is, and say so when refused',
+    /if \(angle !== t\[key\] && turnTouches\(item, index, \{ \.\.\.t, \[key\]: angle \}, t\)\) \{\s*setRefused\(\{ key, angle \}\)\s*return\s*\}/.test(tb)
+    && /data-piece-refused=\{refused\.key\}/.test(tb))
+  ok('  each Fly and Pebble set registers its model, pivots and scene',
+    ['src/three/PebbleSet.jsx', 'src/three/FlySet.jsx'].every((f) => /useEffect\(\(\) => \(parts\?\.object && parts\.pivots \? registerPieces\(item\.id, \{ scene(: sceneOf)?, host: parts\.object, pivots: parts\.pivots \}\) : undefined\),\s*\[item\.id, parts, scene(Of)?\]\)/.test(codeOf(fs.readFileSync(f, 'utf8')))))
+}
+
+// ---------------------------------------------------------------------------
+section('A PAN BUTTON BESIDE ORTHO AND PAINT; A VENEER\'S GRAIN VARIED FIN TO FIN')
+{
+  // "pan tool add to the side as well- so either u can pan by holdring right
+  // click, holding space, or toggling with the button"; "for wooden textures
+  // on baffle, we need a little vareity, their grain looks all the same right
+  // now ... randomize the grain ... wrapping it differently each time, the
+  // direction of the grains or the angle should not change".
+  reset()
+  S().setPanLock(true)
+  const on = S().spacePan
+  S().setSpacePan(true); S().setSpacePan(false)
+  const stays = S().spacePan
+  S().setPanLock(false)
+  const off = S().spacePan
+  S().setSpacePan(true); S().setPanLock(true); S().setPanLock(false)
+  const held = S().spacePan
+  S().setSpacePan(false)
+  S().setPanLock(true); S().setTool('place')
+  const toolOff = S().panLock === false && S().spacePan === false
+  S().setTool('select')
+  ok('the Pan button locks pan on; Space let go leaves it on; off again, Space still held keeps panning; a tool taken up turns it off',
+    on && stays && !off && held && toolOff, JSON.stringify({ on, stays, off, held, toolOff }))
+  const sc = codeOf(fs.readFileSync('src/three/Scene.jsx', 'utf8'))
+  const ap = codeOf(fs.readFileSync('src/App.jsx', 'utf8'))
+  const pn = codeOf(fs.readFileSync('src/ui/PickNotice.jsx', 'utf8'))
+  ok('  the button under Paint, lit while on; Esc turns it off first; the canvas says so, with Turn off',
+    /<PaintButton \/>\s*(\{\}\s*)?<button\s*type="button"\s*data-view-pan\s*onClick=\{\(\) => setPanLock\(!panLock\)\}\s*aria-pressed=\{panLock\}/.test(sc)
+    && /if \(e\.key === 'Escape'\) \{\s*(\/\/[^\n]*\s*)?if \(s\.panLock\) return s\.setPanLock\(false\)/.test(ap)
+    && /: panLock\s*\? \['space', 'Pan is on — dragging pans the view, and sets can\\'t be selected\.', 'Turn off', \(\) => setPanLock\(false\)\]/.test(pn))
+
+  const B = await import('../src/lib/baffle.js')
+  const s1 = B.grainSeed('set-a'), s2 = B.grainSeed('set-b')
+  const cuts = [0, 1, 2, 3, 4, 5, 6, 7].map((i) => B.finGrainCut(s1, i, 2.4 / 2.8, 0.15 / 1.22))
+  const again = [0, 1, 2, 3, 4, 5, 6, 7].map((i) => B.finGrainCut(s1, i, 2.4 / 2.8, 0.15 / 1.22))
+  const other = [0, 1, 2, 3, 4, 5, 6, 7].map((i) => B.finGrainCut(s2, i, 2.4 / 2.8, 0.15 / 1.22))
+  ok('a veneer fin\'s cut: its own place on the sheet, fin to fin and set to set, the same each time, and inside the sheet',
+    new Set(cuts.map((c) => c.dy.toFixed(4))).size === 8 && JSON.stringify(cuts) === JSON.stringify(again)
+    && JSON.stringify(cuts) !== JSON.stringify(other) && s1 === B.grainSeed('set-a') && s1 !== s2
+    && cuts.every((c) => c.dy >= 0 && c.dy <= 1 - 0.15 / 1.22 && c.dx >= 0 && c.dx <= 1 - 2.4 / 2.8)
+    && B.finGrainCut(s1, 3, 1, 1).dy === 0 && B.finGrainCut(s1, 3, 1, 1).dx === 0)
+  const bs = codeOf(fs.readFileSync('src/lib/baffle.js', 'utf8'))
+  const ubg = codeOf(fs.readFileSync('src/three/useBaffleGroup.js', 'utf8'))
+  ok('  offsets only — no turn, no mirror added; a veneer alone (not a concrete, textile or strip), on a run and a model run, by the set\'s id',
+    /const cut = grain != null \? finGrainCut\(grain, finIndex, repX, repY\) : null/.test(bs)
+    && /const x = bandRepeat\(flip \? -repX : repX, \(flip \? repX : 0\) \+ \(cut\?\.dx \?\? 0\), faceBand\?\.u\)/.test(bs)
+    && !/tex\.rotation/.test(bs.slice(bs.indexOf('function sheetFinMaterial'), bs.indexOf('function textileFinMaterial')))
+    && /realWoodFinMaterial\(colour, finP\.length, Math\.max\(wa, wb\), i, flip, COLOUR_FAMILIES\[family\]\?\.kind === 'wood' \? seed : null\)/.test(bs)
+    && /COLOUR_FAMILIES\[family\]\?\.kind === 'wood' \? seed : null,/.test(bs)
+    && /sheet\.tex, TEXTILE_SHEET, lengthMM, depthMM, finIndex, flip, 0\.95, TEXTILE_FIT\s*\)/.test(bs)
+    && /buildBaffleSet\(params, \{ seed \}\)/.test(ubg) && /seed,\s*\}\),/.test(ubg)
+    && /useBaffleGroup\(item\.params, grainSeed\(item\.id\)\)/.test(codeOf(fs.readFileSync('src/three/BaffleSet.jsx', 'utf8')))
+    && /useBaffleGroup\(item\.params, grainSeed\(item\.id\)\)/.test(codeOf(fs.readFileSync('src/three/FocusView.jsx', 'utf8'))))
+  reset()
+}
+
+// ---------------------------------------------------------------------------
+section('THE CUBE\'S SIDE ARROW TILTS; BACKGROUND UNDER THE CEILING; NO FILL; A BLADE\'S EDGE BAND AT TRUE SCALE; THREE BAFFLE PRESETS')
+{
+  // "in the angle cube on the top right, the upper arrow should rotate
+  // horizontally and the bottom arrow should rotate vertically"; "background
+  // color option should show just under the ceiling dimensions"; "on the edge
+  // band of the baffles, the textures appear distorted"; "remove fill the rest
+  // and whole ceilign buttons"; "add better baffle presets, make 3 aesthetic
+  // ones be creative".
+  const V = await import('../src/lib/views.js')
+  const elOf = (o) => Math.atan2(o[1], Math.hypot(o[0], o[2])) * 180 / Math.PI
+  const azOf = (o) => Math.atan2(o[0], o[2]) * 180 / Math.PI
+  const eye = [0, 0, 5]
+  const down = V.tiltTurn(eye, -1)
+  let o = eye
+  const els = []
+  for (let k = 0; k < 4; k++) { o = V.tiltTurn(o, -1); els.push(Math.round(elOf(o))) }
+  ok('the side arrow tilts a quarter down as seen: eye level, straight below (nudged off the pole), eye level from the far side, below, and back — the distance kept',
+    elOf(down) < -85 && Math.abs(Math.hypot(...down) - 5) < 1e-9 && Math.abs(o[0]) < 1e-9 && Math.abs(o[1]) < 1e-6 && Math.abs(o[2] - 5) < 1e-6
+    && els[0] < -85 && Math.abs(els[1]) < 1 && els[2] < -85 && Math.abs(els[3]) < 1, els.join(', '))
+  const back = V.tiltTurn(V.tiltTurn(eye, -1), -1)
+  ok('  passing under, it comes up the far side the right way up', back[2] < -4.9 && Math.abs(back[1]) < 1e-6, JSON.stringify(back))
+  const odd = [3 * Math.sin(0.5), -2.2, 3 * Math.cos(0.5)]
+  const up = V.tiltTurn(odd, 1)
+  ok('  squared to the eighth first; the heading kept until it passes the pole',
+    Math.abs(elOf(up) - 45) < 1e-6 && Math.abs(azOf(up) - azOf(odd)) < 1e-6, JSON.stringify([elOf(odd).toFixed(1), elOf(up).toFixed(1)]))
+
+  const FB = codeOf(fs.readFileSync('src/ui/FillButtons.jsx', 'utf8'))
+  ok('no Fill buttons: hidden by one switch, the fill itself kept',
+    /export const SHOW_FILL = false/.test(FB) && /if \(!SHOW_FILL\) return null/.test(FB) && typeof S().fillCeiling === 'function')
+
+  // the edge band of a Blade, as drawn at two sizes: every thin face at the faces' rate, along the length
+  const MF = await import('../src/lib/modelFins.js')
+  const { loadWhole } = await import('../src/lib/models.js')
+  const buf = fs.readFileSync(path.join(ASSETS, 'models/baffles/Blade', 'Standard.fbx'))
+  const parts = await loadWhole(buf.buffer.slice(buf.byteOffset, buf.byteOffset + buf.byteLength), 'fbx')
+  const fsB = parts.finset
+  ok('a Blade\'s edges and ends are mapped on load (not a Box\'s, mapped at build)', !!fsB.unit.uvEdges && fsB.unit.uvEdges.edges > 0)
+  const rateAt = (sizeMm) => {
+    const run = MF.buildModelRun(fsB, { count: 2, spacing: 100, drop: 0.3, sizeMm, finOverrides: {} }, null)
+    run.updateMatrixWorld(true)
+    let m = null
+    run.traverse((x) => { if (!m && x.isMesh && x.userData.finBlade) m = x })
+    const gg = m.geometry, pos = gg.attributes.position, uv = gg.attributes.uv, idx = gg.index
+    const at = (k) => (idx ? idx.getX(k) : k)
+    const sp = {}
+    for (let t = 0; t < (idx ? idx.count : pos.count); t += 3) {
+      const ids = [at(t), at(t + 1), at(t + 2)]
+      const P = ids.map((i) => new THREE.Vector3().fromBufferAttribute(pos, i).applyMatrix4(m.matrixWorld))
+      const nn = P[1].clone().sub(P[0]).cross(P[2].clone().sub(P[0])).normalize()
+      const k = Math.abs(nn.z) > 0.7 ? 'face' : Math.abs(nn.y) > 0.7 ? 'flat' : Math.abs(nn.x) > 0.7 ? 'end' : null
+      if (!k) continue
+      const s = (sp[k] ??= { u: [Infinity, -Infinity], v: [Infinity, -Infinity], x: [Infinity, -Infinity], y: [Infinity, -Infinity], z: [Infinity, -Infinity] })
+      ids.forEach((i, j) => {
+        for (const [key, val] of [['u', uv.getX(i)], ['v', uv.getY(i)], ['x', P[j].x], ['y', P[j].y], ['z', P[j].z]]) { s[key][0] = Math.min(s[key][0], val); s[key][1] = Math.max(s[key][1], val) }
+      })
+    }
+    const len = (r) => r[1] - r[0]
+    const fu = len(sp.face.u) / len(sp.face.x), fv = len(sp.face.v) / len(sp.face.y)
+    return { flatAlong: len(sp.flat.u) / len(sp.flat.x) / fu, flatAcross: len(sp.flat.v) / len(sp.flat.z) / fv, endAcross: len(sp.end.u) / len(sp.end.z) / fu, endDown: len(sp.end.v) / len(sp.end.y) / fv }
+  }
+  const rates = [{ l: 2400, w: 25, h: 150 }, { l: 1200, w: 25, h: 300 }].map(rateAt)
+  ok('  drawn at 2400 × 150 and 1200 × 300: the bottom edge runs the map along the fin at the faces\' rate, and across it at the faces\' rate down; so do the ends',
+    rates.every((r) => Object.values(r).every((v) => Math.abs(v - 1) < 0.02)),
+    JSON.stringify(rates.map((r) => Object.fromEntries(Object.entries(r).map(([k, v]) => [k, v.toFixed(3)])))))
+
+  // the three presets, on a 9 × 9 m ceiling
+  const PR = await import('../src/lib/presets.js')
+  const St = await import('../src/lib/store.js')
+  reset()
+  S().setCeiling({ w: 9, l: 9 })
+  const room = S().room(), g9 = S().grid()
+  const placed = (k) => St.presetPlacements(k, room, g9, null, new Set())
+  const rip = placed('baffle-ripple'), sun = placed('baffle-sunset'), par = placed('baffle-parquet')
+  const ripDrops = rip.items.map((it) => Object.values(it.params.finOverrides ?? {}).map((x) => x.drop))
+  const rows = [...new Set(rip.items.map((it) => it.cell[1]))]
+  const rowWave = rows.map((j) => JSON.stringify(ripDrops[rip.items.findIndex((it) => it.cell[1] === j)]))
+  ok('Ripple canopy: placed whole; each run\'s fins a full wave of drops (0.23 to 0.67 m), the rows out of step',
+    rip.items.length > 1 && rip.skipped === 0 && ripDrops.every((d) => d.length >= 6 && Math.min(...d) >= 0.2 && Math.max(...d) <= 0.7 && new Set(d).size > 3)
+    && rows.length > 1 && new Set(rowWave).size === rows.length, JSON.stringify({ n: rip.items.length, rows: rows.length }))
+  const sunCols = sun.items.slice().sort((a, b) => a.cell[1] - b.cell[1]).map((it) => it.params.colour)
+  const order = ['Straw', 'Old Gold', 'Marigold', 'Latte', 'Marmalade', 'Arabian Spice', 'Pomegranate', 'Plum']
+  ok('Sunset gradient: placed whole; the rows graded straw to plum, in order, never back',
+    sun.items.length > 1 && sun.skipped === 0 && new Set(sunCols).size >= 4
+    && sunCols.every((c, k) => k === 0 || order.indexOf(c) >= order.indexOf(sunCols[k - 1])), sunCols.join(','))
+  const turned = par.items.filter((it) => it.rot === 90), straight = par.items.filter((it) => !it.rot)
+  ok('Woven parquet: placed whole; a chequer of square blocks — half turned a quarter in the second veneer, half not in the first',
+    par.items.length >= 4 && par.skipped === 0 && turned.length && straight.length && Math.abs(turned.length - straight.length) <= 1
+    && turned.every((it) => it.params.colour === 'WD-NC-22') && straight.every((it) => it.params.colour === 'WD-NC-13'),
+    JSON.stringify({ n: par.items.length, turned: turned.length }))
+  reset()
+}
+
+// ---------------------------------------------------------------------------
+section('WOOD IN ASCENDING ORDER; MEASURE OFF TO START; ARRANGE, NOT CLEAN UP; A PERSON ON THE FLOOR')
+{
+  // "put the swatches for wooden in baffles in ascending order"; "make the
+  // measurement off by default"; "Clean up is the wrong term to use - use
+  // something like organise, arrange, assemble"; "Add a person at the floor
+  // for scale just to see how it looks".
+  const C = await import('../src/lib/catalog.js')
+  const codes = (list) => list.map((s) => s.code)
+  const asc = (l) => l.every((c, k) => k === 0 || String(c).localeCompare(String(l[k - 1]), undefined, { numeric: true }) > 0)
+  ok('a baffle\'s wood swatches in ascending order of their code, VMT\'s eight and any type offering Wood Classic whole',
+    asc(codes(C.baffleSwatches('vmt', 'wood-classic'))) && asc(codes(C.baffleSwatches('heritage', 'wood-classic')))
+    && codes(C.woodAscending([{ code: 'WD-NC-22' }, { code: 'WD-NC-07' }, { code: 'WD-NC-100' }])).join() === 'WD-NC-07,WD-NC-22,WD-NC-100'
+    && codes(C.baffleSwatches('blade', 'pet-solid')).join() === codes(C.COLOUR_FAMILIES['pet-solid'].swatches).join()
+    // the sort itself, whatever order a list is written in
+    && /return COLOUR_FAMILIES\[family\]\?\.kind === 'wood' \? woodAscending\(list\) : list/.test(codeOf(fs.readFileSync('src/lib/catalog.js', 'utf8'))))
+  reset()
+  ok('Measure is off when the app opens', S().showMeasures === false)
+  const bar = codeOf(fs.readFileSync('src/ui/TopBar.jsx', 'utf8'))
+  const tips = codeOf(fs.readFileSync('src/lib/tips.js', 'utf8'))
+  const wt = codeOf(fs.readFileSync('src/lib/walkthrough.js', 'utf8'))
+  ok('the button says Arrange, and so do its message, the tip and the walkthrough — Clean up nowhere on screen',
+    /Arrange\s*<\/Button>/.test(bar) && /`Arranged \$\{each/.test(bar) && !/Clean(ed)? up/.test(bar.replace(/\{\}/g, ''))
+    && /'Arrange lines the sets up in neat rows/.test(tips) && !/Clean up/.test(tips) && /Arrange lines the runs up/.test(wt) && !/Clean up/.test(wt))
+  const SF = await import('../src/lib/scaleFigure.js')
+  const sf = codeOf(fs.readFileSync('src/three/ScaleFigure.jsx', 'utf8'))
+  const sc = codeOf(fs.readFileSync('src/three/Scene.jsx', 'utf8'))
+  const c = { minX: -4, maxX: 4, minZ: -3, maxZ: 3, y: 2.7 }
+  const at = SF?.figurePlace(c)
+  ok('a person on the floor, 1.75 m, a metre in from the corner Home looks toward, facing the zone\'s middle',
+    !!SF && SF.SHOW_SCALE_FIGURE === true && SF.FIGURE_HEIGHT_M === 1.75 && at.x === -3 && at.z === -2
+    && Math.abs(at.turn - Math.atan2(3, 2)) < 1e-9 && /\{SHOW_SCALE_FIGURE && <ScaleFigure room=\{room\} \/>\}/.test(sc))
+  ok('  never in the way: no click, out of the plan picture, in no document; nearer in on a small ceiling',
+    /raycast=\{noPick\}/.test(sf) && /userData=\{\{ planHide: true, scaleFigure: true \}\}/.test(sf)
+    && /o\.userData\.planHide/.test(codeOf(fs.readFileSync('src/lib/sheet.js', 'utf8')))
+    && SF.figurePlace({ minX: 0, maxX: 1.5, minZ: 0, maxZ: 1.5 }).x === 0.5)
 }
 
 // ---------------------------------------------------------------------------

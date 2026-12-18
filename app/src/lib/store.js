@@ -78,8 +78,8 @@ export const productMissing = (brush, { fill = false, items = [] } = {}) => {
     return tileMissingFields(brush.params, {
       count: !fill,
       onCeiling: tilesOnCeiling(items, size),
-      // and no block past the quantity — where this batch takes the
-      // ceiling's total (tileBatch), once there is one
+      // and no block past the quantity — the ceiling with this placement on
+      // it (tileBatch), once there is one
       quantity: fill ? null : tileBatch(brush.params, tilesOnCeiling(items, size))?.total ?? null,
       // placed by hand, the brush is asked its quantity and X x Y as well —
       // nothing is given (tileBrushRequired); a fill lays its own blocks
@@ -438,16 +438,28 @@ function landLoose(s, made, { select = true } = {}) {
  * `select: false` not to). `s.items` and `s.groups` are what they land beside —
  * empty for a preset, which replaces the ceiling.
  */
-function landAsGroup(s, made, { name = null, select = true } = {}) {
+function landAsGroup(s, made, { name = null, select = true, tiles = false } = {}) {
   const id = gid()
   const items = [...s.items, ...made.map((it) => ({ ...it, groupId: id }))]
   // numbered against the groups already standing, as groupSelected numbers
   const n = s.groups.filter((gr) => membersOf(items, gr.id).length >= 2).length
   return {
-    ...pruneGroups(items, [...s.groups, { id, name: name || `Group ${n + 1}` }]),
+    ...pruneGroups(items, [...s.groups, { id, name: name || `Group ${n + 1}`, ...(tiles ? { tiles: true } : {}) }]),
     ...(select ? sel(made.map((m) => m.id)) : sel([])),
   }
 }
+
+/**
+ * A TILE GROUP: the tiles of one X × Y block, laid together — "when putting
+ * multiple tiles, put them as a group, and u cannot delete any individual
+ * tile from it, but yes u can still edit the individual tiles". Marked
+ * `tiles: true` on the group. It is deleted whole or not at all, and is not
+ * ungrouped or thinned (remove, removeMany, ungroup, removeFromGroup,
+ * groupSelected); each tile in it is still edited, turned and painted alone.
+ */
+export const isTileGroup = (groups, id) => !!id && (groups ?? []).some((gr) => gr.id === id && gr.tiles)
+export const TILE_GROUP_SAID = 'Tiles placed together stay together — delete the whole group (a click on any of its tiles selects it). Each tile can still be edited on its own.'
+const tileGroupName = (p) => `Tiles ${p?.cols ?? 1} × ${p?.rows ?? 1}`
 
 /** The smallest cell box holding every member. */
 /**
@@ -908,6 +920,12 @@ export const useStore = create((set, get) => ({
   // it lives here rather than in App because the ceiling plane and every placed
   // set have to see it too — a space-drag must not place or move anything.
   spacePan: false,
+  // THE PAN BUTTON, under Paint on the right: pan mode locked on until
+  // pressed again or Esc — "pan tool add to the side as well, so either u can
+  // pan by holding right click, holding space, or toggling with the button".
+  // `spacePan` is what everything reads: Space held OR this (setPanLock).
+  panLock: false,
+  spaceHeld: false,
   /**
    * Whether a drag on bare ceiling draws a selection box or turns the camera.
    *
@@ -930,7 +948,8 @@ export const useStore = create((set, get) => ({
   //
   // A view flag like the rest of this block: not in the document, not in a
   // share link, not in the session. What is ordered does not change.
-  showMeasures: true,
+  // OFF to start, since "make the measurement off by default"; Measure turns it on
+  showMeasures: false,
   // Preview: placed sets stop taking clicks, so a drag on one orbits the camera
   // instead of dragging the baffle. Nothing else changes — the panels, the
   // grid, the tools and the presets all keep working. It is a lock on picking,
@@ -1054,6 +1073,8 @@ export const useStore = create((set, get) => ({
   setTool(tool) {
     // Leaving Place with single flies part-placed asks first — see flyBatch.
     if (tool !== 'place' && get()._batchGuard(() => get().setTool(tool))) return
+    // a tool taken up puts the Pan button down: its clicks are the tool's
+    if (tool !== 'select' && get().panLock) get().setPanLock(false)
     set(tool === 'select'
       ? { tool, paintNote: null }
       : { tool, ...sel([]), paintNote: null })
@@ -1473,9 +1494,18 @@ export const useStore = create((set, get) => ({
   },
 
   toggle: (k) => set((s) => ({ [k]: !s[k] })),
-  setSpacePan: (spacePan) => {
-    // key repeat fires keydown continuously; only write on a real change
-    if (get().spacePan !== spacePan) set({ spacePan, hoverCell: spacePan ? null : get().hoverCell })
+  setSpacePan: (held) => {
+    // key repeat fires keydown continuously; only write on a real change.
+    // Space held, or the Pan button on: a Space let go leaves a locked pan on.
+    const spacePan = !!held || get().panLock
+    if (get().spaceHeld !== !!held || get().spacePan !== spacePan) {
+      set({ spaceHeld: !!held, spacePan, hoverCell: spacePan ? null : get().hoverCell })
+    }
+  },
+  /** The Pan button: pan mode on until pressed again, Esc, or another tool. */
+  setPanLock: (on) => {
+    const spacePan = !!on || get().spaceHeld
+    set({ panLock: !!on, spacePan, hoverCell: spacePan ? null : get().hoverCell })
   },
   // Only ever one of the backgrounds offered — White or Grey. A colour saved
   // while more were offered comes back as the nearer; see offeredBackground.
@@ -1530,17 +1560,16 @@ export const useStore = create((set, get) => ({
       // coming pre filled, we dont want that" (tileBrushRequired).
       const unchosen = base.cols == null && !('cols' in patch || 'rows' in patch) && tileIsField(reconciled)
       let next = unchosen ? { ...reconciled, cols: null, rows: null } : reconciled
-      // A QUANTITY IS HOW MANY TO PLACE NOW: "even if there are 40 on ceiling,
-      // u can still place lesser quantities, it should just be that the total
-      // should be eligible". Set (or its size changed), it counts from the
-      // tiles of its size up then — quantityFrom — and is held so that total
-      // and it together may be (tileQuantity): 40 up, 16 places 16 more.
-      // Set again, even to the same number, it starts again from there.
+      // A QUANTITY IS HOW MANY TO PUT ON NOW, NOT THE CEILING'S: "the total
+      // (value in quantity field + number on ceiling) should be eligible".
+      // Set (or its size changed), it is held against the tiles of its size
+      // up now (tileQuantity): 40 up, 16 stays 16 (56); 7 up, 8 becomes 9.
+      // Each placement may lay up to it, as often as the total allows
+      // (tileBatch).
       if (next.quantity != null && ('quantity' in patch || 'size' in patch)) {
         const size = next.size ?? DEFAULT_TILE_SIZE
-        const from = tilesOnCeiling(s.items, size)
         const asked = 'quantity' in patch ? patch.quantity : base.quantity
-        next = { ...next, quantityFrom: from, quantity: tileQuantity(asked, size, from) }
+        next = { ...next, quantity: tileQuantity(asked, size, tilesOnCeiling(s.items, size)) }
       }
       // A new quantity or size: the block fitted to what is left of it, or
       // Place hides with its reason folded away (tileBlockFit). A block typed
@@ -1994,12 +2023,12 @@ export const useStore = create((set, get) => ({
     }
 
     // A tile block goes down as its tiles, each its own piece (splitTileBlock),
-    // UNGROUPED (landLoose): one undo step, all of them selected, each tile its
-    // own to edit or move.
+    // AS A TILE GROUP (it was loose): one undo step, all of them selected,
+    // each tile its own to edit, deleted only with the rest — see isTileGroup.
     if (fields.type === 'tiles') {
       const tiles = splitTileBlock({ id: uid(), cell: [i0, j0], rot, ...fields }, fp, g)
       get().pushUndo()
-      set((s) => landLoose(s, tiles))
+      set((s) => landAsGroup(s, tiles, { name: tileGroupName(fields.params), tiles: true }))
       // what is left of the quantity smaller than the block: the next block
       // fitted to it, so Place stays (tileBlockFit)
       set((s) => (s.brush.type === 'tiles' ? { brush: { ...s.brush, params: fitTileBrush(s.brush.params, s.items) } } : {}))
@@ -2234,7 +2263,8 @@ export const useStore = create((set, get) => ({
       const landed = !block ? { items: s.items.map((i) => (i.id === id ? moved : i)), groups: s.groups }
         // in the block's group, which its tiles carry; or one of their own
         : item.groupId ? pruneGroups([...rest.items, ...out], s.groups)
-          : landLoose(rest, out, { select: false })
+          // a block saved before tiles were split: its tiles a tile group
+          : landAsGroup(rest, out, { name: tileGroupName(item.params), select: false, tiles: true })
       return {
         items: landed.items,
         groups: landed.groups,
@@ -2527,6 +2557,8 @@ export const useStore = create((set, get) => ({
   groupSelected(name) {
     const picked = get().selectedItems()
     if (picked.length < 2) return null
+    // a tile group is not folded into another: its tiles would be freed with it
+    if (picked.some((i) => isTileGroup(get().groups, i.groupId))) { get().sayInBar(TILE_GROUP_SAID); return null }
     const id = gid()
     const chosen = new Set(picked.map((i) => i.id))
     get().pushUndo()
@@ -2558,6 +2590,9 @@ export const useStore = create((set, get) => ({
    */
   removeFromGroup(ids) {
     const want = new Set(ids ?? get().selectedIds)
+    // not out of a tile group (isTileGroup): that would leave a tile to delete alone
+    const tiled = get().items.filter((i) => want.has(i.id) && isTileGroup(get().groups, i.groupId))
+    if (tiled.length) { for (const i of tiled) want.delete(i.id); get().sayInBar(TILE_GROUP_SAID) }
     const leaving = get().items.filter((i) => want.has(i.id) && i.groupId)
     if (!leaving.length) return false
     get().pushUndo()
@@ -2572,6 +2607,8 @@ export const useStore = create((set, get) => ({
   ungroup(id) {
     const target = id ?? get().selectedGroup()?.id
     if (!target) return false
+    // a tile group stays one (isTileGroup)
+    if (isTileGroup(get().groups, target)) { get().sayInBar(TILE_GROUP_SAID); return false }
     get().pushUndo()
     set((s) => ({
       items: s.items.map((i) => (i.groupId === target ? { ...i, groupId: null } : i)),
@@ -2970,6 +3007,8 @@ export const useStore = create((set, get) => ({
     if (!it) return false
     // One of a placed batch of single flies takes the batch with it.
     if (it.batchId && it.batchId !== get().flyBatch?.id) return get().removeMany([id])
+    // One tile of a tile group is not deleted alone (removeMany says so).
+    if (isTileGroup(get().groups, it.groupId)) return get().removeMany([id])
     get().pushUndo()
     set((s) => {
       const ids = s.selectedIds.filter((x) => x !== id)
@@ -3017,6 +3056,17 @@ export const useStore = create((set, get) => ({
     } else if (gone.size > asked) {
       const n = get().items.filter((i) => batches.has(i.batchId)).length
       get().sayFly(`Single flies go in batches — removed the whole batch of ${n}.`)
+    }
+    // A TILE GROUP GOES WHOLE OR NOT AT ALL (isTileGroup): the tiles of one
+    // taken without the rest of it stay, and the rest of the delete goes ahead.
+    const parted = get().groups.filter((gr) => gr.tiles).filter((gr) => {
+      const members = membersOf(get().items, gr.id)
+      return members.some((i) => gone.has(i.id)) && !members.every((i) => gone.has(i.id))
+    })
+    if (parted.length) {
+      for (const gr of parted) for (const i of membersOf(get().items, gr.id)) gone.delete(i.id)
+      get().sayInBar(TILE_GROUP_SAID)
+      if (!gone.size) return false
     }
     get().pushUndo()
     set((s) => ({
@@ -3324,9 +3374,10 @@ export const useStore = create((set, get) => ({
       },
       ceilingOverride: s.ceilingOverride ? { ...s.ceilingOverride } : null,
       obstructions: [...s.obstructions],
-      // Only the NAMES. Which items are in which group rides on the items, so
-      // writing it twice would be writing something that can disagree.
-      groups: s.groups.map(({ id, name }) => ({ id, name })),
+      // Only the NAMES (and whether it is a tile group). Which items are in
+      // which group rides on the items, so writing it twice would be writing
+      // something that can disagree.
+      groups: s.groups.map(({ id, name, tiles }) => ({ id, name, ...(tiles ? { tiles: true } : {}) })),
       items: s.items.map(({ id, type, cell, rot, ci, cj, params, groupId }) => ({
         id, type, cell, rot, ci, cj, params, groupId: groupId ?? null,
       })),
@@ -3438,7 +3489,7 @@ export const useStore = create((set, get) => ({
 export function keepGroups(items, named) {
   const groups = (Array.isArray(named) ? named : [])
     .filter((gr) => gr?.id && membersOf(items, gr.id).length >= 2)
-    .map(({ id, name }) => ({ id, name: name || 'Group' }))
+    .map(({ id, name, tiles }) => ({ id, name: name || 'Group', ...(tiles ? { tiles: true } : {}) }))
   const live = new Set(groups.map((gr) => gr.id))
   for (const it of items) if (it.groupId && !live.has(it.groupId)) it.groupId = null
   return groups

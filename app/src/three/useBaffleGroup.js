@@ -41,7 +41,9 @@ export function useModelParts(modelId) {
  * y = 0 — the ceiling plane — exactly as buildBaffleSet documents, so the
  * caller only has to put it somewhere.
  */
-export function useBaffleGroup(params) {
+// `seed`: the set's (grainSeed of its id), so a veneer's grain varies fin to
+// fin and set to set, and stays the same each time the set is drawn.
+export function useBaffleGroup(params, seed = 0) {
   const modelParts = useModelParts(params.model)
 
   // A Colour Core panel finishing its download is not a parameter change, but
@@ -68,7 +70,7 @@ export function useBaffleGroup(params) {
   // otherwise silently steal the first one's — which looks exactly like
   // duplicating an imported model doing nothing at all.
   const group = useMemo(() => {
-    if (!params.model) return buildBaffleSet(params)
+    if (!params.model) return buildBaffleSet(params, { seed })
     if (!modelParts?.object) return null
 
     // A file that is a run of fins is rebuilt fin by fin, so the count and
@@ -105,6 +107,8 @@ export function useBaffleGroup(params) {
           faceBand: modelParts.finset.unit.faceBand,
           // Signature Ombré's split — the set's, on every fin
           blend: params.blend,
+          // a veneer's grain varied fin to fin (finGrainCut)
+          seed,
         }),
         // Blade: its top edge white — see BAFFLE_TYPES.blade.topEdge.
         { topEdge: BAFFLE_TYPES[params.btype]?.topEdge ? topEdgeMaterial(BAFFLE_TYPES[params.btype].topEdge) : null })
@@ -121,7 +125,7 @@ export function useBaffleGroup(params) {
       run.add(copy)
     }
     return run
-  }, [params, modelParts, modelScale, colourCore, textile, panels])
+  }, [params, modelParts, modelScale, colourCore, textile, panels, seed])
 
   useEffect(() => {
     // A model run shares the registry's geometry and, unless a fin has been

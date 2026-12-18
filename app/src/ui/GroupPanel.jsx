@@ -153,19 +153,33 @@ export default function GroupPanel() {
                   Delete
                 </Button>
               </div>
-              <Button variant="outline" className="h-8 w-full" onClick={() => ungroup(group.id)}>
-                Ungroup
-              </Button>
-              <Note>
-                Moves, turns and deletes as one. Dragging any member drags the
-                whole group, on the coarsest step its members allow.
-                {' '}<b className="font-medium text-txt-2">Alt-click</b> one to
-                pick it out on its own — to move it, or to take it out of the group.
-              </Note>
+              {/* a TILE GROUP stays one: "u cannot delete any individual
+                  tile from it, but yes u can still edit the individual tiles" */}
+              {group.tiles ? (
+                <Note>
+                  <span data-tile-group-note>
+                    Tiles placed together stay together: they move, turn and are
+                    deleted as one. <b className="font-medium text-txt-2">Alt-click</b> a
+                    tile to edit it on its own.
+                  </span>
+                </Note>
+              ) : (
+                <>
+                  <Button variant="outline" className="h-8 w-full" onClick={() => ungroup(group.id)}>
+                    Ungroup
+                  </Button>
+                  <Note>
+                    Moves, turns and deletes as one. Dragging any member drags the
+                    whole group, on the coarsest step its members allow.
+                    {' '}<b className="font-medium text-txt-2">Alt-click</b> one to
+                    pick it out on its own — to move it, or to take it out of the group.
+                  </Note>
+                </>
+              )}
             </>
           ) : (
             <>
-              {partial && (
+              {partial && !partial.tiles && (
                 <>
                   <Button
                     variant="outline"

@@ -304,7 +304,7 @@ export const WALKTHROUGH_STEPS = Object.freeze([
     place: 'bottom',
     stage: { answers: ALL, items: true },
     title: 'Undo, tidy, start again',
-    body: 'Undo and redo any change. Clean up lines the runs up in neat rows; Clear all empties the ceiling, after asking.',
+    body: 'Undo and redo any change. Arrange lines the runs up in neat rows; Clear all empties the ceiling, after asking.',
   },
   {
     id: 'keep',

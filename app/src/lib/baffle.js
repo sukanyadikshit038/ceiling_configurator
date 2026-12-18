@@ -99,7 +99,7 @@ function feltFinMaterial(hex) {
 
 export function finishMaterial(
   family, colour,
-  { repeatX = 1, repeatY = 1, flip = false, lengthMm, depthMm, finIndex = 0, faceBand = null, blend = OMBRE_DEFAULT_BLEND } = {}
+  { repeatX = 1, repeatY = 1, flip = false, lengthMm, depthMm, finIndex = 0, faceBand = null, blend = OMBRE_DEFAULT_BLEND, seed = 0 } = {}
 ) {
   let tex = null
   let rough = 0.92
@@ -161,6 +161,8 @@ export function finishMaterial(
       return sheetFinMaterial(
         rw.tex, rw.sheet ?? WOOD_SHEET, lengthMm ?? 2400, depthMm ?? 150, finIndex, flip, 0.6,
         'strip', faceBand,
+        // a veneer's grain varied fin to fin (finGrainCut); not a concrete
+        COLOUR_FAMILIES[family]?.kind === 'wood' ? seed : null,
       )
     }
   }
@@ -297,6 +299,39 @@ export const FIN_CUT = 'same'
  * a strip `repY` of the sheet wide. 'same' is the centred strip for every fin;
  * 'successive' steps one strip per fin and wraps after the last one that fits.
  */
+/**
+ * THE GRAIN VARIED, FIN TO FIN — for a veneer (Wood Classic). Asked for: "for
+ * wooden textures on baffle, we need a little variety, their grain looks all
+ * the same right now, so what we are thinking is to randomize the grain, when
+ * u are wrapping textures in baffles, try wrapping it differently each time,
+ * the direction of the grains or the angle should not change". So each fin is
+ * cut from its own place on the sheet — a strip across it, and a shift along
+ * it where the fin is shorter than the sheet — still at true scale, still
+ * along the grain, never turned or mirrored by this. Seeded by the set
+ * (grainSeed of its id) and the fin's number: the same fin shows the same
+ * grain every time it is drawn, and two sets differ. Returns texture offsets,
+ * { dx, dy }, each inside the sheet so no fin straddles its edge.
+ */
+export function finGrainCut(seed, finIndex, repX, repY) {
+  let s = (Math.imul((seed >>> 0) ^ 0x9e3779b9, 0x85ebca6b) + Math.imul(finIndex + 1, 0xc2b2ae35)) | 0
+  const rand = () => {
+    s = (s + 0x6d2b79f5) | 0
+    let t = Math.imul(s ^ (s >>> 15), 1 | s)
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296
+  }
+  const dy = rand() * Math.max(0, 1 - repY)
+  const dx = rand() * Math.max(0, 1 - Math.abs(repX))
+  return { dx, dy }
+}
+
+/** A set's grain seed, from its id: a whole number, the same every time. */
+export function grainSeed(id) {
+  let h = 0x811c9dc5
+  for (const c of String(id ?? '')) h = Math.imul(h ^ c.charCodeAt(0), 0x01000193)
+  return h >>> 0
+}
+
 export function finCutOffset(finIndex, repY, mode = FIN_CUT) {
   if (mode === 'successive') {
     const strips = Math.max(1, Math.floor(1 / repY))
@@ -306,12 +341,12 @@ export function finCutOffset(finIndex, repY, mode = FIN_CUT) {
 }
 
 /** Real veneer, cut to scale — every fin from the same place; see FIN_CUT. */
-function realWoodFinMaterial(code, lengthMM, depthMM, finIndex, flip) {
+function realWoodFinMaterial(code, lengthMM, depthMM, finIndex, flip, grain = null) {
   const rw = realWood(code)
   if (!rw) return null
   // The sheet the PHOTO is of — Wood Classic's 1220 x 2800, Univic Strip's
   // panel — so a fin is cut at the scale of the thing it was photographed from.
-  return sheetFinMaterial(rw.tex, rw.sheet ?? WOOD_SHEET, lengthMM, depthMM, finIndex, flip, 0.6)
+  return sheetFinMaterial(rw.tex, rw.sheet ?? WOOD_SHEET, lengthMM, depthMM, finIndex, flip, 0.6, 'strip', null, grain)
 }
 
 /**
@@ -338,7 +373,7 @@ export function bandRepeat(repeat, offset, band) {
   return { repeat: r, offset: offset - lo * r }
 }
 
-function sheetFinMaterial(sheetTex, sheet, lengthMM, depthMM, finIndex, flip, roughness, fit = 'strip', faceBand = null) {
+function sheetFinMaterial(sheetTex, sheet, lengthMM, depthMM, finIndex, flip, roughness, fit = 'strip', faceBand = null, grain = null) {
   const tex = sheetTex.clone()
   if (fit === 'panel') {
     // The WHOLE panel on this one fin. Not to scale — a 1200 mm sheet across a
@@ -353,8 +388,12 @@ function sheetFinMaterial(sheetTex, sheet, lengthMM, depthMM, finIndex, flip, ro
   const repY = Math.min(1, (depthMM * MM) / sheet.w) // strip width
   // Worked out for a face running 0..1, then fitted to the band the face really
   // uses — identity for a catalogue fin, whose faces do run 0..1.
-  const x = bandRepeat(flip ? -repX : repX, flip ? repX : 0, faceBand?.u)
-  const y = bandRepeat(repY, finCutOffset(finIndex, repY), faceBand?.v)
+  // A veneer's fin from its own place on the sheet (finGrainCut, `grain` the
+  // set's seed); anything else as FIN_CUT says. Offsets only: the grain's
+  // direction and angle are the sheet's.
+  const cut = grain != null ? finGrainCut(grain, finIndex, repX, repY) : null
+  const x = bandRepeat(flip ? -repX : repX, (flip ? repX : 0) + (cut?.dx ?? 0), faceBand?.u)
+  const y = bandRepeat(repY, cut ? cut.dy : finCutOffset(finIndex, repY), faceBand?.v)
   tex.repeat.set(x.repeat, y.repeat)
   tex.offset.set(x.offset, y.offset)
   tex.needsUpdate = true
@@ -477,7 +516,7 @@ export function finGeometry(p) {
  * suspension, so the caller only has to place it on the ceiling plane. Each fin
  * mesh carries `userData.finIndex` so a single fin can be picked.
  */
-export function buildBaffleSet(p) {
+export function buildBaffleSet(p, { seed = 0 } = {}) {
   const g = new THREE.Group()
   const t = p.thickness * MM
   const pitch = finPitch(p)
@@ -556,7 +595,8 @@ export function buildBaffleSet(p) {
     // scale; until then finMaterial's stand-in, which asks for it.
     const panelKind = COLOUR_FAMILIES[family]?.kind === 'wood' || COLOUR_FAMILIES[family]?.kind === 'concrete'
     if (p.btype !== 'embossed' && panelKind && realWood(colour)) {
-      mat = realWoodFinMaterial(colour, finP.length, Math.max(wa, wb), i, flip)
+      // a veneer's grain varied fin to fin, by the set's seed (finGrainCut)
+      mat = realWoodFinMaterial(colour, finP.length, Math.max(wa, wb), i, flip, COLOUR_FAMILIES[family]?.kind === 'wood' ? seed : null)
     } else if (p.btype !== 'embossed' && COLOUR_FAMILIES[family]?.sheet) {
       // A textile is a sheet too. Null until the panel arrives, and the branches
       // below then give it the shade's flat colour to wear meanwhile.

@@ -3,6 +3,7 @@ import * as THREE from 'three'
 import { useThree } from '@react-three/fiber'
 import { useStore, useAccent, bomHighlightOf, ISOLATE_OFFERED } from '../lib/store.js'
 import { useBaffleGroup } from './useBaffleGroup.js'
+import { grainSeed } from '../lib/baffle.js'
 import EditChip from './EditChip.jsx'
 import { paintDown, paintCursor } from './paintPointer.js'
 import { isLeft } from './pointer.js'
@@ -52,7 +53,7 @@ export default function BaffleSet({ item, g }) {
   // when the highlight or the ceiling actually changes.
   const lit = useStore((s) => bomHighlightOf(s.items, s.bomHighlight).get(item.id) ?? null)
 
-  const { group, extent, depth, effectiveDrop, dropOffset } = useBaffleGroup(item.params)
+  const { group, extent, depth, effectiveDrop, dropOffset } = useBaffleGroup(item.params, grainSeed(item.id))
 
   const fp = footprint(item, g)
   const x = g.originX + (fp.i0 + fp.ci / 2) * g.pitch
