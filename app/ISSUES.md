@@ -29133,6 +29133,16 @@ is the tour's title for the field still called Suspension height.
   - No page errors.
 
   `tourCeiling.mjs` again: all passed.
+- **Break test**, 5 faults, all caught: the old welcome title, the old
+  Preview tooltip, the old hardware note, the document's out-of-date Measure
+  line, the old Group tip. (It finished after the commit and deploy, which were
+  asked for; this line came after.)
+- **Live**, after the deploy:
+  - the new version served;
+  - Preview's new tooltip and the person button there;
+  - the tour opening "Step 1 of 33 · A quick tour" on its own 7500 × 7000
+    ceiling, and Esc ending it;
+  - no page errors.
 
 ## Process notes
 
