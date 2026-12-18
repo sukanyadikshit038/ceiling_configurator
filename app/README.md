@@ -1443,18 +1443,26 @@ the two types on the sheet are the only ones, in its finishes alone.
 | | VMT Baffles (with edge band) | Coloured PET Blade |
 |---|---|---|
 | **Button** | VMT | PET Blade |
-| **Thickness** | 25 mm HD, 40 mm PET Wool | 12, 25 mm |
-| **Standard** | 25 mm: 100, 150, 200; 40 mm: 150, 200, 250 | 100, 150, 200, 250 |
+| **Thickness** | 20 mm HD, 40 mm PET Wool | 12, 25 mm |
+| **Standard** | 20 mm: 100, 150, 200; 40 mm: 150, 200, 250 | 100, 150, 200, 250 |
 | **Tapered** | 100-200, 125-225, 150-300 | 100-200, 125-225, 150-300 |
 | **Flow** | 75-300 (75 shorter end, 300 longer), one button | 75-300 (75 shorter end, 300 longer), one button |
 | **Length** | 1200, 2400, 2780 | 1200, 2400, 2780 |
-| **Finish** | Wood Classic alone: WD-NC-12, 34, 36, 21, 13, 07, 22, 33 | Coloured HD PET alone (Solid Coloured PET) |
+| **Finish** | Wood Classic alone: WD-NC-07, 12, 13, 21, 22, 33, 34, 36 | Coloured HD PET alone (Solid Coloured PET) |
 
 - **Names:** the two types are called by the sheet's names. Their buttons
   use a short one (`short`), since the first word of "Coloured PET Blade"
   named no product; the whole name is in the button's title and the closed
-  field. VMT's thicknesses are shown by their material, "25 mm HD" and
+  field. VMT's thicknesses are shown by their material, "20 mm HD" and
   "40 mm PET Wool" (`thicknessLabels`, `baffleThicknessLabel`).
+- **VMT's HD is 20 mm** ("in vmt baffles , the thickness would be 20mm
+  instead of 25mm"; it was 25), with the same heights, 100, 150 and 200.
+  - **Saved designs:** a VMT saved at 25 mm opens at 20, the first thickness
+    offered (`reconcile`), keeping its height, length and finish.
+  - **Presets and walkthrough:** the three VMT presets and the walkthrough's
+    example are 20 mm too, and the walkthrough says "20 mm HD".
+  - **On screen:** the fins are drawn 20 mm thick, since a model fin is
+    scaled to the chosen size. Blade's 12 and 25 mm are unchanged.
 - **Heights:** the listed heights only, as buttons with no "Other — typed
   below". **Flow is one button, 75-300:** its one profile, 75 mm at the
   shorter end and 300 mm at the longer, written `'75-300'` as a taper's are.
@@ -1772,7 +1780,7 @@ Filenames with spaces and brackets are fine; the path is URL-encoded.
   *Baffles mapped to the collection sheet*).
   - **Shapes:** the same three as Blade: Standard, Tapered and Flow.
   - **Sizes and finishes are VMT's own:**
-    - 25 mm HD and 40 mm PET Wool (was 25 / 50 / 80 mm);
+    - 20 mm HD and 40 mm PET Wool (was 25 / 50 / 80 mm, then 25 mm HD);
     - Standard's heights by thickness (100/150/200 and 150/200/250);
     - Tapered and Flow take Blade's profiles, because VMT publishes none;
     - Wood Classic alone, the sheet's eight codes (Designer Textiles and
@@ -1948,11 +1956,16 @@ Filenames with spaces and brackets are fine; the path is URL-encoded.
     61 px (was about 40).
   - **One tile's finish in the tile editor** uses the sidebar's chips, square
     or wide.
+  - **No map of the block's tiles in the editor** any more: "remove these
+    icons, in the tiles pic". It was a chip per tile, laid out as seen from
+    below, to pick one from — 70 for a 14 × 5 block. In its place one line:
+    "14 × 5 tiles · 28 edited" (or "Tile 7 of 70" with one open, or "1 tile"),
+    with **whole block** and **reset all** as before. A tile is picked in the
+    3D view, and the editor's note says so: "To give one tile its own, Zoom
+    into view and pick it there".
   - **Not changed:**
     - the tiny swatch on a bill-of-materials chip and the paint-in-hand
       swatch, which are labels, not pickers;
-    - the tile editor's map of the set's tiles, whose size follows the
-      layout;
     - Colour Core's Structure pictures and the cloud Design pictures, already
       larger;
     - the old `TextilePicker`, which nothing uses.
@@ -2262,8 +2275,19 @@ Filenames with spaces and brackets are fine; the path is URL-encoded.
   or the window losing focus, restores orbiting — the blur case matters because
   alt-tabbing away never delivers the keyup.
 - **A person on the floor, for scale** ("Add a person at the floor for scale
-  just to see how it looks"): a plain grey mannequin, 1.75 m, made of capsules
-  and a sphere (`three/ScaleFigure.jsx`, no file to load).
+  just to see how it looks"; then "I have put a human model in models/human ,
+  can you please look at it and try to use it"), `three/ScaleFigure.jsx`.
+  - **Who:** the scan in `assets/models/human/rp_mei_posed_001_30k.fbx`
+    (`FIGURE_MODEL`), RenderPeople's "Mei": a woman walking with a folder,
+    one mesh of 30,004 triangles, 2.6 MB, its 2048 px colour texture inside
+    the file. The file is in centimetres, so it is scaled by 0.01 to 1.70 m,
+    its feet set on the floor; it already faces +z (`FIGURE_MODEL_TURN = 0`).
+  - **Loading:** fetched once the scene is up, once for the page, so the first
+    picture doesn't wait for it; no one stands there until it has come.
+  - **If it can't be had** (a missing file, a failed fetch): a plain grey
+    mannequin of capsules, 1.75 m, stands in, and the console says why.
+  - **On the site:** the catalogue doesn't list it, so the upload names it on
+    its own (`wantedFiles`, `scripts/upload-files.mjs`).
   - **Where:** a metre in from the corner of the ceiling zone that Home looks
     toward (`figurePlace` in `lib/scaleFigure.js`), facing the middle.
   - **Why that corner:** Home stands at eye level by the opposite corner,
@@ -2625,6 +2649,11 @@ Filenames with spaces and brackets are fine; the path is URL-encoded.
   longer fits drops the range and its artwork, not the size. Changing the
   range keeps the X × Y count. Grid type and colour are per block, like every
   other answer. The edit modal asks the same questions in the same order.
+  **A tile group's editor offers its Grid type too** ("when ceiling tiles are
+  in a group, have the option to change the grid type too"): above its range
+  and print (`TileFields` `gridToo`, from `GroupPanel`), applied to every tile
+  of the group at once; Shadow Line takes white, as everywhere. One tile's
+  editor still offers only its range and print.
 - **Three grids: the 15 and 24 mm Exposed T Grids and the 15 mm Shadow Line
   Grid** (Tegular and Silhouette before the rename above), each at
   600 × 600 and 600 × 1200, in black or white. The grid models are the three files in
@@ -2776,8 +2805,8 @@ Filenames with spaces and brackets are fine; the path is URL-encoded.
   **Which way up.** A tile's u runs along +x and its v along +z (measured on
   placed faces), and the artwork is flipped at decode so the top of each image
   is at the block's +z edge, which the Below view shows at the top. So the
-  set's A B row is the +z row, and the editor's tile chips are drawn the same
-  way, +z row on top.
+  set's A B row is the +z row. (The editor drew its tile chips the same way,
+  +z row on top, until the chips went.)
 
   **Printed artwork used to render as a mirror image.** three.js ignores
   `flipY` for an ImageBitmap, so every printed tile showed its file turned over
@@ -3290,18 +3319,27 @@ picture has two clouds in it.
     can still edit the individual tiles". Laid as its tiles, each its own
     piece, in one group named for the block ("Tiles 2 × 4"), marked
     `tiles: true` (`isTileGroup` in the store; kept when saved).
-    - **Deleted whole or not at all.** A click on any tile selects the group,
-      and Delete takes all of it. One tile picked out with Alt-click and
-      deleted, or the editor's Delete on one tile, is refused: nothing goes,
-      and the bar says "Tiles placed together stay together — delete the
-      whole group …". In a mixed delete, the rest still goes.
-    - **It stays a group.** No Ungroup in the bar or the group panel, no
-      "Take out of …", and it is not folded into another group.
+    - **It ungroups, but is deleted as a SET** ("we need to be able to
+      ungroup tiles, move them around, but not delete them, the whole set can
+      be deleted not individual"). Every tile of one placing carries its set
+      (`tileSet`, given in `splitTileBlock`), which outlives the group:
+      - **Ungroup** in the bar and the group panel, and **Take out of …**,
+        work on a tile group as on any other. Ungrouped, a click takes one
+        tile, which drags on its own. Tiles can be grouped again.
+      - **Whatever deletes one tile of a set deletes the whole set,** in one
+        undo step, as a batch of single flies goes. The trash button's
+        tooltip says "Delete the whole set of 8 tiles", the editor's button
+        reads **Delete set**, and afterwards a word over the view says
+        "Tiles placed together are deleted together — removed the whole set
+        of 8. Undo brings them back."
+      - **Copies are sets of their own** (`freshTileSets`): Duplicate, a
+        copied group and a paste. A copy of one tile is a set of one.
+      - **Saved with the ceiling.** A file from before sets: a tile in a tile
+        group takes that group as its set; a loose one has none and is
+        deleted alone, as before.
     - **Each tile is still edited alone:** Alt-click it (or Edit on it) for
-      its own editor (finish, range, turn), which says "One of Tiles 2 × 4.
-      Edit this tile here; the tiles placed together are deleted together."
-    - A single tile is no group. A ceiling saved before this has its tiles
-      loose; they stay as they are.
+      its own editor (finish, range, turn).
+    - A single tile is no group.
   - **Presets stay grouped:** a layout preset lands as one group named for
     it ("Green hive", "Blade field"), with nothing selected
     (`landAsGroup`). **Ungroup** in the selection bar frees its sets.
@@ -4060,8 +4098,20 @@ picture has two clouds in it.
   suspension will be represented visually, like a visual ruler will be there
   in the product view in both of the extreme fins (one only if there is only
   1 fin ofcourse)".
+  - **The baffle type is the user's to choose** ("when selecting baffle
+    product, the baffle type is coming preselected, we want the user to be
+    able to select it himself"). The brush opened on Blade
+    (`emptyBrushParams`), and at a fresh start `main.jsx` set it to the first
+    model's type. Now it opens with none: Baffle type heads the required list
+    (`REQUIRED` in `catalog.js`), so it is the first question, every field
+    under it waits on it, and Place stays faded. The product view says
+    "Nothing to show yet" until it is chosen, as a cloud's does before its
+    shape. A placed set, a preset and a saved design keep their type.
   - **Fins in the baffle:** the count of fins in a run, which was "Baffles
-    in the set".
+    in the set". Since: **No. of baffles** ("change 'no. of fins' to 'no. of
+    baffles' without changing its actual functionality") — the label, its
+    unit ("8 baffles") and the tour's step; the count underneath is the
+    same.
   - **The X × Y** (Runs X × Y) moved from first on the Baffles form to right
     under Direction, and then went altogether: "remove x y thing from baffle
     altogether". A click lays one run. The two Fill buttons that sat in it
@@ -5172,7 +5222,7 @@ picture has two clouds in it.
   - **What it does:** it builds an example VMT baffle run in front of you,
     in 34 steps.
     - **The form, one question at a time:** Baffle type, Shape, Thickness,
-      Baffle length, Baffle height, Direction, Fins in the baffle, Baffle
+      Baffle length, Baffle height, Direction, No. of baffles, Baffle
       spacing, Series, Colour (and its View in detail, opened), and
       Suspension height. Each step opens the question, gives the example's
       answer, and says what it is for and what else it offers.
@@ -5454,7 +5504,43 @@ picture has two clouds in it.
     insert it 1:1 into a millimetre drawing. Labels write × and · as x and -,
     which AutoCAD's plain fonts can draw.
   - **The file** is named like the image: `office-open-ceiling-2026-10-12.dxf`.
-- **SketchUp (.dae)** — the last item in the Download menu. It saves the
+- **3ds Max (.fbx)** — in the Download menu after the DXF, the last item
+  while SketchUp is hidden ("can u also have a 3ds max file there"). The ceiling as a **3D model in
+  millimetres, in one file** (`lib/fbx.js`).
+  - **Why .fbx and not .max.** A .max can only be saved by 3ds Max itself.
+    FBX is Autodesk's own exchange format. 3ds Max brings it in with
+    **File › Import** (File › Open takes only .max), which the menu and the
+    message after the download both say.
+  - **The same content as the SketchUp file.** It is built from
+    `sketchupModel`, so it holds every placed set as the 3D view draws it,
+    hardware included. The ceiling zone's outline is left out, because FBX has
+    no plain lines that 3ds Max reads.
+  - **How it is organised.** Each set is a parent node, named as its hover chip
+    names it, with its parts under it. Parts of one shape share one mesh, so
+    they come into 3ds Max as instances. Two materials on one mesh stay two.
+  - **Where.** Millimetres (`UnitScaleFactor` 0.1), Z up, Y the plan's depth:
+    3ds Max's own axes, so nothing turns on import. The origin is the zone's
+    corner on the floor, as in the DXF and the .dae, so all three line up.
+  - **A mirrored or sheared part** can't be a move, turn and scale without a
+    negative scale, which 3ds Max shows inside out. It is written already in
+    place, in a mesh of its own, re-wound.
+  - **Pictures** go inside the file as the same JPEGs the .dae uses (tints
+    baked in). 3ds Max unpacks them beside the file on import, so there is
+    nothing to unzip.
+  - **The file.** Binary FBX 7.4 (3ds Max 2015 onwards), with big arrays
+    zlib-compressed. Its header, file id and footer are the ones Blender
+    writes, held byte for byte to Blender's own `box.fbx` in the assets.
+  - **Size and time,** measured in the browser:
+    - 12 sets of tiles, clouds and baffles: 549k triangles, 22 MB, 3.5 s;
+    - five Fly: 1.8M triangles, 7.7 MB, 1.9 s;
+    - five Pebble: 2.6M triangles, 12.6 MB, 1.9 s.
+  - **The file** is named `office-realistic-ceiling-2026-12-18-3dsmax.fbx`.
+- **SketchUp (.dae)** — **hidden for now** ("remove the sketchup thing for
+  now"): `SHOW_SKETCHUP = false` in `lib/sketchup.js` takes it out of the
+  Download menu, the download tip and the walkthrough. The code stays, since
+  the 3ds Max file is built on it; set the switch to true, and name SketchUp
+  in the tip and walkthrough again, to bring it back. When shown, it is the
+  last item in the Download menu. It saves the
   ceiling as a **3D model in millimetres** for SketchUp (`lib/sketchup.js`).
   - **Why .dae and not .skp.** Only SketchUp's own C SDK can write a .skp.
     That SDK is a Windows/macOS library behind a Trimble sign-in and licence,
@@ -5541,10 +5627,14 @@ picture has two clouds in it.
     scrolled.
   - **Horizontal:** the bar's buttons needed about 1400 px, so on narrower
     windows the bar scrolled sideways and its last buttons were cut off. Now
-    its labels fold (`WIDE_LABEL`, `MID_LABEL` and `MID_ONLY` in
-    `ui/TopBar.jsx`):
-    - **Below 1440 px:** Measure, Preview and Walls show their icons alone,
-      named by their tooltips and to screen readers.
+    its labels fold (`MID_LABEL` and `MID_ONLY` in `ui/TopBar.jsx`):
+    - **Below 1440 px:** Measure, Preview and Walls keep their words, small,
+      under the icon (`VIEW_STACK`) — "have text too with these icons". They
+      showed their icons alone; beside the icon the words cost about 150 px
+      and set a 1366 bar scrolling, under it a few pixels. From 1440 px the
+      word sits beside the icon as before.
+    - **Below 1200 px:** the view buttons' padding and gaps tighten
+      (`VIEW_PAD`), and "Clear all" is "Clear", which keeps 1024 whole.
     - **Below 1320 px:** "Wall configurator" is "Wall", as before.
     - **Below 1200 px:** the models-placed count goes (the bill of materials
       shows Units), Save draft becomes "Save", and Copy link "Link".
@@ -5701,9 +5791,47 @@ were drawn in.
       keeps its grain when the set is redrawn, the same in Isolate, and two
       sets differ.
   - **Everything else** (Univic Strip, Concrete, a Designer Textile strip)
-    still takes the same middle strip on every fin, which is what the
-    ceiling tiles do too. `FIN_CUT = 'successive'` would step one strip per
-    fin instead.
+    still takes the same middle strip on every fin. `FIN_CUT = 'successive'`
+    would step one strip per fin instead.
+- **A wood tile's grain varies tile to tile too** ("we have to randomize
+  wooden textures for tiles too"). Wood Classics and Wood Perforations, both
+  sizes. Fabric and printed tiles are unchanged.
+  - **No spare veneer to cut from.** A fin is cut from a sheet longer than
+    itself; every tile photo is exactly one panel, edge to edge.
+  - **So each photo is made to wrap across its grain** (`wrapAcrossGrain` in
+    `lib/tiles.js`):
+    - the last 15% of its width across the grain is laid over the first;
+    - each line along the grain switches from one to the other where the
+      two agree best, on a path that follows the grain;
+    - the result repeats across the grain with no join to be seen.
+
+    Which way the grain runs is read off the photo (`grainAxis`): down the
+    600 x 600 photos, along the 1200 x 600 ones.
+  - **Each tile is cut from its own place** across that endless width, about
+    half of them turned end for end (`tileGrainCuts`).
+    - True scale, the grain along the same edge, never mirrored.
+    - No tile is cut like the one beside it or above it: the same way round
+      and within 20% of the width counts as alike, and is drawn again.
+  - **Not along the grain as well.** Tried: every photo is lighter at one end
+    than the other, so a join across the grain showed as a step on every
+    tile.
+  - **The field is the placing.** Tiles laid from the brush come down one
+    item a tile, so the cuts are worked out over the whole placing
+    (`tileGrainKey`): seeded by its set (`tileSet`), each tile by the place
+    it was laid at in the block (`tileAt`). Ungrouping, moving or turning
+    tiles keeps their grain. A block on its own is its own field; a file from
+    before sets works it out from positions. The focus editor shows the same
+    cuts.
+  - **Plain wood** is one picture per veneer; each tile wears its own clone
+    with its own offset (`grainCutTexture`), so 100 tiles are one upload.
+    The 3ds Max file bakes each tile's offset into its UVs, with the picture
+    in it once.
+  - **Perforated wood** can't move that way: the holes are in the same
+    picture and must stay put (several patterns aren't symmetric under a
+    half turn). So the wood is drawn into the face at one of four cuts
+    (`PERF_GRAIN_CUTS`) before the holes go on, and no tile wears the same
+    face as the one beside it or above it. Four textures per finish where
+    there was one.
 - **Everything built in a `useMemo` is disposed in an `useEffect` cleanup.**
   Leaked three.js resources are the top cause of "it gets laggy after a while",
   and it does not show up in testing because you only switch scenes twice

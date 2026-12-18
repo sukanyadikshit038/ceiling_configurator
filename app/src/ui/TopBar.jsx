@@ -8,7 +8,8 @@ import { techSheetsFor } from '../lib/techSheets.js'
 import { toMm } from '../lib/units.js'
 import { downloadSheet } from '../lib/sheet.js'
 import { downloadDxf } from '../lib/dxf.js'
-import { downloadSketchup } from '../lib/sketchup.js'
+import { downloadSketchup, SHOW_SKETCHUP } from '../lib/sketchup.js'
+import { downloadMaxFbx } from '../lib/fbx.js'
 import { MEASURE_RANGE_M, measuresOn } from '../lib/measure.js'
 import { auth, logOut, subscribe as subscribeAuth, authVersion } from '../lib/auth.js'
 import { encodeConfig, linkFor, URL_BUDGET, readLink, decodeConfig } from '../lib/share.js'
@@ -233,10 +234,19 @@ const menuItem = `w-full rounded-md px-2 py-1.5 text-left text-[12px] text-txt-2
   disabled:hover:bg-transparent disabled:hover:text-txt-2`
 
 // LABELS THAT FOLD on a narrow bar, so it fits the window rather than
-// scrolling sideways — see the note on the view buttons. WIDE_LABEL: the four
-// view buttons' words, shown from 1440 px. MID_LABEL: words and the count
-// shown from 1200 px; MID_ONLY: their short stand-ins below it.
-const WIDE_LABEL = 'hidden min-[1440px]:inline'
+// scrolling sideways — see the note on the view buttons. MID_LABEL: words and
+// the count shown from 1200 px; MID_ONLY: their short stand-ins below it. (The
+// view buttons' words no longer fold: see VIEW_STACK.)
+// THE VIEW BUTTONS' WORDS, AT EVERY WIDTH: "have text too with these icons".
+// Folded away below 1440 px they left three bare symbols nobody could read.
+// Beside the icon they cost about 150 px, which set a 1366 bar scrolling
+// again, so below 1440 the word sits UNDER the icon in small type — a few
+// pixels a button — and from 1440 beside it, as before. VIEW_STACK holds the
+// two; VIEW_PAD is the button's own padding, tighter while stacked.
+const VIEW_STACK = 'flex flex-col items-center gap-0.5 leading-none min-[1440px]:flex-row min-[1440px]:gap-1.5'
+const VIEW_WORD = 'text-[9px] leading-none min-[1440px]:text-[12px]'
+// (tighter again under 1200, with Clear all's short stand-in, to keep 1024 whole)
+const VIEW_PAD = 'h-7 px-1 min-[1200px]:px-1.5 min-[1440px]:px-2.5'
 const MID_LABEL = 'hidden min-[1200px]:inline'
 const MID_ONLY = 'min-[1200px]:hidden'
 
@@ -409,6 +419,11 @@ function SaveDraft({ signedIn }) {
  * And the ceiling in 3D for SketchUp — see lib/sketchup.js. Asked for as "add
  * export option to .skp too"; a .skp needs SketchUp's own SDK, so it is a
  * COLLADA .dae, zipped with its textures, which SketchUp imports as it is.
+ * Hidden for now ("remove the sketchup thing for now"): SHOW_SKETCHUP.
+ *
+ * And the ceiling in 3D for 3ds Max — see lib/fbx.js. Asked for as "can u
+ * also have a 3ds max file there"; a .max only 3ds Max can save, so it is an
+ * FBX, one file with its pictures inside, which 3ds Max imports.
  *
  * Portalled for the reason Account is: the header scrolls, and a menu inside
  * it would be clipped at its bottom edge.
@@ -448,6 +463,15 @@ function Download({ disabled, onDone }) {
     setOpen(false)
     setBusy(true)
     try {
+      if (format === 'fbx') {
+        const { name, left } = await downloadMaxFbx()
+        // 3ds Max's File › Open takes only .max: an FBX comes in by Import,
+        // said here so nobody is told "not a 3ds Max file" and gives up.
+        onDone(`Downloaded ${name} — in 3ds Max, bring it in with File › Import${left
+          ? ` (${left} set${left === 1 ? '' : 's'} left out, still loading)` : ''}`)
+        setBusy(false)
+        return
+      }
       if (format === 'skp') {
         const { name, left } = await downloadSketchup()
         // A set whose model had not loaded is not in the file — said, as the
@@ -473,7 +497,7 @@ function Download({ disabled, onDone }) {
       const name = await downloadSheet(format, { logoSrc: `${import.meta.env.BASE_URL}brand/wordmark.png` })
       onDone(`Downloaded ${name}`)
     } catch (err) {
-      onDone(`Could not make the ${format === 'dxf' ? 'DXF' : format === 'skp' ? 'SketchUp model' : 'image'}: ${err.message}`)
+      onDone(`Could not make the ${format === 'dxf' ? 'DXF' : format === 'skp' ? 'SketchUp model' : format === 'fbx' ? '3ds Max model' : 'image'}: ${err.message}`)
     }
     setBusy(false)
   }
@@ -489,7 +513,7 @@ function Download({ disabled, onDone }) {
         onClick={() => setOpen((o) => !o)}
         aria-haspopup="menu"
         aria-expanded={open}
-        title="The ceiling's plan, to scale — as an image with its bill of materials, a DXF for AutoCAD, or a 3D model for SketchUp"
+        title={`The ceiling's plan, to scale — as an image with its bill of materials, a DXF for AutoCAD, or a 3D model for 3ds Max${SHOW_SKETCHUP ? ' or SketchUp' : ''}`}
         data-download
       >
         {busy ? 'Preparing…' : 'Download'}
@@ -518,10 +542,16 @@ function Download({ disabled, onDone }) {
             <span className="text-[12px] font-medium text-txt">DXF for AutoCAD</span>
             <span className="text-[11px] text-txt-3">2D plan, to scale, in millimetres</span>
           </button>
-          <button type="button" role="menuitem" data-format="skp" className={item} onClick={() => go('skp')}>
-            <span className="text-[12px] font-medium text-txt">SketchUp (.dae)</span>
-            <span className="text-[11px] text-txt-3">3D model, in millimetres, with textures</span>
+          <button type="button" role="menuitem" data-format="fbx" className={item} onClick={() => go('fbx')}>
+            <span className="text-[12px] font-medium text-txt">3ds Max (.fbx)</span>
+            <span className="text-[11px] text-txt-3">3D model with textures · File › Import</span>
           </button>
+          {SHOW_SKETCHUP && (
+            <button type="button" role="menuitem" data-format="skp" className={item} onClick={() => go('skp')}>
+              <span className="text-[12px] font-medium text-txt">SketchUp (.dae)</span>
+              <span className="text-[11px] text-txt-3">3D model, in millimetres, with textures</span>
+            </button>
+          )}
         </div>,
         document.body,
       )}
@@ -546,14 +576,16 @@ function Walls() {
     <Button
       active={showWalls}
       onClick={() => toggle('showWalls')}
-      className="h-7 px-2.5"
+      className={VIEW_PAD}
       aria-pressed={showWalls}
       aria-label="Walls"
       data-walls-toggle
       title="Show the floor and the walls around the ceiling. The walls facing you stand; the ones between you and the ceiling fade to a ghost."
     >
-      <span aria-hidden="true">◧</span>
-      <span className={WIDE_LABEL}>Walls</span>
+      <span className={VIEW_STACK}>
+        <span aria-hidden="true">◧</span>
+        <span className={VIEW_WORD}>Walls</span>
+      </span>
     </Button>
   )
 }
@@ -890,15 +922,15 @@ export default function TopBar({ onOpenFabrics, startup = null }) {
         </button>
       </div>
 
-      <nav className="flex shrink-0 items-center gap-1.5" data-tour="view-buttons">
+      <nav className="flex shrink-0 items-center gap-1 min-[1200px]:gap-1.5" data-tour="view-buttons">
         {/* The four view buttons that were here are the view cube now, in the
             corner of the 3D view — see ViewCube in three/Scene.jsx.
             THE BAR FITS THE WINDOW: "check the horizontal and vertical
             overflow and fix". Measured, its buttons needed about 1400 px, so
             at 1366 and 1280 it scrolled sideways, its last buttons cut off.
-            Below 1440 px these four show their icons alone (WIDE_LABEL),
-            named by tooltip and to a screen reader; below 1200 the counts
-            and a few words go too (MID_LABEL).
+            Below 1440 px these show their words small, under the icon
+            (VIEW_STACK) — "have text too with these icons"; below 1200 the
+            counts and a few words elsewhere go (MID_LABEL).
             NO SPIN: "remove spin button". It turned the camera round the room
             on its own; the view cube's arrows and a drag still turn it. */}
 
@@ -917,7 +949,7 @@ export default function TopBar({ onOpenFabrics, startup = null }) {
             active={showMeasures && !preview}
             disabled={preview}
             onClick={() => toggle('showMeasures')}
-            className="h-7 px-2.5"
+            className={VIEW_PAD}
             aria-pressed={showMeasures && !preview}
             aria-label="Measure"
             data-measure
@@ -925,21 +957,25 @@ export default function TopBar({ onOpenFabrics, startup = null }) {
               ? 'Preview hides dimensions — turn Preview off to measure.'
               : `Show the clear distance from the selected set to its neighbours within ${toMm(MEASURE_RANGE_M)} mm. Select a set to see them.`}
           >
-            <span aria-hidden="true">↔</span>
-            <span className={WIDE_LABEL}>Measure</span>
+            <span className={VIEW_STACK}>
+              <span aria-hidden="true">↔</span>
+              <span className={VIEW_WORD}>Measure</span>
+            </span>
           </Button>
         )}
 
         <Button
           active={preview}
           onClick={() => setPreview(!preview)}
-          className="h-7 px-2.5"
+          className={VIEW_PAD}
           aria-pressed={preview}
           aria-label="Preview"
           title="Stop placed sets taking clicks, so dragging one orbits the camera instead of moving it. Everything else stays as it is."
         >
-          <span aria-hidden="true">◉</span>
-          <span className={WIDE_LABEL}>Preview</span>
+          <span className={VIEW_STACK}>
+            <span aria-hidden="true">◉</span>
+            <span className={VIEW_WORD}>Preview</span>
+          </span>
         </Button>
 
         {/* Walls: the room around the ceiling, on or off — see Walls above. */}
@@ -1019,7 +1055,10 @@ export default function TopBar({ onOpenFabrics, startup = null }) {
           </>
         ) : (
           <Button variant="outline" className="h-8 px-3" data-clear-all disabled={!items.length} onClick={() => setConfirmClear(true)}>
-            Clear all
+            {/* "Clear" alone in a narrow bar, as Save and Link are — room for
+                the view buttons' words (VIEW_STACK) */}
+            <span className={MID_ONLY}>Clear</span>
+            <span className={MID_LABEL}>Clear all</span>
           </Button>
         )}
 

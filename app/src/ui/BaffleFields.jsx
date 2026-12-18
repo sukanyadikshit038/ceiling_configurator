@@ -414,7 +414,7 @@ function TypeField({ params: p, onChange, blank = false }) {
         })}
       </div>
       )}
-      {!avail.forType(p.btype).length && (
+      {p.btype != null && !avail.forType(p.btype).length && (
         <div className="mt-1.5">
           <Note tone="warn">
             No model for this type yet. Drop one into assets/models/baffles/ under a folder
@@ -498,18 +498,20 @@ function CountField({ params: p, onChange, locked = null, blank = false }) {
 
   return (
     <>
-      {/* "baffles in the set name change to fins in the baffle": it counts
-          the FINS of one baffle — the run — not baffles. */}
+      {/* "change 'no. of fins' to 'no. of baffles' without changing its
+          actual functionality": the words only. It still counts the fins of
+          one run, as `count` always has (it was "Fins in the baffle", and
+          before that "Baffles in the set"). */}
       <Field
-        label="Fins in the baffle"
-        help="How many fins in this baffle. Its footprint grows with it."
+        label="No. of baffles"
+        help="How many baffles in this run. Its footprint grows with it."
         locked={locked}
-        summary={p.count == null ? null : `${p.count} ${p.count === 1 ? 'fin' : 'fins'}`}
+        summary={p.count == null ? null : `${p.count} ${p.count === 1 ? 'baffle' : 'baffles'}`}
       >
         <Stepper
           value={Math.min(p.count, Math.max(1, maxCount))}
           min={1} max={Math.max(1, maxCount)} step={1}
-          unit={p.count === 1 ? 'fin' : 'fins'}
+          unit={p.count === 1 ? 'baffle' : 'baffles'}
           onChange={(count) => onChange({ count })}
         />
       </Field>
@@ -747,9 +749,9 @@ export default function BaffleFields({
   //
   // A type with no shapes drops Shape from its own chain, and `gate.before`
   // then leaves Direction free rather than waiting for a question that range
-  // never asks. Baffle type is not in the chain at all — it always carries a
-  // value — so it is never locked, and is the answer everything else descends
-  // from.
+  // never asks. Baffle type heads the chain — the brush opens without one —
+  // and is never locked itself: it is the first question, and the answer
+  // everything else descends from.
   //
   // On the other three surfaces this costs nothing: a set that has been placed
   // has answered all of REQUIRED (that is what Place waits for), so every gate
@@ -810,7 +812,7 @@ export default function BaffleFields({
           See REQUIRED in lib/catalog. */}
       {showDims && (
       <Field label="Thickness" hint={p.thickness == null ? '—' : baffleThicknessLabel(p.btype, p.thickness)} locked={lock('thickness')}>
-        {/* by the type's own names where it has them: VMT's "25 mm HD" and
+        {/* by the type's own names where it has them: VMT's "20 mm HD" and
             "40 mm PET Wool", from the baffle collection sheet */}
         <Choice
           cols={Math.min(4, bt.thicknesses.length)}

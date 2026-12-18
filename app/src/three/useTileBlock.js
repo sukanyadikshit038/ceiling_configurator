@@ -13,7 +13,7 @@ import {
   loadTileModel, tileModel, tileModelId, subscribeTileModel, tileFinish, tileFinishOf,
   tileTextileTexture, tileIsFabric, tilePattern, tileIsPattern,
   tileTypeOf, loadGridSupport, gridSupport, tileFieldLayout, GRID_COLOURS, DEFAULT_GRID_COLOUR,
-  revealColourFor,
+  revealColourFor, tileGrainCuts, grainCutTexture, PERF_GRAIN_CUTS, tileGrainIndex, tileGrainOf,
 } from '../lib/tiles.js'
 import { subscribeTextile } from '../lib/textiles.js'
 import { TILE_BACK_FINISH } from '../lib/catalog.js'
@@ -268,8 +268,15 @@ export function useTileBlock(model, { pickable = false, cols = 1, rows = 1 } = {
  * and every other tile follows the block. The textures come from the shared
  * cache, so a block of twelve tiles in one finish uploads ONE texture, and an
  * accent tile adds a second rather than a twelfth.
+ *
+ * A veneer's grain varies tile to tile — "we have to randomize wooden textures
+ * for tiles too" — each tile cut from its own place (tileGrainCuts) in the
+ * field `grain` names (tileGrainKey: the block, or the group it was laid
+ * with), so a tile shows the same grain every time it is drawn, no two
+ * neighbours match, and two placings differ. A plain tile wears its own clone
+ * of the one texture; a perforated one, one of PERF_GRAIN_CUTS.
  */
-export function useTileFinishes(block, params, tileMm) {
+export function useTileFinishes(block, params, tileMm, grain = null) {
   const size = params?.size ?? null
   const wood = params?.wood ?? null
   const perforation = params?.perforation ?? null
@@ -303,6 +310,23 @@ export function useTileFinishes(block, params, tileMm) {
     if (!(printed ? pattern : fabric ? textile : wood)) return undefined
     let live = true
 
+    // Where each tile's veneer is cut from: its place in the field, read off
+    // one table for the whole field — a plain tile anywhere across the grain,
+    // a perforated one from the four. Without a field (the build preview) the
+    // block is its own.
+    const veneer = !printed && !fabric
+    const nx = block.field?.nx ?? 1
+    const nz = block.field?.nz ?? 1
+    const n = block.materials.length
+    const key = grain ?? `0|${nx}|0,0|0`
+    const { seed, width } = tileGrainOf(key)
+    const spot = block.materials.map((_, i) => tileGrainIndex(key, nx, nz, i))
+    const places = veneer ? Math.max(n, ...spot) + 1 : 0
+    const table = veneer ? tileGrainCuts(seed, width, places) : null
+    const perfTable = veneer ? tileGrainCuts(seed ^ 0x5bd1e995, width, places, PERF_GRAIN_CUTS) : null
+    const cuts = veneer ? spot.map((s) => table[s]) : null
+    const perfCuts = veneer ? spot.map((s) => perfTable[s]) : null
+
     // One request per DISTINCT finish, not per tile: twelve tiles in one finish
     // would otherwise queue the same 2.7 MB download twelve times over.
     const wanted = new Map() // finish key -> [tile indices]
@@ -310,14 +334,15 @@ export function useTileFinishes(block, params, tileMm) {
       const f = tileFinishOf(
         { wood, perforation, textile, pattern, patternSet, cols, rows, tileOverrides: JSON.parse(overrideKey) }, i,
       )
+      const variant = veneer && f.perforation ? perfCuts[i].variant : null
       const k = printed
         ? `p:${family}/${f.pattern}`
-        : fabric ? `t:${f.textile}` : `${f.wood}|${f.perforation ?? ''}`
-      if (!wanted.has(k)) wanted.set(k, { finish: f, indices: [] })
+        : fabric ? `t:${f.textile}` : `${f.wood}|${f.perforation ?? ''}|${variant ?? ''}`
+      if (!wanted.has(k)) wanted.set(k, { finish: f, variant, indices: [] })
       wanted.get(k).indices.push(i)
     })
 
-    for (const { finish, indices } of wanted.values()) {
+    for (const { finish, variant, indices } of wanted.values()) {
       const coming = printed
         ? tilePattern(family, finish.pattern, { tileMm })
         : fabric
@@ -327,7 +352,7 @@ export function useTileFinishes(block, params, tileMm) {
           // retainTextiles can free the sheet under it, and a cache would then
           // hand out a crop of a texture that no longer exists.
           ? tileTextileTexture(finish.textile, { tileMm })
-          : tileFinish(size, finish.wood, finish.perforation, { tileMm })
+          : tileFinish(size, finish.wood, finish.perforation, { tileMm, variant: variant ?? 0 })
       coming.then((tex) => {
         // The block may have been deselected, replaced or unmounted while the
         // panels were downloading — a wood plus a perforation is not instant,
@@ -335,10 +360,17 @@ export function useTileFinishes(block, params, tileMm) {
         // material gets used.
         if (!live || !tex) return
         tex.anisotropy = maxAnisotropy()
+        // A plain veneer: this tile's own cut of the one texture. Anything
+        // else wears the texture as it came.
+        const plain = veneer && !finish.perforation && tex.userData?.grain
         for (const i of indices) {
           const mat = block.materials[i]
           if (!mat) continue
-          mat.map = tex
+          const was = mat.map
+          mat.map = plain ? grainCutTexture(tex, cuts[i]) : tex
+          // The cut it replaces was this tile's alone (the picture under it is
+          // shared and stays).
+          if (was && was !== mat.map && was.userData?.tileGrainCut) was.dispose()
           // The FINISH decides how the face takes light, not the model. 0.72 is
           // a lacquered veneer and it is what every tile used to get, fabric
           // included — which put a lacquer highlight across a cloth ceiling.
@@ -357,7 +389,7 @@ export function useTileFinishes(block, params, tileMm) {
 
     return () => { live = false }
   }, [block, size, wood, perforation, textile, fabric, pattern, patternSet, cols, rows, printed, family,
-    overrideKey, sheets, tileMm?.x, tileMm?.z])
+    overrideKey, sheets, tileMm?.x, tileMm?.z, grain])
 
   // The grid's colour. Set on the field's one rail material, so a change is a
   // repaint and not a rebuild. Unanswered draws black — what a grid was before
@@ -375,9 +407,13 @@ export function useTileFinishes(block, params, tileMm) {
   }, [block, gridColour])
 
   // The textures are cached and shared between blocks, so they are NOT disposed
-  // here — only the materials this block owns are.
+  // here — only the materials this block owns are, and each tile's own cut of
+  // a veneer (a clone; the picture under it stays).
   useEffect(() => () => {
-    block?.materials.forEach((m) => m?.dispose())
+    block?.materials.forEach((m) => {
+      if (m?.map?.userData?.tileGrainCut) m.map.dispose()
+      m?.dispose()
+    })
     block?.railMat?.dispose()
     block?.revealMat?.dispose()
   }, [block])

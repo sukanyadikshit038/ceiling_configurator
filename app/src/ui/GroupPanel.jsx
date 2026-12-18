@@ -55,7 +55,9 @@ function GroupFields({ items }) {
   }
   const type = items[0].type
   // the print alone, as the editor's one tile — see TileFields `printOnly`
-  if (type === 'tiles') return <TileFields params={params} onChange={onChange} printOnly />
+  // and the GRID: "when ceiling tiles are in a group, have the option to
+  // change the grid type too" — see TileFields `gridToo`
+  if (type === 'tiles') return <TileFields params={params} onChange={onChange} printOnly gridToo />
   if (type === 'clouds') return <CloudFields params={params} onChange={onChange} />
   if (type === 'fly') return <FlyFields placed params={params} onChange={onChange} />
   if (type === 'pebble') return <PebbleFields placed params={params} onChange={onChange} />
@@ -153,33 +155,33 @@ export default function GroupPanel() {
                   Delete
                 </Button>
               </div>
-              {/* a TILE GROUP stays one: "u cannot delete any individual
-                  tile from it, but yes u can still edit the individual tiles" */}
+              <Button variant="outline" className="h-8 w-full" data-group-ungroup onClick={() => ungroup(group.id)}>
+                Ungroup
+              </Button>
+              {/* A TILE GROUP ungroups too — "we need to be able to ungroup
+                  tiles, move them around, but not delete them, the whole set
+                  can be deleted not individual" (isTileGroup in the store) */}
               {group.tiles ? (
                 <Note>
                   <span data-tile-group-note>
-                    Tiles placed together stay together: they move, turn and are
-                    deleted as one. <b className="font-medium text-txt-2">Alt-click</b> a
+                    Moves and turns as one. Ungroup to move the tiles one by one —
+                    they are still deleted together, as a set.
+                    {' '}<b className="font-medium text-txt-2">Alt-click</b> a
                     tile to edit it on its own.
                   </span>
                 </Note>
               ) : (
-                <>
-                  <Button variant="outline" className="h-8 w-full" onClick={() => ungroup(group.id)}>
-                    Ungroup
-                  </Button>
-                  <Note>
-                    Moves, turns and deletes as one. Dragging any member drags the
-                    whole group, on the coarsest step its members allow.
-                    {' '}<b className="font-medium text-txt-2">Alt-click</b> one to
-                    pick it out on its own — to move it, or to take it out of the group.
-                  </Note>
-                </>
+                <Note>
+                  Moves, turns and deletes as one. Dragging any member drags the
+                  whole group, on the coarsest step its members allow.
+                  {' '}<b className="font-medium text-txt-2">Alt-click</b> one to
+                  pick it out on its own — to move it, or to take it out of the group.
+                </Note>
               )}
             </>
           ) : (
             <>
-              {partial && !partial.tiles && (
+              {partial && (
                 <>
                   <Button
                     variant="outline"

@@ -917,7 +917,7 @@ export const PRESETS = [
     product(g) {
       const base = {
         ...defaultBaffleParams(),
-        btype: 'vmt', thickness: 25, width: 150,
+        btype: 'vmt', thickness: 20, width: 150,
         length: longestLength('vmt', g, 300),
         family: 'wood-classic', colour: 'WD-NC-13',
         spacing: 200, drop: 0.4,
@@ -1066,7 +1066,7 @@ export const PRESETS = [
       // block turned a quarter keeps to its square
       return {
         ...defaultBaffleParams(),
-        btype: 'vmt', thickness: 25, width: 150, length: 1200,
+        btype: 'vmt', thickness: 20, width: 150, length: 1200,
         family: 'wood-classic', colour: 'WD-NC-13',
         spacing: 200, drop: 0.4, count: 6,
       }
@@ -1086,7 +1086,7 @@ export const PRESETS = [
     product(g) {
       return {
         ...defaultBaffleParams(),
-        btype: 'vmt', thickness: 25, width: 150,
+        btype: 'vmt', thickness: 20, width: 150,
         length: longestLength('vmt', g, 300),
         // one of VMT's eight Wood Classic codes (the collection sheet's):
         // WD-NC-15, which it wore, isn't one

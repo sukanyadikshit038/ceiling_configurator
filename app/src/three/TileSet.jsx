@@ -21,7 +21,7 @@ import { BoxOutline, BOM_HIGHLIGHT } from './Outline.jsx'
 import { footprint, pointToCell } from '../lib/grid.js'
 import { useTileModel, useTileBlock, useTileFinishes, useRevealTrim } from './useTileBlock.js'
 import { revealEnds, revealEndsKey } from '../lib/tileReveal.js'
-import { tileFieldSize } from '../lib/tiles.js'
+import { tileFieldSize, tileGrainKey } from '../lib/tiles.js'
 
 export default function TileSet({ item, g }) {
   // The selection colour follows the theme; see lib/theme.js.
@@ -56,7 +56,10 @@ export default function TileSet({ item, g }) {
   const block = useTileBlock(model, {
     pickable: false, cols: item.params.cols ?? 1, rows: item.params.rows ?? 1,
   })
-  useTileFinishes(block, item.params, model?.tileMm)
+  // The field the grain is laid across: this block, or the group it was laid
+  // with — see tileGrainKey. A string, so only a real change re-cuts.
+  const grain = useStore((s) => tileGrainKey(item, s.items, g))
+  useTileFinishes(block, item.params, model?.tileMm, grain)
   // The black reveal strips stop at the corner where no tile on the same grid
   // carries the line on — "the corners dont overextend". Asked of the ceiling
   // only for a grid that has a reveal.

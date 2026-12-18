@@ -453,12 +453,37 @@ function landAsGroup(s, made, { name = null, select = true, tiles = false } = {}
  * A TILE GROUP: the tiles of one X × Y block, laid together — "when putting
  * multiple tiles, put them as a group, and u cannot delete any individual
  * tile from it, but yes u can still edit the individual tiles". Marked
- * `tiles: true` on the group. It is deleted whole or not at all, and is not
- * ungrouped or thinned (remove, removeMany, ungroup, removeFromGroup,
- * groupSelected); each tile in it is still edited, turned and painted alone.
+ * `tiles: true` on the group, which names it.
+ *
+ * THE RULE IS THE SET'S NOW, NOT THE GROUP'S: "we need to be able to ungroup
+ * tiles, move them around, but not delete them, the whole set can be deleted
+ * not individual". So every tile of one placing carries its SET (`tileSet`,
+ * given in splitTileBlock), and that outlives the group: Ungroup frees the
+ * tiles to be moved one by one, Take out and Group work on them as on
+ * anything else, and whatever deletes one of them deletes the whole set —
+ * as a batch of single flies goes (removeMany says so). Copies are sets of
+ * their own (freshTileSets).
  */
 export const isTileGroup = (groups, id) => !!id && (groups ?? []).some((gr) => gr.id === id && gr.tiles)
-export const TILE_GROUP_SAID = 'Tiles placed together stay together — delete the whole group (a click on any of its tiles selects it). Each tile can still be edited on its own.'
+/** The tiles of one placing — see isTileGroup. */
+export const tileSetOf = (items, id) => (id ? items.filter((i) => i.tileSet === id) : [])
+/** Said when a delete took a whole set with it. */
+export const tileSetSaid = (n) => `Tiles placed together are deleted together — removed the whole set of ${n}. Undo brings them back.`
+
+/**
+ * Copies are sets of their own: each tile set among `items` (fresh copies,
+ * changed in place) is given one new id across all of them, so deleting the
+ * copy does not take the original with it, nor the original the copy.
+ */
+function freshTileSets(items) {
+  const remap = new Map()
+  for (const m of items) {
+    if (!m.tileSet) continue
+    if (!remap.has(m.tileSet)) remap.set(m.tileSet, uid())
+    m.tileSet = remap.get(m.tileSet)
+  }
+  return items
+}
 const tileGroupName = (p) => `Tiles ${p?.cols ?? 1} × ${p?.rows ?? 1}`
 
 /** The smallest cell box holding every member. */
@@ -490,6 +515,7 @@ export function pastedItems(clip, i, j, g) {
     cell: [m.cell[0] + dx, m.cell[1] + dz],
     groupId: remap.get(m.groupId) ?? null,
   }))
+  freshTileSets(items)
   const groups = clip.groups.map((gr) => ({ id: remap.get(gr.from), name: gr.name }))
   return { items, groups, delta: [dx, dz] }
 }
@@ -560,7 +586,12 @@ function splitTileBlock(block, fp, g) {
         tileOverrides: ov ? { 0: structuredClone(ov) } : {},
         ...(p.patternSet ? { patternSet: null, pattern: tileFinishOf(p, index).pattern } : {}),
       })
-      const one = { ...block, id: uid(), params, ...tileCells(params, g.pitch) }
+      // Its SET — the placing it came down with, deleted with it (isTileGroup)
+      // — and its place in the block, which its grain is cut by (tileGrainKey).
+      const one = {
+        ...block, id: uid(), params, ...tileCells(params, g.pitch),
+        tileSet: block.tileSet ?? block.id, tileAt: [i, j, cols],
+      }
       const own = footprint({ ...one, cell: [0, 0] }, g)
       // the tile's centre in the block's frame, turned with it
       const ox = (i - (cols - 1) / 2) * mx
@@ -2557,8 +2588,7 @@ export const useStore = create((set, get) => ({
   groupSelected(name) {
     const picked = get().selectedItems()
     if (picked.length < 2) return null
-    // a tile group is not folded into another: its tiles would be freed with it
-    if (picked.some((i) => isTileGroup(get().groups, i.groupId))) { get().sayInBar(TILE_GROUP_SAID); return null }
+    // (a tile group's tiles may go into another: their set still goes whole)
     const id = gid()
     const chosen = new Set(picked.map((i) => i.id))
     get().pushUndo()
@@ -2590,9 +2620,7 @@ export const useStore = create((set, get) => ({
    */
   removeFromGroup(ids) {
     const want = new Set(ids ?? get().selectedIds)
-    // not out of a tile group (isTileGroup): that would leave a tile to delete alone
-    const tiled = get().items.filter((i) => want.has(i.id) && isTileGroup(get().groups, i.groupId))
-    if (tiled.length) { for (const i of tiled) want.delete(i.id); get().sayInBar(TILE_GROUP_SAID) }
+    // (out of a tile group too: the tile is still deleted only with its set)
     const leaving = get().items.filter((i) => want.has(i.id) && i.groupId)
     if (!leaving.length) return false
     get().pushUndo()
@@ -2607,8 +2635,8 @@ export const useStore = create((set, get) => ({
   ungroup(id) {
     const target = id ?? get().selectedGroup()?.id
     if (!target) return false
-    // a tile group stays one (isTileGroup)
-    if (isTileGroup(get().groups, target)) { get().sayInBar(TILE_GROUP_SAID); return false }
+    // A TILE GROUP TOO: "we need to be able to ungroup tiles, move them
+    // around". Its tiles keep their set, so they are still deleted together.
     get().pushUndo()
     set((s) => ({
       items: s.items.map((i) => (i.groupId === target ? { ...i, groupId: null } : i)),
@@ -2791,6 +2819,7 @@ export const useStore = create((set, get) => ({
         if (!fits) continue
         const copy = gid()
         for (const m of made) m.groupId = copy
+        freshTileSets(made)
         const name = get().groups.find((gr) => gr.id === id)?.name ?? 'Group'
         get().pushUndo()
         set((s) => ({
@@ -2870,7 +2899,7 @@ export const useStore = create((set, get) => ({
         const cell = [src.cell[0] + dx * ring, src.cell[1] + dz * ring]
         if (get().canPlace(footprint({ ...src, cell }, g))) {
           get().pushUndo()
-          const item = { ...structuredClone(src), id: uid(), cell }
+          const item = freshTileSets([{ ...structuredClone(src), id: uid(), cell }])[0]
           set((s) => ({ items: [...s.items, item], ...sel([item.id]) }))
           return item.id
         }
@@ -2987,6 +3016,7 @@ export const useStore = create((set, get) => ({
         // Against the document only: the copies cannot clash with each other,
         // they all moved by one step from originals that did not.
         if (!made.every((m) => get().canPlace(footprint(m, g)))) continue
+        freshTileSets(made)
         const named = [...remap].map(([from, to]) => ({
           id: to, name: `${s.groups.find((gr) => gr.id === from)?.name ?? 'Group'} copy`,
         }))
@@ -3007,8 +3037,8 @@ export const useStore = create((set, get) => ({
     if (!it) return false
     // One of a placed batch of single flies takes the batch with it.
     if (it.batchId && it.batchId !== get().flyBatch?.id) return get().removeMany([id])
-    // One tile of a tile group is not deleted alone (removeMany says so).
-    if (isTileGroup(get().groups, it.groupId)) return get().removeMany([id])
+    // One tile of a set takes its set with it (removeMany says so).
+    if (it.tileSet) return get().removeMany([id])
     get().pushUndo()
     set((s) => {
       const ids = s.selectedIds.filter((x) => x !== id)
@@ -3057,16 +3087,15 @@ export const useStore = create((set, get) => ({
       const n = get().items.filter((i) => batches.has(i.batchId)).length
       get().sayFly(`Single flies go in batches — removed the whole batch of ${n}.`)
     }
-    // A TILE GROUP GOES WHOLE OR NOT AT ALL (isTileGroup): the tiles of one
-    // taken without the rest of it stay, and the rest of the delete goes ahead.
-    const parted = get().groups.filter((gr) => gr.tiles).filter((gr) => {
-      const members = membersOf(get().items, gr.id)
-      return members.some((i) => gone.has(i.id)) && !members.every((i) => gone.has(i.id))
-    })
-    if (parted.length) {
-      for (const gr of parted) for (const i of membersOf(get().items, gr.id)) gone.delete(i.id)
-      get().sayInBar(TILE_GROUP_SAID)
-      if (!gone.size) return false
+    // A TILE SET GOES WHOLE (isTileGroup): "the whole set can be deleted not
+    // individual". Any of its tiles deleted — grouped or not — takes the rest
+    // of it, in the same undo step, and says so where a fly batch's does: a
+    // word over the view (sayFly), not the top bar, which has no room for it.
+    const sets = new Set(get().items.filter((i) => gone.has(i.id) && i.tileSet).map((i) => i.tileSet))
+    if (sets.size) {
+      let more = false
+      for (const i of get().items) if (sets.has(i.tileSet) && !gone.has(i.id)) { gone.add(i.id); more = true }
+      if (more) get().sayFly(tileSetSaid(get().items.filter((i) => sets.has(i.tileSet)).length))
     }
     get().pushUndo()
     set((s) => ({
@@ -3317,6 +3346,7 @@ export const useStore = create((set, get) => ({
       }
     }
     if (!made.length) return { placed: 0, skipped }
+    freshTileSets(made)
     get().pushUndo()
     set((st) => ({ items: [...st.items, ...made] }))
     return { placed: made.length, skipped }
@@ -3378,8 +3408,10 @@ export const useStore = create((set, get) => ({
       // which group rides on the items, so writing it twice would be writing
       // something that can disagree.
       groups: s.groups.map(({ id, name, tiles }) => ({ id, name, ...(tiles ? { tiles: true } : {}) })),
-      items: s.items.map(({ id, type, cell, rot, ci, cj, params, groupId }) => ({
+      // A tile's set and its place in it, where it has them (splitTileBlock).
+      items: s.items.map(({ id, type, cell, rot, ci, cj, params, groupId, tileSet, tileAt }) => ({
         id, type, cell, rot, ci, cj, params, groupId: groupId ?? null,
+        ...(tileSet ? { tileSet } : {}), ...(tileAt ? { tileAt: [...tileAt] } : {}),
       })),
     }
   },
@@ -3499,6 +3531,7 @@ export function itemsFromDoc(doc, g, k = 1) {
   const rescale = ([i, j]) => (k === 1 ? [i, j] : [Math.round(i * k), Math.round(j * k)])
   const items = []
   let dropped = 0
+  const tileGroups = new Set((doc.groups ?? []).filter((gr) => gr?.tiles).map((gr) => gr.id))
   for (const raw of doc.items ?? []) {
     // A tile block is not a baffle wearing different words. Reconciling it
     // against the baffle defaults produced an item with a btype and no wood,
@@ -3522,6 +3555,12 @@ export function itemsFromDoc(doc, g, k = 1) {
       // `?? null` is for: an old layout loads as a ceiling of ungrouped
       // items rather than failing to load at all.
       groupId: raw.groupId ?? null,
+      // A tile's set (isTileGroup) and its place in it. A file written before
+      // sets: a tile in a TILE GROUP takes that group as its set, so it is
+      // still deleted only with the rest.
+      ...(kind === 'tiles' && (raw.tileSet || tileGroups.has(raw.groupId))
+        ? { tileSet: raw.tileSet || raw.groupId } : {}),
+      ...(kind === 'tiles' && Array.isArray(raw.tileAt) && raw.tileAt.length === 3 ? { tileAt: raw.tileAt.map(Number) } : {}),
       // The item's rotation is the one that placed it, so params follows it
       // rather than the other way about. Files written before the two were
       // kept in step can carry a set turned to 90 whose params still say 0.
@@ -3545,7 +3584,7 @@ export function itemsFromDoc(doc, g, k = 1) {
  *
  * Options cascade in the workbook — VMT widths depend on thickness, blade
  * widths depend on shape, and each type allows only certain colour families. A
- * raw merge can leave a 300 mm width on a 25 mm VMT fin, which is not a product
+ * raw merge can leave a 300 mm width on a 20 mm VMT fin, which is not a product
  * that exists. Every write to `params` goes through here.
  *
  * `blank` is the brush's mode. A placed set must always be complete — it has to

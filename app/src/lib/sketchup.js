@@ -33,6 +33,15 @@
 
 import * as THREE from 'three'
 import { useStore } from './store.js'
+
+/**
+ * HIDDEN, NOT DELETED: "remove the sketchup thing for now". The Download
+ * menu's SketchUp (.dae) entry is gone while this is false; everything here
+ * stays, the 3ds Max file is built on it (lib/fbx.js), and one word brings
+ * the entry back (then name SketchUp again in the download tip and the
+ * walkthrough).
+ */
+export const SHOW_SKETCHUP = false
 import { itemLabel } from './itemLabel.js'
 import { sheetFilename } from './sheet.js'
 import { setRoots, currentPlanScene } from './dxf.js'
@@ -412,7 +421,7 @@ const toSrgb = (v) => (v <= 0.0031308 ? v * 12.92 : 1.055 * v ** (1 / 2.4) - 0.0
  * A texture's picture as JPEG bytes, the colour it is drawn with baked in —
  * multiplied in linear light, as the 3D view's shader does.
  */
-async function jpegOf(image) {
+export async function jpegOf(image) {
   const img = image.texture.image
   const w = img.width ?? img.videoWidth
   const h = img.height ?? img.videoHeight

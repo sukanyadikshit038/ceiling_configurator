@@ -546,13 +546,15 @@ export const BAFFLE_TYPES = {
       tapered: BLADE_SHAPES.tapered,
       flow: BLADE_SHAPES.flow,
     },
-    // THE SHEET'S: 25 mm HD, 100 / 150 / 200 mm high, and 40 mm PET Wool,
+    // THE SHEET'S: 20 mm HD, 100 / 150 / 200 mm high, and 40 mm PET Wool,
     // 150 / 200 / 250 mm (Standard; Tapered and Flow take Blade's profiles at
-    // either). It was 25, 50 and 80 mm. The material is in the name the field
-    // shows (thicknessLabels).
-    thicknesses: [25, 40],
-    thicknessLabels: { 25: '25 mm HD', 40: '40 mm PET Wool' },
-    widthsByThickness: { 25: [100, 150, 200], 40: [150, 200, 250] },
+    // either). It was 25, 50 and 80 mm; then the HD was 25 mm until "in vmt
+    // baffles , the thickness would be 20mm instead of 25mm" — a VMT saved at
+    // 25 opens at 20, the first offered (reconcile). The material is in the
+    // name the field shows (thicknessLabels).
+    thicknesses: [20, 40],
+    thicknessLabels: { 20: '20 mm HD', 40: '40 mm PET Wool' },
+    widthsByThickness: { 20: [100, 150, 200], 40: [150, 200, 250] },
     // 1200, 2400 and 2780 mm, for both collections; 1800 is gone
     lengths: [1200, 2400, 2780],
     // ITS WOOD CLASSIC IS THE SHEET'S EIGHT, in the sheet's order:
@@ -570,7 +572,7 @@ export const BAFFLE_TYPES = {
     // in the first of the eight (reconcile), and a fin's own finish in one is
     // taken off it.
     families: ['wood-classic'],
-    defaults: { shape: 'standard', thickness: 25, width: 150, length: 2400, family: 'wood-classic', colour: 'WD-NC-13' },
+    defaults: { shape: 'standard', thickness: 20, width: 150, length: 2400, family: 'wood-classic', colour: 'WD-NC-13' },
   },
   blade: {
     // "Coloured PET Blade", as the baffle collection sheet names it
@@ -997,7 +999,7 @@ export function baffleSwatches(btype, family, userFabrics = []) {
 /** Wood swatches by their code, ascending: WD-NC-07, WD-NC-12, WD-NC-13 … */
 export const woodAscending = (list) => [...list].sort((a, b) => String(a.code).localeCompare(String(b.code), undefined, { numeric: true }))
 
-/** A baffle thickness as its type names it: "25 mm HD", or just "25 mm". */
+/** A baffle thickness as its type names it: "20 mm HD", or just "25 mm". */
 export const baffleThicknessLabel = (btype, t) => BAFFLE_TYPES[btype]?.thicknessLabels?.[t] ?? `${t} mm`
 
 /**
@@ -1322,7 +1324,12 @@ export const MODEL_SPACING = { min: 0, max: 2000, step: 50 }
  * how far apart, the finish. The spacing is still asked after the thickness
  * and length, so the rule above holds.
  */
+// THE TYPE FIRST: "when selecting baffle product, the baffle type is coming
+// preselected, we want the user to be able to select it himself". The brush
+// opens with none (emptyBrushParams), so it is asked like everything else,
+// and every field under it waits on it.
 const REQUIRED = [
+  ['btype', 'Baffle type'],
   ['shape', 'Shape'],
   ['thickness', 'Thickness'],
   ['length', 'Baffle length'],
@@ -1352,7 +1359,9 @@ export function missingFields(p) {
 export const readyToPlace = (p) => missingFields(p).length === 0
 
 /**
- * The brush a session opens on: the type, and nothing else decided.
+ * The brush a session opens on: nothing decided, not even the type — "the
+ * baffle type is coming preselected, we want the user to be able to select
+ * it himself". It used to open on Blade.
  *
  * Count, suspension height and the per-fin overrides keep their defaults — they
  * were not asked for, and a run of eight at 450 mm is a starting point rather
@@ -1361,6 +1370,7 @@ export const readyToPlace = (p) => missingFields(p).length === 0
 export function emptyBrushParams() {
   return {
     ...defaultBaffleParams(),
+    btype: null,
     shape: null,
     thickness: null,
     width: null,

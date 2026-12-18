@@ -26,6 +26,7 @@ import path from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { spawn, spawnSync } from 'node:child_process'
 import { ASSET_DIR } from '../../server/paths.mjs'
+import { FIGURE_MODEL } from '../src/lib/scaleFigure.js'
 
 export const BUCKET = process.env.CEILING_BUCKET || 'univicoustic-ceiling'
 export const PREFIX = 'ceiling/files'
@@ -60,6 +61,9 @@ export function wantedFiles(root = ASSET_DIR) {
   for (const f of ['colour-core-textures.json', 'flat-colour-core-ombre-textures.json']) {
     if (fs.existsSync(path.join(root, f))) want.add(f)
   }
+  // The person on the floor, for scale (lib/scaleFigure.js): a model the app
+  // loads that the catalogue does not list.
+  if (fs.existsSync(path.join(root, FIGURE_MODEL))) want.add(FIGURE_MODEL)
   return want
 }
 

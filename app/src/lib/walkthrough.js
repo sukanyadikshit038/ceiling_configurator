@@ -27,7 +27,7 @@ import { create } from 'zustand'
 export const BAFFLE_ANSWERS = Object.freeze([
   { btype: 'vmt' },
   { shape: 'standard' },
-  { thickness: 25 },
+  { thickness: 20 },
   { length: 2400 },
   { rot: 0 },
   { spacing: 100 },
@@ -103,7 +103,7 @@ export const WALKTHROUGH_STEPS = Object.freeze([
     place: 'right',
     stage: { answers: 3, field: 'Thickness' },
     title: 'Thickness',
-    body: 'VMT comes 25 mm HD or 40 mm PET Wool; the Blade, 12 or 25 mm. We’ll take 25 mm HD.',
+    body: 'VMT comes 20 mm HD or 40 mm PET Wool; the Blade, 12 or 25 mm. We’ll take 20 mm HD.',
   },
   {
     id: 'length',
@@ -119,7 +119,7 @@ export const WALKTHROUGH_STEPS = Object.freeze([
     place: 'right',
     stage: { answers: 4, field: 'Baffle height' },
     title: 'Baffle height',
-    body: 'How deep each fin is, picked for you from the length: 200 mm for a 2400 fin. A 25 mm VMT also comes 100 or 150; the tapered shapes come in ranges, like 100–200.',
+    body: 'How deep each fin is, picked for you from the length: 200 mm for a 2400 fin. A 20 mm VMT also comes 100 or 150; the tapered shapes come in ranges, like 100–200.',
   },
   {
     id: 'direction',
@@ -131,11 +131,11 @@ export const WALKTHROUGH_STEPS = Object.freeze([
   },
   {
     id: 'fins',
-    targets: field('Fins in the baffle'),
+    targets: field('No. of baffles'),
     place: 'right',
-    stage: { answers: 5, field: 'Fins in the baffle' },
-    title: 'Fins in the baffle',
-    body: 'How many fins one run has: 2 to 24 for VMT, 8 to start. A small ceiling can cap it, and says so.',
+    stage: { answers: 5, field: 'No. of baffles' },
+    title: 'No. of baffles',
+    body: 'How many baffles one run has: 2 to 24 for VMT, 8 to start. A small ceiling can cap it, and says so.',
   },
   {
     id: 'spacing',
@@ -312,7 +312,7 @@ export const WALKTHROUGH_STEPS = Object.freeze([
     place: 'bottom',
     stage: { answers: ALL, items: true },
     title: 'Keep it, send it, take it away',
-    body: 'Save draft keeps the ceiling in your account. Copy link makes a link that reopens it. Download gives the plan to scale with its bill of materials, as an image, a DXF for AutoCAD or a SketchUp model.',
+    body: 'Save draft keeps the ceiling in your account. Copy link makes a link that reopens it. Download gives the plan to scale with its bill of materials, as an image, a DXF for AutoCAD, or a 3D model for 3ds Max.',
   },
   {
     id: 'again',

@@ -3,8 +3,20 @@
 
 /** Shown at all: "Add a person at the floor for scale just to see how it looks". */
 export const SHOW_SCALE_FIGURE = true
-/** How tall the figure stands, in metres. */
+/** How tall the stand-in mannequin stands, in metres (shown only if the model fails). */
 export const FIGURE_HEIGHT_M = 1.75
+/**
+ * The person: "I have put a human model in models/human , can you please look
+ * at it and try to use it". A scanned figure (RenderPeople's "Mei", posed),
+ * one mesh of 30,004 triangles, its colour texture inside the file. Under the
+ * asset folder, like the products' models; not in the catalogue, so the upload
+ * names it on its own (wantedFiles, scripts/upload-files.mjs).
+ */
+export const FIGURE_MODEL = 'models/human/rp_mei_posed_001_30k.fbx'
+/** The file is in centimetres: 169.7 units tall, so 1.70 m. */
+export const FIGURE_MODEL_SCALE = 0.01
+/** The turn that brings the model's front to +z, the way figurePlace faces. */
+export const FIGURE_MODEL_TURN = 0
 /** How far in from the zone's corner it stands, in metres. */
 export const FIGURE_INSET_M = 1
 

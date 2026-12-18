@@ -41,6 +41,10 @@ import {
   TEXTILE_SHEET, textileSheet, loadTextileSheet, panelFor, textileReady,
 } from './textiles.js'
 import { ASSET_BASE, assetUrl, catalogUrl, modelUrl } from './assets.js'
+// A tile's grain field is placed by footprint and seeded the way a baffle
+// set's is (tileGrainKey).
+import { footprint } from './grid.js'
+import { grainSeed } from './baffle.js'
 
 
 /**
@@ -1196,6 +1200,300 @@ async function decode(url, { flip = false } = {}) {
 }
 
 /**
+ * THE GRAIN VARIED, TILE TO TILE. Asked for as "we have to randomize wooden
+ * textures for tiles too" — what the baffles got ("randomize the grain … the
+ * direction of the grains or the angle should not change", finGrainCut), now
+ * on a tile.
+ *
+ * A baffle's fin is cut from a sheet longer than itself, so each fin can come
+ * from its own place on it. A tile cannot: every Wood Classic photo IS one
+ * panel, 595 or 1195 mm, edge to edge, so there is no more veneer to move
+ * along. So the photo is made to wrap ACROSS its grain — its two edges that
+ * run along the grain joined where they agree best, on a line that follows the
+ * grain (wrapAcrossGrain) — and each tile is cut from its own place across
+ * that endless width, about half of them turned end for end. At true scale,
+ * the grain along the same edge as before, never mirrored.
+ *
+ * Not along the grain as well: tried, and every photo is lighter at one end
+ * than the other, so a join ACROSS the grain showed as a step on every tile.
+ */
+
+/** How much of the width across the grain the join overlaps. */
+export const GRAIN_OVERLAP = 0.15
+
+/**
+ * Which way the grain runs in a photo: 'x' or 'y', the image axis it runs
+ * along. MEASURED, not declared by size — the 600 x 600 photos run down the
+ * image and the 1200 x 600 ones along it, and a photo filed the other way
+ * round must not be wrapped along its grain. Along the grain a pixel is like
+ * its neighbour; across it the streaks change from one to the next.
+ */
+export function grainAxis(data, w, h) {
+  const lum = (i) => data[i] * 0.299 + data[i + 1] * 0.587 + data[i + 2] * 0.114
+  let dx = 0, nx = 0, dy = 0, ny = 0
+  for (let y = 0; y < h - 1; y += 4) {
+    for (let x = 0; x < w - 1; x += 4) {
+      const i = (y * w + x) * 4
+      dx += Math.abs(lum(i + 4) - lum(i)); nx++
+      dy += Math.abs(lum(i + w * 4) - lum(i)); ny++
+    }
+  }
+  return dx / Math.max(1, nx) <= dy / Math.max(1, ny) ? 'x' : 'y'
+}
+
+/**
+ * A photo made to wrap across its grain (see the note above). RGBA in, RGBA
+ * out, no canvas: the last GRAIN_OVERLAP of the width across the grain is laid
+ * over the first, and each line along the grain changes from one to the other
+ * at the place the two agree best — a path found by dynamic programming that
+ * moves at most a pixel across per pixel along, so it follows a streak rather
+ * than cutting through one. What comes back is narrower across the grain by
+ * the overlap, and repeats across it without a join to be seen.
+ *
+ * `along` is grainAxis's answer. Returns { data, width, height, period, full,
+ * path }: `period` the new width across, `full` the old one, `path` where the
+ * join crosses each line along the grain.
+ */
+export function wrapAcrossGrain(data, w, h, along, overlap = GRAIN_OVERLAP) {
+  const A = along === 'y' ? w : h // across the grain
+  const N = along === 'y' ? h : w // along it
+  const O = Math.max(2, Math.min(A - 2, Math.round(A * overlap)))
+  const P = A - O
+  const at = along === 'y' ? (a, n) => (n * w + a) * 4 : (a, n) => (a * w + n) * 4
+  // e[r * N + n]: how far the tail (P + r) and the head (r) disagree there
+  const e = new Float64Array(O * N)
+  for (let n = 0; n < N; n++) {
+    for (let r = 0; r < O; r++) {
+      const t = at(P + r, n)
+      const s = at(r, n)
+      const d0 = data[t] - data[s], d1 = data[t + 1] - data[s + 1], d2 = data[t + 2] - data[s + 2]
+      e[r * N + n] = d0 * d0 + d1 * d1 + d2 * d2
+    }
+  }
+  // the cheapest path along the grain, one place across per line
+  const cost = new Float64Array(O * N)
+  const back = new Int8Array(O * N)
+  for (let r = 0; r < O; r++) cost[r * N] = e[r * N]
+  for (let n = 1; n < N; n++) {
+    for (let r = 0; r < O; r++) {
+      let best = cost[r * N + n - 1], k = 0
+      if (r > 0 && cost[(r - 1) * N + n - 1] < best) { best = cost[(r - 1) * N + n - 1]; k = -1 }
+      if (r < O - 1 && cost[(r + 1) * N + n - 1] < best) { best = cost[(r + 1) * N + n - 1]; k = 1 }
+      cost[r * N + n] = best + e[r * N + n]
+      back[r * N + n] = k
+    }
+  }
+  let r = 0
+  for (let q = 1; q < O; q++) if (cost[q * N + N - 1] < cost[r * N + N - 1]) r = q
+  const path = new Int16Array(N)
+  for (let n = N - 1; n >= 0; n--) { path[n] = r; r += back[r * N + n] }
+  // before the join the tail, from it on the head; past the overlap the photo
+  const width = along === 'y' ? P : w
+  const height = along === 'y' ? h : P
+  const out = new Uint8ClampedArray(width * height * 4)
+  const put = along === 'y' ? (a, n) => (n * width + a) * 4 : (a, n) => (a * width + n) * 4
+  for (let n = 0; n < N; n++) {
+    for (let a = 0; a < P; a++) {
+      const from = at(a < O && a < path[n] ? P + a : a, n)
+      const to = put(a, n)
+      out[to] = data[from]; out[to + 1] = data[from + 1]; out[to + 2] = data[from + 2]; out[to + 3] = 255
+    }
+  }
+  return { data: out, width, height, period: P, full: A, path }
+}
+
+/**
+ * Two cuts too alike to sit side by side: the same way round, and less than
+ * this far apart across the wrapped width (as a fraction of it).
+ */
+export const GRAIN_APART = 0.2
+
+/**
+ * The cuts a perforated tile chooses between. Its holes are part of the same
+ * picture as its wood, and the holes may not move, so it cannot be cut
+ * anywhere at all the way a plain veneer is — each of these is drawn into its
+ * own copy of the perforated face (tileTexture), four in all.
+ */
+export const PERF_GRAIN_CUTS = [
+  { shift: 0, turn: false },
+  { shift: 0.25, turn: true },
+  { shift: 0.5, turn: false },
+  { shift: 0.75, turn: true },
+]
+
+/**
+ * Where each tile of a block is cut from: { shift, turn } per tile, in reading
+ * order. `shift` is a place across the wrapped width, 0 to 1; `turn` is end
+ * for end. Seeded by the block (grainSeed of its id), so a tile shows the same
+ * grain every time it is drawn and two blocks differ. A cut too like the tile
+ * to its left or the one above it (GRAIN_APART) is drawn again, so no two
+ * neighbours match. With `palette` (PERF_GRAIN_CUTS) each tile takes one of
+ * those instead, never the same one as either neighbour, and its `variant`
+ * says which.
+ */
+export function tileGrainCuts(seed, nx, count, palette = null) {
+  let s = (Math.imul((seed >>> 0) ^ 0x2545f491, 0x9e3779b1)) | 0
+  const rand = () => {
+    s = (s + 0x6d2b79f5) | 0
+    let t = Math.imul(s ^ (s >>> 15), 1 | s)
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296
+  }
+  const across = Math.max(1, nx | 0)
+  const apart = (a, b) => {
+    if (palette) return a.variant !== b.variant
+    const d = Math.abs(a.shift - b.shift) % 1
+    return a.turn !== b.turn || Math.min(d, 1 - d) >= GRAIN_APART
+  }
+  const cuts = []
+  for (let i = 0; i < count; i++) {
+    const near = [i % across ? cuts[i - 1] : null, i >= across ? cuts[i - across] : null].filter(Boolean)
+    let cut = null
+    for (let k = 0; k < 16; k++) {
+      if (palette) {
+        const variant = Math.min(palette.length - 1, Math.floor(rand() * palette.length))
+        cut = { ...palette[variant], variant }
+      } else {
+        cut = { shift: rand(), turn: rand() < 0.5 }
+      }
+      if (near.every((m) => apart(m, cut))) break
+    }
+    // Sixteen tries and still too alike — only possible with a palette of
+    // fewer than three — so step to the next one that is not a neighbour.
+    if (palette && !near.every((m) => apart(m, cut))) {
+      for (let v = 0; v < palette.length; v++) {
+        if (near.every((m) => m.variant !== v)) { cut = { ...palette[v], variant: v }; break }
+      }
+    }
+    cuts.push(cut)
+  }
+  return cuts
+}
+
+/**
+ * THE FIELD A TILE'S GRAIN IS LAID ACROSS, as a string (a store selector can
+ * compare it, and it is the effect's dependency): "seed|width|i,j|quarter".
+ *
+ * A block on its own is its own field. But tiles laid from the brush come down
+ * ONE ITEM A TILE, grouped — so seeded by the item, each tile would be cut
+ * with no idea of the tile beside it, and one neighbour in five would match.
+ * So a grouped tile's field is the whole GROUP: seeded by the group, and each
+ * block placed in it by where it sits, in modules, from the group's corner.
+ * The rule that no two neighbours match then holds between the separate tiles
+ * of one placing exactly as it does inside a block, and moving the group
+ * moves its grain with it.
+ *
+ * `width` is the field's, in this block's modules; `i,j` where this block's
+ * corner sits in it; `quarter` its turn on the ceiling, 0 to 3.
+ *
+ * A TILE OF A SET KEEPS ITS PLACE. Since tiles can be ungrouped and moved one
+ * by one, the field is the SET they were laid as (`tileSet`), and each tile
+ * carries where it sat in that block (`tileAt`, given in splitTileBlock) — so
+ * Ungroup, a move or a turn leaves its grain alone, and the neighbour rule is
+ * the block's as it was laid. Worked out from positions only for what has no
+ * place of its own: a block alone, or a tile from a file written before sets.
+ */
+export function tileGrainKey(item, items, g) {
+  if (item.tileSet && Array.isArray(item.tileAt)) {
+    const [i, j, cols] = item.tileAt
+    return `${grainSeed(item.tileSet)}|${Math.max(1, cols)}|${i},${j}|0`
+  }
+  const quarter = ((Math.round((item.rot ?? 0) / 90) % 4) + 4) % 4
+  const fp = footprint(item, g)
+  const cols = Math.max(1, item.params?.cols ?? 1)
+  const rows = Math.max(1, item.params?.rows ?? 1)
+  // a module on the ceiling, across and down: a quarter turn swaps them
+  const mx = fp.ci / (quarter % 2 ? rows : cols)
+  const mz = fp.cj / (quarter % 2 ? cols : rows)
+  const members = item.tileSet ? items.filter((m) => m.tileSet === item.tileSet)
+    : item.groupId ? items.filter((m) => m.groupId === item.groupId && m.type === 'tiles')
+      : []
+  let i0 = fp.i0, j0 = fp.j0, i1 = fp.i0 + fp.ci
+  for (const m of members) {
+    const f = footprint(m, g)
+    i0 = Math.min(i0, f.i0); j0 = Math.min(j0, f.j0); i1 = Math.max(i1, f.i0 + f.ci)
+  }
+  const width = Math.max(1, Math.round((i1 - i0) / mx))
+  const seed = grainSeed(item.tileSet ?? item.groupId ?? item.id)
+  return `${seed}|${width}|${Math.round((fp.i0 - i0) / mx)},${Math.round((fp.j0 - j0) / mz)}|${quarter}`
+}
+
+/**
+ * Where in its field (tileGrainKey) the block's tile `k` sits, as the index
+ * into tileGrainCuts' table. `nx` x `nz` is the block, read row by row. A turn
+ * of the block turns its rows with it: three turns a block by +90° about y,
+ * which carries its +x to the ceiling's −z and its +z to +x.
+ */
+export function tileGrainIndex(key, nx, nz, k) {
+  const [, w, at, q] = String(key).split('|')
+  const width = Number(w) || 1
+  const [oi, oj] = (at ?? '0,0').split(',').map(Number)
+  const bi = k % nx
+  const bj = Math.floor(k / nx)
+  const quarter = Number(q) || 0
+  const [ci, cj] = quarter === 1 ? [bj, nx - 1 - bi]
+    : quarter === 2 ? [nx - 1 - bi, nz - 1 - bj]
+      : quarter === 3 ? [nz - 1 - bj, bi]
+        : [bi, bj]
+  return (oj + cj) * width + (oi + ci)
+}
+
+/** The seed and the width out of a tileGrainKey. */
+export function tileGrainOf(key) {
+  const [seed, width] = String(key ?? '').split('|')
+  return { seed: Number(seed) >>> 0, width: Math.max(1, Number(width) || 1) }
+}
+
+/**
+ * One tile's own copy of a plain veneer, cut where `cut` says. A CLONE, so
+ * the picture is uploaded once and every tile only moves where it reads from
+ * — the same bargain a fabric tile's crop makes. The wrapped width repeats,
+ * so `shift` can be anywhere; a turn runs both ways back, which is a half
+ * turn and not a mirror. Marked, so whoever replaces it knows to dispose it.
+ */
+export function grainCutTexture(base, cut) {
+  const g = base.userData?.grain
+  const t = base.clone()
+  t.userData.tileGrainCut = { shift: cut.shift, turn: cut.turn }
+  if (g) t.offset[g.across === 'u' ? 'x' : 'y'] += cut.shift
+  if (cut.turn) {
+    t.offset.set(t.offset.x + t.repeat.x, t.offset.y + t.repeat.y)
+    t.repeat.set(-t.repeat.x, -t.repeat.y)
+  }
+  return t
+}
+
+/**
+ * A veneer's photo, decoded once and wrapped across its grain (see above),
+ * kept per size and code: one plain texture is made from it, and each of a
+ * perforated finish's cuts is drawn from it.
+ */
+const woodSheets = new Map() // "size|code" -> Promise<{ canvas, along, period, full }>
+
+function woodSheet(sizeKey, wood) {
+  const key = `${sizeKey}|${wood.code}`
+  if (!woodSheets.has(key)) {
+    woodSheets.set(key, (async () => {
+      const bmp = await decode(ASSET_BASE + TILE_TEX + wood.file)
+      const w = bmp.width
+      const h = bmp.height
+      const read = new OffscreenCanvas(w, h)
+      const rx = read.getContext('2d', { willReadFrequently: true })
+      rx.drawImage(bmp, 0, 0, w, h)
+      bmp.close()
+      const px = rx.getImageData(0, 0, w, h).data
+      const along = grainAxis(px, w, h)
+      const wrapped = wrapAcrossGrain(px, w, h, along)
+      const canvas = new OffscreenCanvas(wrapped.width, wrapped.height)
+      canvas.getContext('2d').putImageData(new ImageData(wrapped.data, wrapped.width, wrapped.height), 0, 0)
+      return { canvas, along, period: wrapped.period, full: wrapped.full, width: w, height: h }
+    })())
+    woodSheets.get(key).catch(() => woodSheets.delete(key))
+  }
+  return woodSheets.get(key)
+}
+
+/**
  * Combine a wood base and a perforation into the one texture a tile wears.
  *
  * MULTIPLY, because the perforation is a white sheet with dark holes and no
@@ -1209,20 +1507,56 @@ async function decode(url, { flip = false } = {}) {
  * tile is worked out by tileRepeat from the module.
  *
  * It is a texture in its own right and is disposed by its owner.
+ *
+ * THE GRAIN VARIED (see tileGrainCuts). A PLAIN veneer is the wrapped sheet
+ * itself, wider across its grain than one tile needs: the texture repeats it
+ * at true scale, and each tile wears its own clone moved to its own place
+ * (grainCutTexture), so a field of forty is one upload. A PERFORATED face
+ * cannot move that way — its holes are in the same picture — so the wood is
+ * drawn into it at one of PERF_GRAIN_CUTS (`variant`) before the holes go on.
  */
-export async function tileTexture(sizeKey, woodCode, perforationCode, { tileMm } = {}) {
+export async function tileTexture(sizeKey, woodCode, perforationCode, { tileMm, variant = 0 } = {}) {
   const wood = woodOf(sizeKey, woodCode)
   if (!wood) return null
   const perf = perforationOf(sizeKey, perforationCode)
 
   const base = ASSET_BASE + TILE_TEX
-  const woodBmp = await decode(base + wood.file)
-  const w = woodBmp.width
-  const h = woodBmp.height
+  const sheet = await woodSheet(sizeKey, wood)
+  // Across the grain, as the texture names its axes: u is the image's x.
+  const across = sheet.along === 'y' ? 'u' : 'v'
+  const [rx, rz] = tileRepeat(sizeKey, tileMm)
+  const finish = (tex) => {
+    tex.colorSpace = THREE.SRGBColorSpace
+    tex.wrapS = tex.wrapT = THREE.RepeatWrapping
+    tex.generateMipmaps = true
+    tex.minFilter = THREE.LinearMipmapLinearFilter
+    tex.magFilter = THREE.LinearFilter
+    tex.needsUpdate = true
+    return tex
+  }
+
+  if (!perf) {
+    const tex = new THREE.CanvasTexture(sheet.canvas)
+    // A whole panel's width across the grain is more than one turn of the
+    // wrapped sheet: full / period of them, so the grain stays at true scale.
+    const wider = sheet.full / sheet.period
+    tex.repeat.set(across === 'u' ? rx * wider : rx, across === 'v' ? rz * wider : rz)
+    tex.userData.grain = { across, along: sheet.along, full: sheet.full, period: sheet.period }
+    return finish(tex)
+  }
+
+  const w = sheet.width
+  const h = sheet.height
   const canvas = new OffscreenCanvas(w, h)
   const ctx = canvas.getContext('2d')
-  ctx.drawImage(woodBmp, 0, 0, w, h)
-  woodBmp.close()
+  // The wood at its cut: the wrapped sheet laid side by side across the grain
+  // from `shift` on, the whole of it turned end for end where the cut says.
+  const cut = PERF_GRAIN_CUTS[variant] ?? PERF_GRAIN_CUTS[0]
+  if (cut.turn) { ctx.translate(w, h); ctx.rotate(Math.PI) }
+  const s = Math.round(cut.shift * sheet.period)
+  if (across === 'u') for (let x = -s; x < w; x += sheet.period) ctx.drawImage(sheet.canvas, x, 0)
+  else for (let y = -s; y < h; y += sheet.period) ctx.drawImage(sheet.canvas, 0, y)
+  ctx.setTransform(1, 0, 0, 1, 0, 0)
 
   if (perf) {
     // Drawn to the WOOD's rectangle. The two are the same panel photographed
@@ -1245,16 +1579,10 @@ export async function tileTexture(sizeKey, woodCode, perforationCode, { tileMm }
     perfBmp.close()
   }
 
-  const [rx, rz] = tileRepeat(sizeKey, tileMm)
   const tex = new THREE.CanvasTexture(canvas)
-  tex.colorSpace = THREE.SRGBColorSpace
-  tex.wrapS = tex.wrapT = THREE.RepeatWrapping
   tex.repeat.set(rx, rz)
-  tex.generateMipmaps = true
-  tex.minFilter = THREE.LinearMipmapLinearFilter
-  tex.magFilter = THREE.LinearFilter
-  tex.needsUpdate = true
-  return tex
+  tex.userData.grain = { across, along: sheet.along, variant }
+  return finish(tex)
 }
 
 /**
@@ -2851,7 +3179,7 @@ export function loadTileModel(p = { ttype: DEFAULT_TILE_TYPE }) {
  * twelve tiles wearing the same panel, and twelve copies of a 1024² texture for
  * one finish would be 48 MB of nothing.
  */
-const finishes = new Map() // "size|wood|perf" -> Promise<Texture>
+const finishes = new Map() // "size|wood|perf[|cut]" -> Promise<Texture>
 
 /**
  * The same bargain for a printed face.
@@ -2884,8 +3212,10 @@ export function tilePattern(family, code, opts) {
 export function tileFinish(sizeKey, woodCode, perforationCode, opts) {
   // The SIZE is part of the key: the same code names a square panel in one
   // folder and a 2:1 one in the other, and they are different textures with
-  // different repeats.
+  // different repeats. A perforated face is one texture per cut of its wood
+  // (PERF_GRAIN_CUTS), so its cut is too; a plain one is one for every tile.
   const key = `${sizeKey}|${woodCode}|${perforationCode ?? ''}`
+    + (perforationCode ? `|${opts?.variant ?? 0}` : '')
   if (!finishes.has(key)) {
     finishes.set(key, tileTexture(sizeKey, woodCode, perforationCode, opts).catch((e) => {
       console.warn('[tiles] finish', key, e.message)

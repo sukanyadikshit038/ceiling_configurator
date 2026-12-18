@@ -386,7 +386,7 @@ export function arteCollectionOptions(p) {
  * and perforation, the fabric — and not the size, quantity, X × Y, grid or
  * thickness, which are the sidebar's to choose before placing.
  */
-export default function TileFields({ params: p, onChange, brush = false, printOnly = false }) {
+export default function TileFields({ params: p, onChange, brush = false, printOnly = false, gridToo = false }) {
   // Asked BEFORE the range, so not the range's sizes: every size some range is
   // made in. A range that is not made in the one chosen says so on the range.
   const sizes = tileSizesOffered()
@@ -577,8 +577,34 @@ export default function TileFields({ params: p, onChange, brush = false, printOn
     pickedInViewer.current = false
   }
 
+  // THE GRID TYPE, a field of its own so a group's copy can show it too —
+  // "when ceiling tiles are in a group, have the option to change the grid
+  // type too" (`gridToo`, with `printOnly`, from GroupPanel).
+  const gridTypeField = asksGrid ? (
+        <Field label="Grid type" hint={p.grid != null ? gridLabel(p.grid) : '—'} locked={lock('grid')}>
+          {/* A different FILE, not a different finish. The types come from the
+              models on disk, so a grid with no model is not offered. */}
+          <Select
+            value={p.grid ?? ''}
+            options={[
+              { value: '', label: 'Choose a grid…', disabled: true },
+              ...grids.map((g) => ({ value: g, label: gridLabel(g) })),
+            ]}
+            onChange={(grid) => onChange({ grid })}
+          />
+          {/* Only once the manifests are in. Before that there is nothing for a
+              model to be missing from, and the warning would be inviting
+              somebody to rebuild a manifest that is fine. */}
+          {sizes.length > 0 && !grids.length && (
+            <Note tone="warn">No grid models found — run npm run manifest.</Note>
+          )}
+        </Field>
+  ) : null
+
   return (
     <div className="space-y-3" data-tile-fields={printOnly ? 'print' : 'all'}>
+      {/* a group's grid, above its range and print (`gridToo`) */}
+      {printOnly && gridToo && gridTypeField}
       {/* everything above the face, but in the editor — see `printOnly` */}
       {!printOnly && (<>
       {/* FIRST, "size, quantity, type, color, and everything after that": the
@@ -727,26 +753,7 @@ export default function TileFields({ params: p, onChange, brush = false, printOn
         </Field>
       )}
 
-      {asksGrid && (
-        <Field label="Grid type" hint={p.grid != null ? gridLabel(p.grid) : '—'} locked={lock('grid')}>
-          {/* A different FILE, not a different finish. The types come from the
-              models on disk, so a grid with no model is not offered. */}
-          <Select
-            value={p.grid ?? ''}
-            options={[
-              { value: '', label: 'Choose a grid…', disabled: true },
-              ...grids.map((g) => ({ value: g, label: gridLabel(g) })),
-            ]}
-            onChange={(grid) => onChange({ grid })}
-          />
-          {/* Only once the manifests are in. Before that there is nothing for a
-              model to be missing from, and the warning would be inviting
-              somebody to rebuild a manifest that is fine. */}
-          {sizes.length > 0 && !grids.length && (
-            <Note tone="warn">No grid models found — run npm run manifest.</Note>
-          )}
-        </Field>
-      )}
+      {gridTypeField}
 
       {asksGrid && (
         <Field label="Grid colour" hint={GRID_COLOURS[p.gridColour]?.label ?? '—'}

@@ -17,7 +17,7 @@ import * as THREE from 'three'
 import { setMaxAnisotropy } from '../lib/gpu.js'
 import { useStore, useAccent } from '../lib/store.js'
 import { useTileModel, useTileBlock, useTileFinishes } from './useTileBlock.js'
-import { tileFieldSize } from '../lib/tiles.js'
+import { tileFieldSize, tileGrainKey } from '../lib/tiles.js'
 import { paintPart, paintPartCursor } from './paintPointer.js'
 import { isLeft } from './pointer.js'
 
@@ -108,7 +108,9 @@ function Contents({ item, resetKey }) {
   const block = useTileBlock(model, {
     pickable: true, cols: item.params.cols ?? 1, rows: item.params.rows ?? 1,
   })
-  useTileFinishes(block, item.params, model?.tileMm)
+  // the block's own grain, as on the ceiling (tileGrainKey)
+  const grain = useStore((s) => tileGrainKey(item, s.items, s.grid()))
+  useTileFinishes(block, item.params, model?.tileMm, grain)
 
   useEffect(() => { scene.background = new THREE.Color(background) }, [scene, background])
 

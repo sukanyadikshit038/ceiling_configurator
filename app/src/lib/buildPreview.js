@@ -151,6 +151,9 @@ export function previewSpec(brush) {
   const open = (keys) => keys.some((k) => p[k] == null)
 
   if (type === 'baffles') {
+    // Nothing until a type: the brush opens without one ("we want the user to
+    // be able to select it himself"), as a cloud waits for its shape.
+    if (!p.btype) return null
     // The type's first answer to each — what reconcile fills an empty brush
     // with — is its typical one.
     const required = baffleRequired(p).map(([k]) => k)

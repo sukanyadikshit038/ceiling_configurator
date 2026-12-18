@@ -3,7 +3,7 @@ import { createRoot } from 'react-dom/client'
 import './index.css'
 import App from './App.jsx'
 import { loadRooms } from './lib/rooms.js'
-import { loadModelManifest, MODELS } from './lib/models.js'
+import { loadModelManifest } from './lib/models.js'
 import { loadFabrics } from './lib/fabrics.js'
 import { initWoodLibrary, initFabricTextures } from './lib/textures.js'
 import { loadColourCore } from './lib/colourCore.js'
@@ -253,37 +253,11 @@ async function boot() {
     }
   }
 
-  // Open on a type that something can actually be built from. Done here rather
-  // than in hydrate() because knowing which types have models needs the model
-  // registry, and that is three.js — which the document layer stays clear of.
-  //
-  // The TYPE only. This used to adopt the first model's shape and id as well,
-  // which quietly pre-answered a question the panel now asks: the brush opened
-  // on Blade / Flow whether or not anyone had chosen Flow.
-  //
-  // GUARDED ON THE BRUSH BEING A BAFFLE, which it no longer is at boot: the app
-  // opens on clouds now (DEFAULT_PRODUCT). Unguarded this wrote btype onto a
-  // CLOUD spec — harmless to the render, because reconcileCloud ignores a field
-  // it does not know, but it travels into an exported layout and is the sort of
-  // stray key somebody later spends an afternoon accounting for.
-  //
-  // The consequence, stated rather than discovered: with clouds as the default
-  // this seeding no longer runs at startup at all, so a baffle brush made later
-  // by setProduct gets the STATIC default from emptyBrushParams() instead of
-  // the registry's first type. That is safe only while those two agree, which
-  // they do — both are 'blade' — and verify asserts it, so the day a model set
-  // arrives whose first type is something else, a test fails rather than the
-  // panel quietly opening on a type with nothing to build.
-  //
-  // ONLY AT A FRESH START. This picks a default baffle type, and it fires on
-  // `brush.type === 'baffles'` — which a RESTORED baffle brush also satisfies.
-  // openDoc sets the brush before this line is reached, so without the guard
-  // this would quietly overwrite the type that came out of the link or the
-  // saved session with whatever the model registry happens to list first.
-  const first = MODELS[0]
-  if (!openedFrom && first?.type && useStore.getState().brush.type === 'baffles') {
-    useStore.getState().setBrush({ btype: first.type })
-  }
+  // NO BAFFLE TYPE IS PICKED AT BOOT ANY MORE: "when selecting baffle
+  // product, the baffle type is coming preselected, we want the user to be
+  // able to select it himself". This used to set a fresh baffle brush to the
+  // first model's type; the brush now opens with no type at all
+  // (emptyBrushParams) and Baffle type is the panel's first question.
 
   // The panel that goes with the ceiling is openDoc's business — see the store.
   //

@@ -11,30 +11,20 @@ import { useStore } from '../lib/store.js'
 import TileFields, { PatternSetPicker, PanelGrid, StripPicker, tileRangeOptions, useThumbs } from './TileFields.jsx'
 import {
   TILE_SIZES, tileFinishOf, tileEditCount, woodsFor, perforationsFor,
-  tileIsPattern, tileIsPerforated, tileTypeOf, patternOf, patternsFor, patternSets, patternPanelName, PATTERN_TEX,
+  tileIsPattern, tileIsPerforated, tileTypeOf, patternsFor, patternSets, patternPanelName, PATTERN_TEX,
   patternStyles, tileIsField,
 } from '../lib/tiles.js'
 import { thumbFor, previewUrl } from '../lib/tileThumbs.js'
 import { Panel, Note, Button, Field, Select, SWATCHES, SWATCH, WIDE_SWATCHES, WIDE_SWATCH } from './bits.jsx'
 
-/** How tall a tile is drawn in the block's tile picker, at most, in pixels. */
-export const TILE_CELL_PX = 44
-
 /**
- * Every tile in the block, as a grid of chips laid out the way they sit.
+ * The block's tiles, in words: how many, how many edited, and the way back to
+ * the whole block or to none edited.
  *
- * AS SEEN FROM BELOW, which is how a ceiling is looked at and the way up its
- * artwork is printed: the block's +z row on top. Measured, not assumed — a
- * tile's v runs along +z with the top of its image at the +z edge, and the
- * Below view puts +z at the top of the screen. The chips used to draw index 0
- * (the −z row) first, which nobody could see while every tile wore the same
- * veneer and which turns a Floral set upside down: C D over A B.
- *
- * The number on a chip is still its index, so "Tile 3" is the same tile here,
- * in the 3D view and in a saved file. Each chip shows the panel that tile
- * actually wears — the artwork for a printed range, the veneer otherwise. An
- * edited tile is ringed, so "which ones have I changed" is answered by looking
- * rather than by clicking through them.
+ * NO CHIPS: "remove these icons, in the tiles pic". There was a grid of every
+ * tile, each a little picture of its panel, to pick one from — 70 of them for
+ * a 14 x 5 block. A tile is picked in the 3D view instead (the focus editor,
+ * where a tile IS the thing clicked), and this says which one is open.
  */
 function TilePicker({ item }) {
   const selectedFin = useStore((s) => s.selectedFin)
@@ -46,80 +36,30 @@ function TilePicker({ item }) {
   const rows = p.rows ?? 3
   const picked = selectedFin?.id === item.id ? selectedFin.index : null
   const edits = tileEditCount(p)
-  const printed = tileIsPattern(p)
-  const family = tileTypeOf(p.ttype)?.family ?? null
-  // EACH TILE IN ITS OWN SHAPE, and no bigger than a thumbnail: "the tile icon
-  // is not showing correctly" — every cell was 28 px tall and shared the
-  // panel's whole width, so a 1 × 1 block was one tile stretched into a strip.
-  // Now a cell keeps the tile's proportions (a 600 × 600 square, a 1200 × 600
-  // twice as wide) at up to TILE_CELL_PX tall; a wide block shrinks them all
-  // to fit.
-  const [tw, th] = String(p.size ?? '').split('x').map(Number)
-  const aspect = tw > 0 && th > 0 ? tw / th : 1
-  const cellW = Math.round(TILE_CELL_PX * aspect)
-  // Top row first: the +z row is the one with the highest indices.
-  const order = Array.from({ length: rows }, (_, r) => rows - 1 - r)
-    .flatMap((j) => Array.from({ length: cols }, (_, i) => j * cols + i))
 
   return (
-    <div className="space-y-2">
-      <div className="flex items-baseline justify-between gap-2">
-        <span className="text-[11px] font-medium text-txt-2">
-          {cols} × {rows} tiles
-          {edits > 0 && <span className="text-accent"> · {edits} edited</span>}
-        </span>
-        {picked != null ? (
-          <button
-            type="button"
-            className="text-[11px] text-txt-3 underline decoration-dotted underline-offset-2 hover:text-txt"
-            onClick={() => selectFinOf(item.id, null)}
-          >
-            whole block
-          </button>
-        ) : edits > 0 ? (
-          <button
-            type="button"
-            className="text-[11px] text-txt-3 underline decoration-dotted underline-offset-2 hover:text-txt"
-            onClick={() => resetAllTilesOf(item.id)}
-          >
-            reset all
-          </button>
-        ) : null}
-      </div>
-
-      <div className="grid gap-1" data-tile-cells style={{ gridTemplateColumns: `repeat(${cols}, minmax(0, ${cellW}px))` }}>
-        {order.map((i) => {
-          const f = tileFinishOf(p, i)
-          const art = printed ? patternOf(family, f.pattern) : null
-          const panel = !printed && p.size ? woodsFor(p.size).find((w) => w.code === f.wood) : null
-          const src = art ? thumbFor(art.file, PATTERN_TEX) : panel ? thumbFor(panel.file) : null
-          const finish = printed
-            ? [patternPanelName(family, f.pattern), f.pattern].filter(Boolean).join(' — ') || '—'
-            : `${f.wood ?? '—'}${f.perforation ? ` + ${f.perforation}` : ''}`
-          return (
-            <button
-              key={i}
-              type="button"
-              data-tile-index={i}
-              title={`Tile ${i + 1}${f.edited ? ' — edited' : ''}\n${finish}`}
-              onClick={() => selectFinOf(item.id, picked === i ? null : i)}
-              className={`relative rounded ring-offset-2 ring-offset-surface transition ${
-                picked === i
-                  ? 'ring-2 ring-accent'
-                  : f.edited ? 'ring-1 ring-amber-400/70' : 'ring-1 ring-line'
-              }`}
-              style={{
-                aspectRatio: `${aspect}`,
-                ...(src ? { backgroundImage: `url(${src})`, backgroundSize: 'cover', backgroundPosition: 'center' } : { background: '#4a5058' }),
-              }}
-            >
-              <span className="absolute inset-x-0 bottom-0 text-[8px] leading-3 text-txt-2 drop-shadow">
-                {i + 1}
-              </span>
-            </button>
-          )
-        })}
-      </div>
+    <div className="flex items-baseline justify-between gap-2" data-tile-count>
+      <span className="text-[11px] font-medium text-txt-2">
+        {cols * rows === 1 ? '1 tile' : picked != null ? `Tile ${picked + 1} of ${cols * rows}` : `${cols} × ${rows} tiles`}
+        {edits > 0 && <span className="text-accent"> · {edits} edited</span>}
+      </span>
+      {picked != null ? (
+        <button
+          type="button"
+          className="text-[11px] text-txt-3 underline decoration-dotted underline-offset-2 hover:text-txt"
+          onClick={() => selectFinOf(item.id, null)}
+        >
+          whole block
+        </button>
+      ) : edits > 0 ? (
+        <button
+          type="button"
+          className="text-[11px] text-txt-3 underline decoration-dotted underline-offset-2 hover:text-txt"
+          onClick={() => resetAllTilesOf(item.id)}
+        >
+          reset all
+        </button>
+      ) : null}
     </div>
   )
 }
@@ -306,8 +246,10 @@ export default function TileEditor({ item, printOnly = false }) {
         <Panel title={`Whole block — all ${count} tiles`}>
           <div className="space-y-3">
             <Note>
-              Every tile takes this finish. Pick a single tile above, or in the 3D view,
-              to give that one its own.
+              Every tile takes this finish.
+              {count > 1 && (printOnly
+                ? ' To give one tile its own, Zoom into view and pick it there.'
+                : ' Pick a single tile in the view to give that one its own.')}
             </Note>
             <TileFields params={item.params} onChange={patch} printOnly={printOnly} />
           </div>

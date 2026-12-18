@@ -51,7 +51,7 @@
 // Focus closes this and opens one of those, so the two are never both up.
 
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
-import { useStore, ISOLATE_OFFERED, isTileGroup } from '../lib/store.js'
+import { useStore, ISOLATE_OFFERED, tileSetOf } from '../lib/store.js'
 import { itemLabel, footprintLabel } from '../lib/itemLabel.js'
 import { gridOf } from '../lib/grid.js'
 import SetEditor from './SetEditor.jsx'
@@ -84,20 +84,9 @@ export function GroupTag({ item }) {
   const removeFromGroup = useStore((s) => s.removeFromGroup)
   const group = groups.find((gr) => gr.id === item.groupId)
   if (!group) return null
-  // A TILE GROUP's tile is edited here, alone, but stays in it — no way out,
-  // and deleted only with the rest (isTileGroup in the store)
-  if (group.tiles) {
-    return (
-      <div data-tile-group-tag className="rounded-md border border-line bg-fill p-2 text-[11px] text-txt-3">
-        One of <button
-          type="button"
-          onClick={() => selectGroup(group.id)}
-          className="font-medium text-accent hover:underline"
-        >{group.name}</button>. Edit this tile here; the tiles placed together
-        are deleted together.
-      </div>
-    )
-  }
+  // A TILE GROUP is a group like any other now — "we need to be able to
+  // ungroup tiles, move them around" — and its tiles are still deleted only
+  // with their set (SetTag, below the actions).
   return (
     <div className="rounded-md border border-line bg-fill p-2">
       <div className="text-[11px] text-txt-3">
@@ -185,7 +174,10 @@ function EditDialog({ item }) {
   const update = useStore((s) => s.update)
   const duplicate = useStore((s) => s.duplicate)
   const remove = useStore((s) => s.remove)
-  const inTileGroup = useStore((s) => isTileGroup(s.groups, s.items.find((i) => i.id === s.editId)?.groupId))
+  // How many tiles go if this one is deleted: its whole SET, grouped or not —
+  // "the whole set can be deleted not individual" (isTileGroup in the store).
+  // A number, so the selector is stable.
+  const setSize = useStore((s) => tileSetOf(s.items, s.items.find((i) => i.id === s.editId)?.tileSet).length)
   const askFocus = useStore((s) => s.askFocus)
   // The room, not grid(): room() is cached and grid() is a fresh object every
   // call, which a selector would take for a change on every store write.
@@ -515,15 +507,16 @@ function EditDialog({ item }) {
                 >
                   Duplicate
                 </Button>
-                {/* one tile of a tile group is not deleted alone */}
+                {/* one tile of a set is not deleted alone: the button says
+                    it takes the set, and does (remove → removeMany) */}
                 <Button
                   variant="danger" className="h-8"
                   data-edit-delete
-                  disabled={inTileGroup}
-                  title={inTileGroup ? 'Tiles placed together are deleted together — select the group to delete it' : undefined}
+                  data-delete-set={setSize > 1 ? setSize : undefined}
+                  title={setSize > 1 ? `Deletes all ${setSize} tiles placed together — tiles are deleted as a set. Undo brings them back.` : undefined}
                   onClick={() => remove(item.id)}
                 >
-                  Delete
+                  {setSize > 1 ? 'Delete set' : 'Delete'}
                 </Button>
               </div>
               {turnRefused && (

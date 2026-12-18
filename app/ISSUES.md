@@ -28380,6 +28380,441 @@ site yet, which still runs the deployed build.
   - **Not caught, and can't be:** the VMT list put back in the sheet's
     order. The sort puts it right again, so nothing changes on screen.
 
+---
+
+## The person for scale is the supplied scan
+
+**Asked:** "I have put a human model in models/human , can you please look at
+it and try to use it".
+
+**The file:** `assets/models/human/rp_mei_posed_001_30k.fbx`.
+- A RenderPeople scan, "Mei", walking with a folder: a binary FBX, 2.6 MB.
+- One mesh of 30,004 triangles, a Lambert material.
+- Its 2048 px colour texture is inside the file (`rp_mei_posed_001_dif_2k.jpg`,
+  866 kB), so nothing else is needed.
+- 169.7 units tall, so centimetres: 1.70 m. It faces +z, centred on its own
+  footprint, its feet 2 mm above zero.
+
+**Change:**
+- `lib/scaleFigure.js`: `FIGURE_MODEL`, `FIGURE_MODEL_SCALE` (0.01) and
+  `FIGURE_MODEL_TURN` (0).
+- `three/ScaleFigure.jsx`:
+  - `loadPerson` fetches the file once for the page, parses it with
+    FBXLoader, and turns its Lambert into a standard material with the same
+    texture, lit like the rest of the scene.
+  - It scales the scan to metres and sets the feet on the floor. Each mount
+    shows a clone, with its raycast taken away (a clone doesn't keep it).
+  - Nothing shows while it loads. The capsule mannequin is now only the
+    stand-in if it fails, with a console warning.
+- `scripts/upload-files.mjs`: the catalogue doesn't list the file, so
+  `wantedFiles` adds it. Otherwise the live site would have shown only the
+  mannequin.
+- Place, facing, no click, `planHide` are unchanged.
+
+**Checked:**
+- **`verify.mjs`:**
+  - The upload check "no model the catalogue doesn't list" now allows the
+    person.
+  - 4 new assertions:
+    - the real file parsed in Node (one mesh, 30,004 triangles, textured,
+      1.697 m);
+    - the loading code (fetch, scale, feet, facing, texture kept);
+    - loaded once, copies unclickable, the mannequin only on failure;
+    - the file in the upload.
+
+  6396 passed, 9 failed, the 9 known.
+- **Browser** (`human.mjs`):
+  - The scan stands there: one mesh, 30,004 triangles, its 2048 px sRGB
+    texture, a standard material.
+  - On the floor, 1.697 m tall, inside the zone, `planHide`, no raycast.
+  - From the side the figure is turned to face, the picture shows her face,
+    so the facing is right.
+  - In the Home view, and a click on her selects nothing.
+  - The file is fetched once, with no page errors.
+  - With the file blocked (404), the grey mannequin stands in, with the
+    warning and no page error.
+- **Break test:** 9 faults, all caught:
+  - the scale left at 0.001, or the scan turned its back;
+  - the wrong file name;
+  - the feet off the floor, or the texture dropped;
+  - the copies clickable;
+  - the mannequin shown while it loads;
+  - a fetch on every mount;
+  - the file left out of the upload.
+
+---
+
+## A 3ds Max download
+
+**Asked:** "can u also have a 3ds max file there". It came while the SketchUp
+.dae was "not opening": SketchUp said "this doesn't seem to be a SketchUp
+model". That is what File › Open says to any .dae, because Open takes only
+.skp and a .dae comes in through File › Import. The file itself was fine (a
+web DAE viewer opened it).
+
+**Why FBX:** a real .max can only be saved by 3ds Max. FBX is Autodesk's own
+exchange format, read by 3ds Max's File › Import. Like the .dae, it is not
+opened with File › Open, so the menu entry and the message after the download
+both say File › Import.
+
+**Change:**
+- `lib/fbx.js`, a binary FBX 7.4 writer:
+  - It takes `sketchupModel`'s sets, parts, shared meshes, materials and
+    pictures, so it holds exactly what the .dae holds, apart from the zone's
+    outline.
+  - Each set is a Null node with its parts under it. A shared mesh is one
+    Geometry linked to several Models, so it comes in as instances.
+  - A part's matrix becomes translation, rotation (XYZ, three's 'ZYX') and
+    scale (`trsOf`). A mirror or a shear can't be one, so that part is baked
+    in place and re-wound.
+  - Millimetres (`UnitScaleFactor` 0.1), Z up, front −Y: 3ds Max's own axes.
+  - Pictures are embedded as Video `Content`, from `jpegOf` (now exported by
+    `sketchup.js`). Arrays over 128 bytes are zlib-compressed.
+  - The header, `FileId`, `CreationTime` and footer are Blender's fixed set.
+- `TopBar.jsx`:
+  - "3ds Max (.fbx) — 3D model with textures · File › Import", after the
+    DXF and before SketchUp.
+  - The message: "Downloaded … — in 3ds Max, bring it in with File ›
+    Import".
+- The download tip and the walkthrough name 3ds Max.
+
+**Checked:**
+- **`verify.mjs`:** 18 new assertions:
+  - **The file's frame:** the header, and the footer layout byte for byte.
+    The file id, the footer id and the closing bytes are taken from
+    Blender's `box.fbx` in the assets, so they are not checked against my
+    own memory.
+  - **Settings:** units and axes.
+  - **Structure:** instancing and baked parts, the embedded picture, the
+    definitions' counts.
+  - **A read back through three's FBXLoader:**
+    - the set and its 6 parts, every triangle;
+    - each part within 0.001 mm of where the scene draws it (turned,
+      stretched, mirrored, sheared);
+    - no face inside out;
+    - two materials on their own faces, half-clear opacity;
+    - the map's repeat in the UVs.
+  - **Wiring:** the menu, the message, the tip and the walkthrough.
+
+  6414 passed, 9 failed, the 9 known.
+- **Browser** (`fbx.mjs`): Download › 3ds Max on four ceilings, each read
+  back and compared with the scene.
+
+  | Ceiling | Triangles | File | Time |
+  |---|---|---|---|
+  | 12 sets: printed tiles, clouds, baffles | 548,522 | 22 MB | 2.9–3.5 s |
+  | 5 Fly + 3 clouds | 1,834,844 | 16.5 MB | 2.4 s |
+  | 5 Fly | 1,798,040 | 7.7 MB | 1.9 s |
+  | 5 Pebble | 2,556,180 | 12.6 MB | 1.9 s |
+
+  - Every set came back with every drawn triangle, and the bounding box
+    matched the scene's in millimetres.
+  - The pictures are inside.
+  - The few faces that disagree with their normals (Fly 10, Pebble 15 per
+    sample) disagree the same way in the live scene: they are in the
+    models.
+- **Break test:** 16 faults, all caught:
+  - the version 7500, a wrong closing byte, no null record;
+  - the rotation order;
+  - mirrors as a negative scale, or not re-wound;
+  - baked normals unturned;
+  - metres for millimetres, the unit a centimetre, Y up;
+  - every face on one material, the UVs without the repeat;
+  - the picture not inside, the definitions miscounted;
+  - the menu entry gone, the Import hint gone.
+- **Not checked:** opening it in 3ds Max itself, which isn't on this
+  machine.
+
+---
+
+## SketchUp download hidden for now
+
+**Asked:** "remove the sketchup thing for now".
+
+**Change:**
+- `SHOW_SKETCHUP = false` in `lib/sketchup.js`. The Download menu's
+  "SketchUp (.dae)" entry is shown only when it's true.
+- The Download button's tooltip, the download tip and the walkthrough now
+  say "a 3D model for 3ds Max".
+- Everything else in `sketchup.js` stays: `lib/fbx.js` builds the 3ds Max
+  file from `sketchupModel` and `jpegOf`. To bring SketchUp back, set the
+  switch to true and name it in the tip and walkthrough again.
+
+**Checked:** `verify.mjs`, 6415 passed, 9 failed, the 9 known:
+- the switch off, the entry wrapped in it, the tooltip following it;
+- the export code still there;
+- the tip and walkthrough naming 3ds Max and not SketchUp.
+
+---
+
+## VMT's HD is 20 mm, not 25
+
+**Asked:** "in vmt baffles , the thickness would be 20mm instead of 25mm".
+
+**Change:**
+- `catalog.js`, VMT:
+  - `thicknesses` [20, 40];
+  - "20 mm HD" / "40 mm PET Wool";
+  - heights for 20 the same as 25's were (100, 150, 200);
+  - the default 20.
+- The three VMT presets (`presets.js`) are 20.
+- The walkthrough's example answers 20, and its text says "20 mm HD" and
+  "A 20 mm VMT".
+- **Saved designs:** a VMT saved at 25 opens at 20. `reconcile` puts a
+  thickness the type no longer offers at its first, now 20, and the height,
+  length and finish stay.
+- Blade's 12 and 25 mm are not touched.
+- **On screen:** a model fin is scaled to the chosen thickness, so nothing
+  else had to change to draw it 20 mm.
+
+**Checked:**
+- **`verify.mjs`:**
+  - 3 checks moved to 20 (VMT's sizes twice, the walkthrough's example).
+  - New:
+    - the walkthrough text;
+    - a saved 25 opening at 20 with its height kept, a Blade's 25 kept,
+      the default and the presets 20;
+    - first in the CATALOGUE section, every offered thickness having its
+      heights.
+
+  6418 passed, 9 failed, the 9 known.
+- **Browser** (`vmt20.mjs`):
+  - The Thickness field offers "20 mm HD" and "40 mm PET Wool", no 25.
+  - The VMT preset's fins measure 20.000 mm thick on screen, a Blade's
+    25.000.
+  - A ceiling saved with VMT at 25 reopens at 20, keeping its 150 mm
+    heights, and is drawn 20 thick.
+  - No page errors.
+- **Break test:**
+  - **Caught:** the label, the default, the presets, the walkthrough's
+    answer and text, the order that sends a saved 25 to 40 instead of 20,
+    and every VMT value put back to 25 together (14 checks).
+  - **Stop verify instead (counted as missed):**
+    - 20 offered with no heights listed for it;
+    - only the thickness list put back to 25, so 25 has no heights.
+
+    Both make `reconcile` throw, in the app as in verify, so they can't
+    pass unseen. The new first check names the cause just before the stop.
+
+---
+
+## A wood tile's grain varies tile to tile
+
+**Asked:** "we have to randomize wooden textures for tiles too" — what the
+baffles got: "randomize the grain … the direction of the grains or the angle
+should not change".
+
+**What was wrong:** every tile in a field wore the identical panel photo, so a
+Wood Classic ceiling was one picture stamped over and over: the same dark band
+in the same place on every tile.
+
+**Why a tile can't do what a fin does:** a fin is cut from its own place on a
+sheet longer than itself. Every tile photo is exactly one panel (595 or
+1195 mm), edge to edge, so there is no more veneer to move along.
+
+**Change** (`lib/tiles.js`, `three/useTileBlock.js`, `TileSet.jsx`,
+`TileFocusView.jsx`):
+- **The photo is made to wrap across its grain** (`wrapAcrossGrain`):
+  - the last 15% of the width across the grain is laid over the first;
+  - each line along the grain switches from one to the other where the two
+    agree best, a path found by dynamic programming that moves at most a pixel
+    across per pixel along, so it follows a streak instead of cutting one;
+  - which way the grain runs is measured off the photo (`grainAxis`), not
+    assumed by size: down the 600 x 600 photos, along the 1200 x 600 ones.
+- **Each tile is cut from its own place across that width** (`tileGrainCuts`),
+  about half turned end for end (both ways back, never one, which would be a
+  mirror). True scale: a tile still spans one panel's width of veneer. A cut
+  too like the tile to its left or above it (same way round, within 20% of the
+  width) is drawn again.
+- **Not along the grain as well.** Tried first: each photo is lighter at one
+  end than the other, so a join across the grain showed as a step on every
+  tile.
+- **The field is the placing** (`tileGrainKey`, `tileGrainIndex`). Tiles laid
+  from the brush come down one item a tile, grouped. Seeded per item, each
+  tile would know nothing of its neighbour and about one pair in five would
+  match. So the cuts are worked out over the whole group, seeded by the group,
+  each tile by its place in it, and a quarter-turned block is read the way it
+  lies. A block on its own is its own field. Moving the group keeps its grain.
+- **Plain wood:** one picture per veneer; each tile wears its own clone with
+  its own offset (`grainCutTexture`). The clone shares the picture, so 110
+  tiles are one upload. A replaced clone is disposed; all go with the block.
+- **Perforated wood:** the holes are in the same picture and must stay put,
+  and several patterns are not symmetric under a half turn (PF-NC-19 differs
+  by 28.6 levels turned). So the wood is drawn into the face at one of four
+  cuts (`PERF_GRAIN_CUTS`) before the holes go on; no tile wears the same face
+  as the one beside it or above it. Four textures per perforated finish where
+  there was one.
+- Fabric and printed tiles are not touched.
+
+**Checked:**
+- **The 16 photos** (both sizes, all eight woods), run through the new
+  functions in Node: the grain's way read correctly on every one; across each
+  join, neighbouring pixels differ no more than ordinary neighbours do; about
+  20 ms a photo.
+- **`verify.mjs`:**
+  - New section, 14 checks: the grain's way; the wrap (narrower by the
+    overlap, every pixel the photo's own, a join that steps at most one, the
+    join found where the edges agree); the cuts (repeatable, a longer field
+    keeps its cuts, 966 neighbour pairs over six fields with none alike; the
+    perforated palette, neighbours never the same); the clone (shared picture,
+    offset only, turned both ways); the field of a group and of a lone block,
+    unchanged when moved, a quarter-turned block; the wiring in the ceiling
+    and the focus editor.
+  - Two older checks pointed at the new code, purpose kept: "the face is one
+    image, not two multiplied" read a 400-character distance that the shorter
+    `tileTexture` now falls inside, so it reads the pattern function's own
+    body; "the veneers are not flipped twice" looks for the new decode line.
+
+  6432 passed, 9 failed, the 9 known.
+- **Browser** (`tileGrain.mjs`):
+  - Wood ceiling preset, 600 x 600: 110 tiles, 110 textures over one picture
+    (870 x 1024, the photo wrapped), 1.177 turns across a tile, one along, no
+    rotation, turned only both ways; 51 turned; cut from 101 places; none of
+    199 neighbour pairs alike; each keeps its cut when redrawn; a tile given
+    its own wood keeps its place.
+  - 1200 x 600 from the brush, two placings of 12: one picture wrapped the
+    other way (grain along x); none of 34 neighbour pairs alike across the
+    separate tiles; the two placings differ; the group moved 600 mm, every
+    tile keeps its cut.
+  - Wood Perforations (PF-NC-29), two placings of 24: 4 faces, never the same
+    as a neighbour (76 pairs); of 18,069 hole points, 94% dark on all four
+    faces while the wood between differs.
+  - 3ds Max download of a wood ceiling: 30 tile faces, 29 different placings
+    in their UVs, the picture in the file once.
+  - No page errors.
+- **Break test**, 15 faults: caught 14 the first run (the cut not moved, a
+  mirror for a turn, the neighbour rule dropped, wrapped along the grain, the
+  grain's way inverted, the scale lost, the holes turned with the wood, one
+  texture for all four perforated cuts, the group ignored, seeded by the tile,
+  the ceiling passing no field, a replaced cut not disposed, the join not
+  where the edges agree, a turned block read unturned). Missed: a perforated
+  tile given the plain wood's moving clone, which would slide its holes off.
+  The wiring check now names that line; caught on the rerun.
+
+---
+
+## Six asks: the view buttons' words, no tile chips, tiles ungrouped but deleted as a set, the baffle type asked, "No. of baffles", a tile group's grid
+
+**Asked**, with two pictures: the top bar's three bare icons ("have text too
+with these icons"), and the tile editor's grid of tile chips circled ("remove
+these icons, in the tiles pic"); then "we need to be able to ungroup tiles,
+move them around, but not delete them, the whole set can be deleted not
+individual"; "when selecting baffle product, the baffle type is coming
+preselected, we want the user to be able to select it himself"; "in baffle
+product, change 'no. of fins' to 'no. of baffles' without changing its actual
+functionality"; "when ceiling tiles are in a group, have the option to change
+the grid type too".
+
+**1. The view buttons' words** (`TopBar.jsx`). Below 1440 px Measure, Preview
+and Walls folded to their icons. Measured: beside the icon the words cost
+about 150 px and set the bar scrolling at 1366 again. So below 1440 the word
+sits under the icon in 9 px type (`VIEW_STACK`, `VIEW_WORD`), and from 1440
+beside it as before. Below 1200 the buttons' padding and gaps tighten
+(`VIEW_PAD`) and "Clear all" becomes "Clear", as Save and Link already do, which
+keeps 1024 whole. `WIDE_LABEL` went. Measured after: no sideways scroll at
+1024, 1152, 1280 and 1366; 1440 is 1 px over, as it was before.
+
+**2. No tile chips** (`TileEditor.jsx`). `TilePicker` drew a chip per tile, a
+picture of its panel, 70 for a 14 × 5 block. Now one line: "14 × 5 tiles · 28
+edited", "Tile 7 of 70" with one open, "1 tile" for a single one, with
+**whole block** and **reset all** as before. The note says where a tile is
+picked: "To give one tile its own, Zoom into view and pick it there" in the
+editor; "Pick a single tile in the view" in the focus editor, where it is.
+
+**3. A set, not a group, decides the delete** (`store.js`).
+- Every tile of one placing carries its set (`tileSet`) and its place in the
+  block (`tileAt`), given in `splitTileBlock`. The group is only how it moves.
+- Ungroup, Take out of … and Group work on tile groups now (the refusals in
+  `ungroup`, `removeFromGroup` and `groupSelected` went), in the selection bar,
+  the group panel and the editor's group tag. Ungrouped, a click takes one
+  tile and a drag moves it alone.
+- `removeMany` (and `remove`, through it) takes the whole set when any of its
+  tiles goes, in one undo step, like a batch of single flies. Said where a fly
+  batch's word is said, over the view (`sayFly`): "Tiles placed together are
+  deleted together — removed the whole set of 8. Undo brings them back." The
+  top bar's message slot was tried first and showed "T…" at 1440 px.
+- Said before it happens too: the trash button's tooltip is "Delete the whole
+  set of 8 tiles", and the editor's button reads **Delete set** (it was
+  disabled for a tile of a tile group).
+- Copies are sets of their own (`freshTileSets`): Duplicate, a copied group, a
+  paste, an array of copies. Otherwise deleting a copy would take the original.
+- Saved with the document (`toJSON`, `itemsFromDoc`). A file written before
+  sets: a tile in a tile group takes that group as its set, so it is still
+  deleted with the rest; a loose tile has none and goes alone, as before.
+- The wood grain (`tileGrainKey`) is cut by the place in the set now, not by
+  position in the group, so Ungroup and moving a tile leave its grain alone.
+  A file from before sets falls back to positions, as drawn before.
+
+**4. The baffle type** (`catalog.js`, `main.jsx`, `buildPreview.js`,
+`BaffleFields.jsx`). `emptyBrushParams` opened on Blade, and at a fresh start
+`main.jsx` set the brush to the first model's type. Now the brush opens with
+none, the boot seeding is gone, and `['btype', 'Baffle type']` heads
+`REQUIRED`: it is the first question, every field under it waits on it, Place
+stays faded. The product view says "Nothing to show yet" until there is a type,
+as a cloud's does before its shape, and the "no model for this type" warning
+waits for a type too. Placed sets, presets, saved designs and the walkthrough
+(which answers VMT first) are not affected.
+
+**5. "No. of baffles"** (`BaffleFields.jsx`, `walkthrough.js`). The label, the
+unit ("8 baffles") and the tour's step and target; `count` underneath, the
+same stepper and cap.
+
+**6. A tile group's grid** (`TileFields.jsx`, `GroupPanel.jsx`). The Grid type
+field is a piece of its own (`gridTypeField`), rendered where it was in the
+form and, with `gridToo`, above the range and print in a group's copy. The
+change goes through `updateGroup` to every tile; Shadow Line takes white. One
+tile's editor still offers only its range and print.
+
+**Checked:**
+- **`verify.mjs`:**
+  - About 50 checks that pinned the old behaviour, moved to the new:
+    - the brush opening on Blade and the boot seeding;
+    - the required chain and the walkthrough's fields;
+    - preview specs and height fixtures that relied on Blade being preselected;
+    - the tile group's refusals ("not deleted alone", "no Ungroup",
+      "Delete disabled");
+    - the chip layout;
+    - `WIDE_LABEL`;
+    - "Fins in the baffle".
+
+    Each now states the new rule. The "loose, as saved before tiles were
+    grouped" fixtures drop the set too, which is what such a file has.
+  - New section, 14 checks: a placing's set and places; saved and read back;
+    a file from before sets; copies as sets of their own (group and single);
+    the grain kept through Ungroup and a move; the delete's words; a group's
+    grid to 15 mm and to Shadow Line (white); the group's fields offering it;
+    the baffle brush with no type, Place waiting, the type chosen and Shape
+    next; the warning held back; "No. of baffles" and the tour.
+
+  6447 passed, 9 failed, the 9 known.
+- **Browser** (`sixDec18.mjs`), by real clicks:
+  - 1024, 1280 and 1440 px: each view button shows its word inside it, and
+    the bar doesn't scroll.
+  - The tile editor of a 11 × 10 block: no chips, "11 × 10 tiles", the note.
+  - A placed 4 × 2: Ungroup in the selection bar, clicked; one tile clicked
+    alone and dragged off the block by itself; its trash button and the
+    editor's "Delete set" say 8; Delete removes all 8 and the word appears
+    over the view; Ctrl+Z brings all 8 back, the moved one where it was moved.
+  - The group's editor: Grid type in its fold, 15 mm picked, all 8 change.
+  - Baffles: VMT and PET Blade offered, none lit; the product view "Nothing
+    to show yet"; VMT clicked, chosen, Shape next, the product view drawing;
+    "No. of baffles" when its turn comes.
+  - No page errors.
+  - Re-run: the wood grain suite (`tileGrain.mjs`), all passed.
+  - The tour (`tourBaffle.mjs`, with the sign-in faked and VMT at 20) walks
+    every step with the brush starting untyped. Its two remaining failures
+    are its own: it still expects the Fill step, whose buttons went in the
+    previous batch. The older `walkthrough.mjs` also still expects the ceiling
+    to stay on screen during the tour, which it no longer does.
+- **Break test**, 18 faults, all caught: the words folding again, the count
+  line gone, part of a set deleted alone, a tile group refusing Ungroup,
+  copies sharing a set, the set not saved, an old tile group not read as a
+  set, no place in the block, the grain by position again, the word in the
+  bar instead of over the view, the editor saying Delete, the type
+  preselected, the type not asked, the preview drawing with no type, "Fins in
+  the baffle" back, the unit "fins", the group without its grid, and the grid
+  not drawn for a group.
+
 ## Process notes
 
 **`app/src` is not in version control.** Thirty-odd source files with no history

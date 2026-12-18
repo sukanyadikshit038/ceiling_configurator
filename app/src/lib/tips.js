@@ -34,7 +34,7 @@ export const GENERAL_TIPS = Object.freeze([
   { id: 'g-walls', text: 'Walls puts the room round the ceiling: the floor, and the walls facing you.' },
   { id: 'g-cleanup', text: 'Arrange lines the sets up in neat rows, evenly spaced. Undo puts them back.' },
   { id: 'g-link', text: 'Copy link makes a link that reopens this ceiling, just as it is.' },
-  { id: 'g-download', text: 'Download gives the plan to scale with its bill of materials: an image, a DXF for AutoCAD, or a SketchUp model.' },
+  { id: 'g-download', text: 'Download gives the plan to scale with its bill of materials: an image, a DXF for AutoCAD, or a 3D model for 3ds Max.' },
   { id: 'g-draft', text: 'Save draft keeps the ceiling in your account, to come back to.' },
   { id: 'g-edges', text: 'Drag the arrows on the ceiling’s edges to make it bigger or smaller.' },
   { id: 'g-swatch', text: 'Hover any colour or print swatch to see it bigger.' },

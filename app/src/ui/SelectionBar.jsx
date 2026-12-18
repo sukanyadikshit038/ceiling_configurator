@@ -69,6 +69,12 @@ export default function SelectionBar() {
   const duplicateSelected = useStore((s) => s.duplicateSelected)
   const rotateSelected = useStore((s) => s.rotateSelected)
   const removeMany = useStore((s) => s.removeMany)
+  // What a delete takes once tile SETS are whole: the selection, and every
+  // tile of a set it touches (removeMany). A number, so the selector is stable.
+  const setTotal = useStore((s) => {
+    const sets = new Set(s.items.filter((i) => s.selectedIds.includes(i.id) && i.tileSet).map((i) => i.tileSet))
+    return sets.size ? s.items.filter((i) => s.selectedIds.includes(i.id) || sets.has(i.tileSet)).length : 0
+  })
   const alignSelected = useStore((s) => s.alignSelected)
   // "No room for a copy" or "No room to turn", for a moment, when the verb
   // was refused: nothing near the selection fits, or a turned set would hit
@@ -152,8 +158,8 @@ export default function SelectionBar() {
             Auto align
           </button>
         )}
-        {/* a tile group stays one: no Ungroup (isTileGroup in the store) */}
-        {group?.tiles ? null : group ? (
+        {/* a tile group ungroups too; its tiles still go as a set (isTileGroup) */}
+        {group ? (
           <button
             type="button"
             data-ungroup
@@ -178,8 +184,11 @@ export default function SelectionBar() {
           type="button"
           data-delete-selected
           onClick={() => removeMany(useStore.getState().selectedIds)}
-          aria-label={count > 1 ? `Delete the ${count} selected` : 'Delete this set'}
-          title={count > 1 ? `Delete the ${count} selected (⌫)` : 'Delete (⌫)'}
+          data-delete-set={setTotal > count ? setTotal : undefined}
+          aria-label={setTotal > count ? `Delete the whole set of ${setTotal} tiles` : count > 1 ? `Delete the ${count} selected` : 'Delete this set'}
+          title={setTotal > count
+            ? `Delete the whole set of ${setTotal} tiles (⌫) — tiles placed together are deleted together`
+            : count > 1 ? `Delete the ${count} selected (⌫)` : 'Delete (⌫)'}
           className="flex h-6 w-6 items-center justify-center rounded-full text-txt-3 transition-colors hover:bg-danger/10 hover:text-danger"
         >
           <TrashIcon />
