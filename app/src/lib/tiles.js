@@ -517,14 +517,20 @@ export const PATTERN_SIZES = {
   CT6: ['600x600', '1200x600'],
 }
 
+// THE ARTE GRID TILES' NAMES, from the catalogue page ("these will be the
+// names for arte grid tiles"): Paisley, Aster, Ornate, Sculpt — CT1, CT5, CT3,
+// CT6 by the codes printed under them (CT5-NC-01, CT3-NC-01, CT6-NC-01;
+// Paisley's is the CT1 artwork). They were Artwork, Floral, Heritage and
+// Embossed. Names only: the folders, the codes and the files stay. Arabic and
+// Ornamental are not on that page and keep their names.
 export const PATTERN_LABELS = {
   univicstrip: 'Univic Strip',
-  CT1: 'Artwork',
+  CT1: 'Paisley',
   CT2: 'Arabic',
-  CT3: 'Heritage',
+  CT3: 'Ornate',
   CT4: 'Ornamental',
-  CT5: 'Floral',
-  CT6: 'Embossed',
+  CT5: 'Aster',
+  CT6: 'Sculpt',
   // "Change heraboard name to nest in ceiling tiles" — it was HeraBoard. A
   // rename only: the folder, the codes (CT7-Oat, CT7-Latte) and the files stay.
   CT7: 'Nest',

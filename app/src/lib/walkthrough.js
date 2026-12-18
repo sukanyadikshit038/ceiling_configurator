@@ -17,6 +17,7 @@
 // either way (Next or Back) and look the same.
 
 import { create } from 'zustand'
+import { SHOW_FILL } from './catalog.js'
 
 /**
  * The example's answers, in the order the form asks them (BaffleFields). The
@@ -54,8 +55,8 @@ export const WALKTHROUGH_STEPS = Object.freeze([
   {
     id: 'welcome',
     stage: { answers: 0 },
-    title: 'A tour, building a baffle run',
-    body: 'We’ll build a VMT baffle run together: answer its questions, place it and edit it, and see what the rest of the screen is for. Your own ceiling and choices are set aside meanwhile, and come back as they were when the tour ends. Next and Back, or the arrow keys; Esc ends it.',
+    title: 'A quick tour',
+    body: 'Create a baffle ceiling step by step. Your own design is set aside and returns exactly as it was when the tour ends. Use Next and Back, or the arrow keys. Use Esc to exit.',
   },
   {
     id: 'product',
@@ -63,23 +64,23 @@ export const WALKTHROUGH_STEPS = Object.freeze([
     place: 'bottom',
     stage: { answers: 0 },
     title: 'Choose a product',
-    body: 'Ceiling tiles, baffles, clouds, Fly and Pebble, each with questions of its own. Add product switches; what is on the ceiling stays. We’ve switched to Baffles.',
+    body: 'Pick Baffles, Clouds, Fly, Pebble or Ceiling Tiles. Each has its own questions. Switching later keeps what’s already on your ceiling. We’ve picked Baffles for the tour.',
   },
   {
     id: 'ceiling',
     targets: ['[data-tour="ceiling"]'],
     place: 'right',
     stage: { answers: 0 },
-    title: 'Size the ceiling',
-    body: 'The width and length of the ceiling you are designing, shared by every product. You can also drag the arrows on its edges in the 3D view.',
+    title: 'Set your ceiling size',
+    body: 'Enter the width and length of your ceiling. You can also drag the arrows on its edges in the 3D view.',
   },
   {
     id: 'form',
     targets: ['[data-tour="form"]'],
     place: 'right',
     stage: { answers: 0 },
-    title: 'The baffle’s questions',
-    body: 'Asked one at a time, in order: each answer opens the next, and the rest appear as you go. Reset settings clears the answers and starts again.',
+    title: 'Answer a few choices',
+    body: 'Each answer opens the next question with specifications. Reset settings clears everything so you can start over.',
   },
   {
     id: 'type',
@@ -87,7 +88,7 @@ export const WALKTHROUGH_STEPS = Object.freeze([
     place: 'right',
     stage: { answers: 1, field: 'Baffle type' },
     title: 'Baffle type',
-    body: 'VMT Baffles have an edge band and Wood Classic finishes. The Coloured PET Blade comes in 44 solid PET colours. Changing type starts the rest of the form again. We’ll take VMT.',
+    body: 'VMT is available in edge band and wood finishes. PET Blade comes in 44 solid colours. Changing type restarts the questions.',
   },
   {
     id: 'shape',
@@ -95,7 +96,7 @@ export const WALKTHROUGH_STEPS = Object.freeze([
     place: 'right',
     stage: { answers: 2, field: 'Shape' },
     title: 'Shape',
-    body: 'Standard fins are straight. Tapered and Flow are deeper at one end (a Flow runs 75 to 300 mm), and can alternate, each fin mirrored, with a Pattern question. We’ll take Standard.',
+    body: 'Standard fins are straight. Tapered and Flow are deeper at one end, and can alternate for a mirrored pattern. For the tour, we’re choosing Standard.',
   },
   {
     id: 'thickness',
@@ -119,7 +120,7 @@ export const WALKTHROUGH_STEPS = Object.freeze([
     place: 'right',
     stage: { answers: 4, field: 'Baffle height' },
     title: 'Baffle height',
-    body: 'How deep each fin is, picked for you from the length: 200 mm for a 2400 fin. A 20 mm VMT also comes 100 or 150; the tapered shapes come in ranges, like 100–200.',
+    body: 'How deep each fin is. The options depend on the length you chose. We’ll pick 200 mm.',
   },
   {
     id: 'direction',
@@ -127,7 +128,7 @@ export const WALKTHROUGH_STEPS = Object.freeze([
     place: 'right',
     stage: { answers: 5, field: 'Direction' },
     title: 'Direction',
-    body: 'Which way the fins run across the ceiling: Vertical or Horizontal. Under it, the two Fill buttons lay runs across the ceiling once everything is chosen.',
+    body: 'Choose which way the fins run across the ceiling.',
   },
   {
     id: 'fins',
@@ -135,15 +136,15 @@ export const WALKTHROUGH_STEPS = Object.freeze([
     place: 'right',
     stage: { answers: 5, field: 'No. of baffles' },
     title: 'No. of baffles',
-    body: 'How many baffles one run has: 2 to 24 for VMT, 8 to start. A small ceiling can cap it, and says so.',
+    body: 'The number of baffles one run has is 2 to 24 for VMT. We’ll start with 8. A small ceiling may limit this, and tells you if so.',
   },
   {
     id: 'spacing',
     targets: field('Baffle spacing'),
     place: 'right',
     stage: { answers: 6, field: 'Baffle spacing' },
-    title: 'Baffle spacing',
-    body: 'The gap between fins, edge to edge: 50, 100, 150 or 200 mm, or any size from 50 to 200 in 5 mm steps below them. We’ll take 100.',
+    title: 'Spacing',
+    body: 'The gap between fins, edge to edge. Choose 50, 100, 150 or 200 mm, or type your own in 5 mm steps. We’ll pick 100 mm.',
   },
   {
     id: 'series',
@@ -151,7 +152,7 @@ export const WALKTHROUGH_STEPS = Object.freeze([
     place: 'right',
     stage: { answers: 7, field: 'Series' },
     title: 'Series',
-    body: 'The finish range: Wood Classic for VMT, Coloured HD PET for the Blade. Choosing one picks its first colour too.',
+    body: 'The finish range: Wood Classic for VMT, Coloured HD PET for Blade. Choosing a series also selects its first colour.',
   },
   {
     id: 'colour',
@@ -159,7 +160,7 @@ export const WALKTHROUGH_STEPS = Object.freeze([
     place: 'right',
     stage: { answers: ALL, field: 'Colour' },
     title: 'Colour',
-    body: 'Wood Classic’s eight veneers. Hover a swatch to see it bigger. We’ll take WD-NC-21.',
+    body: 'Wood Classic has eight veneers. Hover over a swatch to enlarge it. We’ll pick WD-NC-21.',
   },
   {
     id: 'viewer',
@@ -167,63 +168,67 @@ export const WALKTHROUGH_STEPS = Object.freeze([
     place: 'inside',
     stage: { answers: ALL, field: 'Colour', viewer: true },
     title: 'View in detail',
-    body: 'Every finish of the series, big. Click one to choose it; Done or the × closes it.',
+    body: 'Click any finish to select it.',
   },
   {
     id: 'suspension',
     targets: field('Suspension height'),
     place: 'right',
     stage: { answers: ALL, field: 'Suspension height' },
-    title: 'Suspension height',
-    body: 'How far the run hangs below the slab, to the top of its fins: 50 to 1200 mm, 300 to start. A deep fin cannot hang closer than its own clamps, and the field says so.',
+    title: 'Hanging height',
+    body: 'Distance from the ceiling slab down to the top of the fins: 50 to 1200 mm, starting at 300. The field shows the minimum allowed.',
   },
   {
     id: 'product-view',
     targets: ['[data-build-preview]'],
     place: 'right',
-    stage: { answers: ALL },
+    // held out while this step is up (previewHold): out of use it tucks
+    // itself away, and the step was passed over coming back to it
+    stage: { answers: ALL, productView: true },
     title: 'The product view',
     body: 'The run you have built, before you place it: drag it to turn it, with its suspension ruled beside it. Its arrow folds it away.',
   },
-  {
+  // Only while the Fill buttons are shown (SHOW_FILL): hidden, the step was
+  // always passed over, and the count jumped a number there.
+  ...(SHOW_FILL ? [{
     id: 'fill',
     targets: ['[data-steps] [data-fill]'],
     place: 'right',
     stage: { answers: ALL },
     title: 'Fill the ceiling',
     body: 'Now that everything is chosen: Fill rest of the ceiling lays runs across the free ceiling; Fill whole ceiling replaces what is there. Undo brings it back.',
-  },
+  }] : []),
   {
     id: 'place',
     targets: ['[data-tour="tool"]'],
     place: 'right',
     stage: { answers: ALL, tool: 'place' },
-    title: 'Place',
-    body: 'Place is lit now. While it is, each click on the ceiling places a run there. Drag to select boxes several placed runs at once. We’ll place one in the middle.',
+    title: 'Place a run',
+    body: 'Click anywhere on the ceiling to add a run. Drag to select the area. We’ll place one in the middle.',
   },
   {
     id: 'placed',
     targets: ['[data-selection-bar]'],
     place: 'bottom',
     stage: { answers: ALL, items: true, select: true },
-    title: 'Placed, and selected',
-    body: 'The run is on the ceiling, selected. Its bar: Duplicate, Rotate (or R), and the bin to delete it (or Delete). Drag a run to move it; the arrow keys nudge it.',
+    title: 'Your run is placed',
+    body: 'It’s selected. Use the bar to Duplicate, Rotate or Delete it. Drag to move it, or nudge it with the arrow keys.',
   },
   {
     id: 'hover',
     targets: ['[data-edit-chip]'],
     place: 'bottom',
     stage: { answers: ALL, items: true, hover: true },
-    title: 'Edit, from the run itself',
-    body: 'Hover any run and it offers Edit: the way into its editor.',
+    title: 'Edit any run',
+    body: 'Hover over a run and click Edit to change its details.',
   },
   {
     id: 'editor',
     targets: ['[data-edit-modal]'],
     place: 'right',
     stage: { answers: ALL, items: true, editor: 'edit' },
-    title: 'The run’s editor',
-    body: 'Everything about this one run, changed live on the ceiling, and every change can be undone. Drag its header to move it out of the way.',
+    title: 'The run editor',
+    body: 'Change anything about this run and watch the ceiling update live. Every change can be undone. Drag the header to move the panel.',
   },
   {
     id: 'editor-actions',
@@ -231,23 +236,23 @@ export const WALKTHROUGH_STEPS = Object.freeze([
     place: 'right',
     stage: { answers: ALL, items: true, editor: 'edit' },
     title: 'Rotate, Duplicate, Delete',
-    body: 'A quarter turn; a copy beside it, the editor going with the copy; or off the ceiling. A turn that would hit a neighbour is refused, and says why.',
+    body: 'Turn it a quarter, copy it alongside, or remove it. A turn that would hit a neighbouring run is blocked, and you’re told why.',
   },
   {
     id: 'edit-finish',
     targets: ['[data-tour="edit-finish"]'],
     place: 'right',
     stage: { answers: ALL, items: true, editor: 'edit' },
-    title: 'Its finish',
-    body: 'Series and colour for every fin of this run, with View in detail as in the form.',
+    title: 'Finish',
+    body: 'Change the series and colour for every fin in this run.',
   },
   {
     id: 'edit-dimensions',
     targets: ['[data-tour="edit-dimensions"]'],
     place: 'right',
     stage: { answers: ALL, items: true, editor: 'edit' },
-    title: 'Its size and run',
-    body: 'Type, shape, thickness, length, height, pattern, direction, fins, spacing and suspension: the form’s questions, for this run alone. A change that would not fit the ceiling is refused.',
+    title: 'Size and layout',
+    body: 'Change this run’s type, shape, size, fins, spacing and hanging height. Changes that won’t fit the ceiling are blocked.',
   },
   {
     id: 'schedule',
@@ -255,7 +260,7 @@ export const WALKTHROUGH_STEPS = Object.freeze([
     place: 'right',
     stage: { answers: ALL, items: true, editor: 'schedule' },
     title: 'Schedule / BOM',
-    body: 'What this run would be ordered as: its lines and quantities, its units and its length of baffle run.',
+    body: 'The bill of materials (BOM) for this run: items, quantities, fin count and total baffle length.',
   },
   {
     id: 'done',
@@ -263,7 +268,7 @@ export const WALKTHROUGH_STEPS = Object.freeze([
     place: 'bottom',
     stage: { answers: ALL, items: true, editor: 'edit' },
     title: 'Done',
-    body: 'Closes the editor. So does Esc, or a click on the bare ceiling.',
+    body: 'Click Done, press Esc, or click an empty part of the ceiling to close the editor.',
   },
   {
     id: 'view-controls',
@@ -271,16 +276,16 @@ export const WALKTHROUGH_STEPS = Object.freeze([
     extend: [112, 28, 0, 28],
     place: 'left',
     stage: { answers: ALL, items: true },
-    title: 'Change the view',
-    body: 'Drag the view to turn it, scroll to zoom, Space and drag to pan. The cube turns it to any side, Home brings it back to eye level, Ortho takes the perspective away, and the bucket paints finishes straight onto the runs.',
+    title: 'Move around',
+    body: 'Drag to turn, scroll to zoom, Space + drag to pan. The cube jumps to any side, Home resets the view, Ortho flattens perspective, and the bucket copies a finish onto other runs. The person icon shows or hides the person for scale.',
   },
   {
     id: 'bom',
     targets: ['[data-bom-totals]', '[data-bom-show]'],
     place: 'bottom',
     stage: { answers: ALL, items: true },
-    title: 'What it adds up to',
-    body: 'Units, the ceiling’s area and how much of it is covered, and the total baffle run, counted as you go. The full bill of materials is in each run’s editor and in the plan you download.',
+    title: 'Running totals',
+    body: 'Units, ceiling area, area covered and total baffle length, updated as you build. The full materials list is in each run’s editor and your download.',
   },
   {
     id: 'presets',
@@ -288,7 +293,7 @@ export const WALKTHROUGH_STEPS = Object.freeze([
     place: 'top',
     stage: { answers: ALL, items: true },
     title: 'Layouts',
-    body: 'Save as preset keeps what is on the ceiling as a layout of your own, to lay out again in a click. Products with ready-made layouts show them here.',
+    body: 'Save as preset stores your design to reuse in one click. Ready-made layouts for a product also appear here.',
   },
   {
     id: 'view-buttons',
@@ -296,23 +301,23 @@ export const WALKTHROUGH_STEPS = Object.freeze([
     place: 'bottom',
     stage: { answers: ALL, items: true, select: true },
     title: 'Measure, Preview, Walls',
-    body: 'Measure draws a dotted box round what is selected, with its length and breadth. Preview clears the controls away to show the ceiling to a client. Walls puts the room around it.',
+    body: 'Measure draws a dotted box round what is selected, with its length and breadth. Preview is a view-only mode. Walls adds the room around the ceiling.',
   },
   {
     id: 'edit',
     targets: ['[data-undo]', '[data-redo]', '[data-cleanup]', '[data-clear-all]'],
     place: 'bottom',
     stage: { answers: ALL, items: true },
-    title: 'Undo, tidy, start again',
-    body: 'Undo and redo any change. Arrange lines the runs up in neat rows; Clear all empties the ceiling, after asking.',
+    title: 'Undo, tidy, start over',
+    body: 'Undo or redo any change. Arrange lines runs up in even rows. Clear all empties the ceiling, after your confirmation.',
   },
   {
     id: 'keep',
     targets: ['[data-save-draft]', '[data-copy-link]', '[data-download]'],
     place: 'bottom',
     stage: { answers: ALL, items: true },
-    title: 'Keep it, send it, take it away',
-    body: 'Save draft keeps the ceiling in your account. Copy link makes a link that reopens it. Download gives the plan to scale with its bill of materials, as an image, a DXF for AutoCAD, or a 3D model for 3ds Max.',
+    title: 'Save, share, download',
+    body: 'Save draft stores it in your account. Copy link gives a link that reopens it. Download gives a to-scale plan with materials list, in your choice of file.',
   },
   {
     id: 'again',
@@ -320,7 +325,7 @@ export const WALKTHROUGH_STEPS = Object.freeze([
     place: 'bottom',
     stage: { answers: ALL, items: true },
     title: 'That’s the tour',
-    body: 'Your own ceiling and choices come back as they were when you finish. Start the tour again any time from this button.',
+    body: 'Your own design returns exactly as you left it. Restart the tour any time from this button.',
   },
 ])
 

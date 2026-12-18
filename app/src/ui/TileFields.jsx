@@ -365,7 +365,7 @@ export function tileCategoryOptions(p) {
   ]
 }
 
-/** Arte's collections: Artwork, Arabic, Heritage, Ornamental, Floral, Embossed. */
+/** Arte's collections: Paisley, Arabic, Ornate, Ornamental, Aster, Sculpt. */
 export function arteCollectionOptions(p) {
   return [
     { value: '', label: 'Choose a collection…', disabled: true },

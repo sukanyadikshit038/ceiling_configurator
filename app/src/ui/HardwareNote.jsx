@@ -24,10 +24,10 @@ import { notePlace, NOTE_W } from '../lib/bom.js'
 export const HARDWARE_NOTE = Object.freeze({
   chip: 'Hardware shown is indicative',
   title: 'About the hardware',
+  // the revised content (Ceiling Configurator - Revised Content.docx)
   lines: Object.freeze([
-    'The wires, rods, rails, grids and fixings drawn here show how each product hangs. They are a guide, not the exact hardware that will be supplied.',
-    'The real hardware — its type, length and finish, and the number and position of its fixing points — depends on the product, the ceiling it hangs from and the site.',
-    'Confirm the hardware specification with UniVicoustic before ordering or installing.',
+    'The wires, rods, rails and fixings shown are a guide to how each product hangs, not the exact hardware supplied.',
+    'Final type, length, finish and fixing points depend on the product and your site. Please confirm the specification with UniVicoustic before ordering or installing.',
   ]),
 })
 

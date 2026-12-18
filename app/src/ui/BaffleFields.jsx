@@ -205,7 +205,7 @@ export function FinishPicker({ families, family, colour, onChange, colourLocked 
           <FinishViewer
             kind="baffles"
             title={nameOf(family)}
-            subtitle="Every finish in this series, big. Click one to choose it."
+            subtitle="Click any finish to select it."
             groups={[{ id: family, label: nameOf(family), items: swatches.map((sw) => ({ code: sw.code, name: sw.label ?? sw.code, sub: sw.label && sw.label !== sw.code ? sw.code : null, style: swatchStyle(sw) })) }]}
             value={colour}
             onPick={(code) => onChange({ family, colour: code })}

@@ -511,7 +511,7 @@ function Download({ disabled, onDone }) {
         onClick={() => setOpen((o) => !o)}
         aria-haspopup="menu"
         aria-expanded={open}
-        title={`The ceiling's plan, to scale — as an image with its bill of materials, a DXF for AutoCAD, or a 3D model for 3ds Max${SHOW_SKETCHUP ? ' or SketchUp' : ''}`}
+        title="Download a to-scale plan with its materials list in multiple formats"
         data-download
       >
         {busy ? 'Preparing…' : 'Download'}
@@ -578,7 +578,7 @@ function Walls() {
       aria-pressed={showWalls}
       aria-label="Walls"
       data-walls-toggle
-      title="Show the floor and the walls around the ceiling. The walls facing you stand; the ones between you and the ceiling fade to a ghost."
+      title="Show the room's floor and walls around the ceiling."
     >
       <span className={VIEW_STACK}>
         <span aria-hidden="true">◧</span>
@@ -967,7 +967,7 @@ export default function TopBar({ onOpenFabrics, startup = null }) {
           className={VIEW_PAD}
           aria-pressed={preview}
           aria-label="Preview"
-          title="Stop placed sets taking clicks, so dragging one orbits the camera instead of moving it. Everything else stays as it is."
+          title="View-only mode: drag to turn the view."
         >
           <span className={VIEW_STACK}>
             <span aria-hidden="true">◉</span>
@@ -1021,7 +1021,7 @@ export default function TopBar({ onOpenFabrics, startup = null }) {
           className="h-8 px-3"
           data-cleanup
           disabled={!items.length}
-          title="Line the sets up in neat rows and columns, evenly spaced and centred on the ceiling, keeping their order. Groups move whole; tiles stay. Undo puts it back."
+          title="Line up all sets in even rows and columns, centred on the ceiling. Undo to bring it back."
           onClick={() => {
             const r = cleanUp()
             const each = (n, one, many) => `${n} ${n === 1 ? one : many}`
@@ -1081,7 +1081,7 @@ export default function TopBar({ onOpenFabrics, startup = null }) {
         {/* Enabled with an empty ceiling: a link to a bare room is a
             reasonable thing to send somebody as a starting point. */}
         <Button variant="outline" className="h-8 px-3" data-copy-link onClick={copyLink}
-          title="A link that reopens this ceiling" aria-label="Copy link">
+          title="Copy the link for sharing the preview." aria-label="Copy link">
           <span className={MID_ONLY}>Link</span>
           <span className={MID_LABEL}>Copy link</span>
         </Button>

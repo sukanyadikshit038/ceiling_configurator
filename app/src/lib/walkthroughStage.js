@@ -27,6 +27,8 @@ import { BAFFLE_ANSWERS } from './walkthrough.js'
  */
 export const SET_ASIDE_KEYS = Object.freeze([
   'items', 'obstructions', 'groups', 'brush', 'brushResets',
+  // the ceiling zone itself: the tour has one of its own (showTourCeiling)
+  'ceilingOverride', '_room', '_roomKey', 'previewHold',
   'selectedIds', 'selectedId', 'selectedFin', 'pressHeld', 'turnPick',
   'tool', 'marquee', 'editId', 'editAnchor', 'editZoom',
   'focusId', 'focusAsk', 'focusSolo', 'hoverId', 'hoverHeld',
@@ -50,11 +52,15 @@ export function setAside() {
   demoId = null
   // a clear ceiling to build the example on, no history to undo into
   useStore.setState({
-    items: [], groups: [], obstructions: s.obstructions ?? [],
+    items: [], groups: [],
     selectedIds: [], selectedId: null, selectedFin: null,
     undoStack: [], redoStack: [], redoFrom: null,
     editId: null, focusId: null, hoverId: null, hoverHeld: false, preview: false,
   })
+  // and a ceiling of its own — "create a false ceiling and use it for
+  // walkthrough": the one a fresh session opens on, nothing marked on it,
+  // whatever the user's is. Gone again in putBack.
+  useStore.getState().showTourCeiling()
 }
 
 /** Put the user's work back, exactly as it was. */
@@ -71,6 +77,9 @@ export function putBack() {
     // an editor open before the tour opens again where it was, without
     // zooming the view to its set a second time
     editZoom: false,
+    // the user's own ceiling back, and the camera NOT re-framed to it: it is
+    // put back where the user had it, just below
+    viewHeld: true,
   })
   aside = null
   applied = -1
@@ -120,6 +129,8 @@ export function stageTo(stage = {}) {
   if (!want.hover && (s.hoverId != null || s.hoverHeld)) useStore.setState({ hoverId: null, hoverHeld: false })
 
   answerUpTo(want.answers)
+  // the product view held out on its own step, and let go on every other
+  if (useStore.getState().previewHold !== !!want.productView) useStore.setState({ previewHold: !!want.productView })
 
   if (want.items) placeDemo()
   else if (useStore.getState().items.length) {

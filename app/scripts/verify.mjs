@@ -13637,7 +13637,7 @@ section('SKETCHUP — the ceiling in 3D as COLLADA, for File › Import')
   // Then: "remove the sketchup thing for now" — hidden, not deleted.
   ok('hidden for now: the menu shows it only with SHOW_SKETCHUP, which is off; the code stays, the 3ds Max file stands on it',
     sk.SHOW_SKETCHUP === false && /\{SHOW_SKETCHUP && \(\s*<button type="button" role="menuitem" data-format="skp"/.test(bar)
-    && /`The ceiling's plan, to scale — as an image with its bill of materials, a DXF for AutoCAD, or a 3D model for 3ds Max\$\{SHOW_SKETCHUP \? ' or SketchUp' : ''\}`/.test(bar)
+    && /title="Download a to-scale plan with its materials list in multiple formats"/.test(bar)
     && typeof sk.downloadSketchup === 'function' && typeof sk.sketchupModel === 'function')
   const lib = code('src/lib/sketchup.js')
   ok('it reads the same scene the DXF does', /const scene = currentPlanScene\(\)/.test(lib) && /export const currentPlanScene = \(\) => planScene\?\.\(\) \?\? null/.test(code('src/lib/dxf.js')))
@@ -13785,7 +13785,7 @@ section('3DS MAX — the ceiling in 3D as one binary FBX, for File › Import')
     /const model = sketchupModel\(s\.items, room, setRoots\(scene\)\)/.test(lib) && /const scene = currentPlanScene\(\)/.test(lib)
     && /pictures\.set\(im\.id, await jpegOf\(im\)\)/.test(lib) && /const name = `\$\{base\}-3dsmax\.fbx`/.test(lib))
   ok('  and the tip and the walkthrough name it — and not SketchUp, hidden for now',
-    /or a 3D model for 3ds Max\./.test(code('src/lib/tips.js')) && /or a 3D model for 3ds Max\./.test(code('src/lib/walkthrough.js'))
+    /or a 3D model for 3ds Max\./.test(code('src/lib/tips.js')) && /Download gives a to-scale plan with materials list, in your choice of file\./.test(code('src/lib/walkthrough.js'))
     && !/SketchUp/.test(code('src/lib/tips.js')) && !/SketchUp/.test(code('src/lib/walkthrough.js')))
 }
 
@@ -18374,7 +18374,7 @@ section('THE SET BEING BUILT, LIVE')
     !/ceiling\.buildPreview\.folded|localStorage|writeFolded/.test(card)
     && /const \[folded, setFolded\] = useState\(false\)/.test(card)
     && /const fold = \(v\) => \{ setFolded\(v\); if \(!v\) wake\(\) \}/.test(card)
-    && /const resting = !folded && !awake\s*const shown = !away && !folded && awake\s*const tab = !away && \(folded \|\| resting\)/.test(card)
+    && /const resting = !held && !folded && !awake\s*const shown = !away && \(held \|\| \(!folded && awake\)\)\s*const tab = !away && !held && \(folded \|\| resting\)/.test(card)
     && /shown \? 'pointer-events-auto translate-x-0 opacity-100' : 'pointer-events-none -translate-x-full opacity-0'/.test(card)
     && /data-build-preview-fold\s*aria-expanded="true"\s*onClick=\{\(\) => fold\(true\)\}/.test(card)
     && /data-build-preview-tab\s*aria-expanded="false"\s*onClick=\{\(\) => fold\(false\)\}/.test(card)
@@ -18975,16 +18975,16 @@ section('THE PRODUCT VIEW RESTS WHEN NOT IN USE — it fades and minimises')
     /useEffect\(\(\) => \{ setFolded\(false\); wake\(\) \}, \[brush\]\)/.test(card)
     && /const wake = \(\) => \{\s*clearTimeout\(idle\.current\)\s*idle\.current = null\s*setAwake\(true\)\s*if \(!using\.current\) rest\(\)\s*\}/.test(card))
   ok('resting is the fold done for it: the card in the sidebar, faded, inert, drawing nothing; the tab out — and not written down',
-    /const resting = !folded && !awake/.test(card)
+    /const resting = !held && !folded && !awake/.test(card)
     && /data-build-preview=\{away \? 'away' : folded \? 'folded' : resting \? 'resting' : 'open'\}/.test(card)
     && /inert=\{shown \? undefined : true\}/.test(card) && /live=\{shown\}/.test(card)
-    && /const tab = !away && \(folded \|\| resting\)/.test(card)
+    && /const tab = !away && !held && \(folded \|\| resting\)/.test(card)
     && !/setFolded\(true\)|writeFolded\(true\)|fold\(true\)\s*\}, IDLE_MS/.test(card.slice(card.indexOf('const rest = '), card.indexOf('const wake = '))))
   ok('  its tab comes out once the card has gone, so the two do not cross',
     /style=\{tab \? \{ transitionDelay: resting \? `\$\{FADE_MS - 200\}ms` : '150ms' \} : undefined\}/.test(card))
   ok('a click on the tab brings it out; a fold by hand holds however the sidebar is used, until the set changes',
     /const fold = \(v\) => \{ setFolded\(v\); if \(!v\) wake\(\) \}/.test(card)
-    && /const shown = !away && !folded && awake/.test(card))
+    && /const shown = !away && \(held \|\| \(!folded && awake\)\)/.test(card))
   // "the product view is not opening automatically in many scenarios, fix
   // that": it stayed in after a product was picked on the start screen, after
   // the editor closed and after Preview — found by walking each with a mouse.
@@ -19735,7 +19735,7 @@ section('PRESETS FOR CEILING TILES, FLY AND PEBBLE')
   if (!PB.PEBBLE_MODELS.length) PB.applyPebbleManifest([{ id: 'pebble', name: 'Pebble', file: 'pebble/simplified/Pebble.glb', pebbles: 8, plan: { x: 2.207, z: 1.1 }, heightMm: 370 }])
   const WANT = {
     // (HeraBoard is Nest now: "Change heraboard name to nest in ceiling tiles")
-    tiles: ['Wood ceiling', 'Wood chequer', 'Perforated ceiling', 'Floral feature', 'Nest bands'],
+    tiles: ['Wood ceiling', 'Wood chequer', 'Perforated ceiling', 'Aster feature', 'Nest bands'],
     // Then the four Fly designs (FLY DESIGNS, at the end).
     fly: ['Fly field', 'Fly flock', 'Fly row', 'Centre cluster', 'Perimeter ring',
       'Flower · Pale Blue', 'Flower · Mid Blue', '2 Formation · Olive Stripe', '3 Formation · Sea Mist', 'Random · Sage Mosaic',
@@ -26217,9 +26217,9 @@ section('THE PRESETS SCALED TO THE CANVAS, AND A NOTE ON THE HARDWARE')
     && BM.notePlace({ h: 130, left: 200 }) === 12 + 130 + BM.LINES_GAP && BM.notePlace({ h: 0, left: 0 }) === 12)
   ok('  folded to a chip that says it, pressed open to the explanation: a guide, what the real hardware depends on, confirm it',
     /chip: 'Hardware shown is indicative'/.test(hn) && /title: 'About the hardware'/.test(hn)
-    && /They are a guide, not the exact hardware that will be supplied\./.test(hn)
-    && /depends on the product, the ceiling it hangs from and the site\./.test(hn)
-    && /Confirm the hardware specification with UniVicoustic/.test(hn)
+    && /are a guide to how each product hangs, not the exact hardware supplied\./.test(hn)
+    && /Final type, length, finish and fixing points depend on the product and your site\./.test(hn)
+    && /Please confirm the specification with UniVicoustic before ordering or installing\./.test(hn)
     && /aria-expanded=\{open\}\s*aria-controls=\{id\}/.test(hn) && /onClick=\{\(\) => setOpen\(\(v\) => !v\)\}/.test(hn)
     && /\{open && \(\s*<div\s*id=\{id\}\s*role="note"/.test(hn))
 }
@@ -26777,8 +26777,10 @@ section('EDIT LIKE ISOLATE; THE X × Y BIGGER, NOTHING CUT OFF; QUANTITY AND X �
   ok('the Range offers four: Arte, Wood Classics, Wood Perforations, Nest',
     T.tileCategoriesOffered().map((c) => c.label).join() === 'Arte,Wood Classics,Wood Perforations,Nest',
     T.tileCategoriesOffered().map((c) => c.label).join())
-  ok('  Arte is every other printed range: Artwork, Arabic, Heritage, Ornamental, Floral, Embossed — not Nest, not a photographed one',
-    T.arteFamiliesOffered().map((t) => t.label).join() === 'Artwork,Arabic,Heritage,Ornamental,Floral,Embossed'
+  // (named from the catalogue page since: "these will be the names for arte
+  // grid tiles" — Paisley, Aster, Ornate, Sculpt for CT1, CT5, CT3, CT6)
+  ok('  Arte is every other printed range: Paisley, Arabic, Ornate, Ornamental, Aster, Sculpt — not Nest, not a photographed one',
+    T.arteFamiliesOffered().map((t) => t.label).join() === 'Paisley,Arabic,Ornate,Ornamental,Aster,Sculpt'
     && !T.isArteFamily('CT7') && !T.isArteFamily('univicstrip') && !T.isArteFamily('wood-classic'),
     T.arteFamiliesOffered().map((t) => t.label).join())
   ok('  a range\'s main range: Arte for Arte\'s, the range itself for the other three',
@@ -27348,11 +27350,13 @@ section('THE WALKTHROUGH — BUILDING A BAFFLE RUN')
   const rd = (f) => codeOf(fs.readFileSync(f, 'utf8')).replace(/\r/g, '')
   const S_ = WT.WALKTHROUGH_STEPS
   const ids = S_.map((x) => x.id)
-  ok('34 steps, each named once, each with a title and a few words',
-    S_.length === 34 && new Set(ids).size === 34 && S_.every((x) => x.title && x.body && x.body.length < 320)
+  // (33 while the Fill buttons are hidden: their step goes with them — see
+  // THE WALKTHROUGH'S OWN CEILING)
+  ok('33 steps, each named once, each with a title and a few words',
+    S_.length === 33 && new Set(ids).size === 33 && S_.every((x) => x.title && x.body && x.body.length < 320)
     && ids[0] === 'welcome' && !S_[0].targets && ids.at(-1) === 'again')
-  ok('  in order: the product, the ceiling, the form; every baffle question; the product view, Fill, Place; placed, Edit, the editor and its BOM; then the rest',
-    ids.join() === 'welcome,product,ceiling,form,type,shape,thickness,length,height,direction,fins,spacing,series,colour,viewer,suspension,product-view,fill,place,placed,hover,editor,editor-actions,edit-finish,edit-dimensions,schedule,done,view-controls,bom,presets,view-buttons,edit,keep,again')
+  ok('  in order: the product, the ceiling, the form; every baffle question; the product view, Place; placed, Edit, the editor and its BOM; then the rest',
+    ids.join() === 'welcome,product,ceiling,form,type,shape,thickness,length,height,direction,fins,spacing,series,colour,viewer,suspension,product-view,place,placed,hover,editor,editor-actions,edit-finish,edit-dimensions,schedule,done,view-controls,bom,presets,view-buttons,edit,keep,again')
   // every question the tour opens is one the baffle form asks
   const bf = fs.readFileSync('src/ui/BaffleFields.jsx', 'utf8')
   const fields = S_.map((x) => x.stage?.field).filter(Boolean)
@@ -27383,7 +27387,7 @@ section('THE WALKTHROUGH — BUILDING A BAFFLE RUN')
     JSON.stringify(WT.BAFFLE_ANSWERS) === JSON.stringify([{ btype: 'vmt' }, { shape: 'standard' }, { thickness: 20 }, { length: 2400 }, { rot: 0 }, { spacing: 100 }, { family: 'wood-classic', colour: 'WD-NC-12' }, { colour: 'WD-NC-21' }]))
   ok('  and the tour says 20 mm HD where it names VMT\'s thickness, and no 25 mm VMT anywhere in it',
     /VMT comes 20 mm HD or 40 mm PET Wool; the Blade, 12 or 25 mm\. We’ll take 20 mm HD\./.test(rd('src/lib/walkthrough.js'))
-    && /A 20 mm VMT also comes 100 or 150/.test(rd('src/lib/walkthrough.js')) && !/25 mm HD|25 mm VMT/.test(rd('src/lib/walkthrough.js')))
+    && !/25 mm HD|25 mm VMT/.test(rd('src/lib/walkthrough.js')))
 
   // ---- set aside, staged, put back — through the real store
   if (!globalThis.localStorage) {
@@ -28056,7 +28060,8 @@ section('THE CUBE\'S SIDE ARROW TILTS; BACKGROUND UNDER THE CEILING; NO FILL; A 
 
   const FB = codeOf(fs.readFileSync('src/ui/FillButtons.jsx', 'utf8'))
   ok('no Fill buttons: hidden by one switch, the fill itself kept',
-    /export const SHOW_FILL = false/.test(FB) && /if \(!SHOW_FILL\) return null/.test(FB) && typeof S().fillCeiling === 'function')
+    /export const SHOW_FILL = false/.test(codeOf(fs.readFileSync('src/lib/catalog.js', 'utf8'))) && /import \{ SHOW_FILL \} from '\.\.\/lib\/catalog\.js'/.test(FB)
+    && /if \(!SHOW_FILL\) return null/.test(FB) && typeof S().fillCeiling === 'function')
 
   // the edge band of a Blade, as drawn at two sizes: every thin face at the faces' rate, along the length
   const MF = await import('../src/lib/modelFins.js')
@@ -28143,7 +28148,7 @@ section('WOOD IN ASCENDING ORDER; MEASURE OFF TO START; ARRANGE, NOT CLEAN UP; A
   const wt = codeOf(fs.readFileSync('src/lib/walkthrough.js', 'utf8'))
   ok('the button says Arrange, and so do its message, the tip and the walkthrough — Clean up nowhere on screen',
     /Arrange\s*<\/Button>/.test(bar) && /`Arranged \$\{each/.test(bar) && !/Clean(ed)? up/.test(bar.replace(/\{\}/g, ''))
-    && /'Arrange lines the sets up in neat rows/.test(tips) && !/Clean up/.test(tips) && /Arrange lines the runs up/.test(wt) && !/Clean up/.test(wt))
+    && /'Arrange lines the sets up in neat rows/.test(tips) && !/Clean up/.test(tips) && /Arrange lines runs up in even rows/.test(wt) && !/Clean up/.test(wt))
   const SF = await import('../src/lib/scaleFigure.js')
   const sf = codeOf(fs.readFileSync('src/three/ScaleFigure.jsx', 'utf8'))
   const sc = codeOf(fs.readFileSync('src/three/Scene.jsx', 'utf8'))
@@ -28151,7 +28156,7 @@ section('WOOD IN ASCENDING ORDER; MEASURE OFF TO START; ARRANGE, NOT CLEAN UP; A
   const at = SF?.figurePlace(c)
   ok('a person on the floor, 1.75 m, a metre in from the corner Home looks toward, facing the zone\'s middle',
     !!SF && SF.SHOW_SCALE_FIGURE === true && SF.FIGURE_HEIGHT_M === 1.75 && at.x === -3 && at.z === -2
-    && Math.abs(at.turn - Math.atan2(3, 2)) < 1e-9 && /\{SHOW_SCALE_FIGURE && <ScaleFigure room=\{room\} \/>\}/.test(sc))
+    && Math.abs(at.turn - Math.atan2(3, 2)) < 1e-9 && /\{SHOW_SCALE_FIGURE && showPerson && <ScaleFigure room=\{room\} \/>\}/.test(sc))
   ok('  never in the way: no click, out of the plan picture, in no document; nearer in on a small ceiling',
     /raycast=\{noPick\}/.test(sf) && /userData=\{\{ planHide: true, scaleFigure: true \}\}/.test(sf)
     && /o\.userData\.planHide/.test(codeOf(fs.readFileSync('src/lib/sheet.js', 'utf8')))
@@ -28455,7 +28460,7 @@ section('THE VIEW BUTTONS\' WORDS; NO TILE CHIPS; TILES UNGROUPED BUT DELETED AS
     && /onChange=\{\(count\) => onChange\(\{ count \}\)\}/.test(bf))
   const WT = await import('../src/lib/walkthrough.js')
   const step = WT.WALKTHROUGH_STEPS.find((x) => x.id === 'fins')
-  ok('  and the tour says so', step?.title === 'No. of baffles' && step.stage.field === 'No. of baffles' && /How many baffles one run has/.test(step.body))
+  ok('  and the tour says so', step?.title === 'No. of baffles' && step.stage.field === 'No. of baffles' && /The number of baffles one run has/.test(step.body))
 }
 
 // ---------------------------------------------------------------------------
@@ -28478,6 +28483,149 @@ section('THE PERSON\'S HEIGHT, ON HOVER')
     && /if \(e\.buttons\) \{ at = null; setHovered\(false\); return \}/.test(sf)
     && /for \(let o = g; seen && o; o = o\.parent\) if \(!o\.visible\) seen = false/.test(sf)
     && /el\.addEventListener\('pointermove', move\)/.test(sf) && /el\.removeEventListener\('pointermove', move\)/.test(sf))
+}
+
+// ---------------------------------------------------------------------------
+section('THE PERSON, ON AND OFF')
+{
+  // "add a button for human to be on and off"
+  const sc = codeOf(fs.readFileSync('src/three/Scene.jsx', 'utf8'))
+  const st = codeOf(fs.readFileSync('src/lib/store.js', 'utf8'))
+  reset()
+  ok('a view flag, on to start: she is there as she always was, and in no document',
+    S().showPerson === true && /showPerson: true,/.test(st) && !('showPerson' in S().toJSON())
+    && !/showPerson/.test(codeOf(fs.readFileSync('src/lib/share.js', 'utf8'))) && !/showPerson/.test(codeOf(fs.readFileSync('src/lib/session.js', 'utf8'))))
+  S().toggle('showPerson')
+  const off = S().showPerson
+  S().toggle('showPerson')
+  ok('  the button flips it, and back', off === false && S().showPerson === true)
+  ok('  the scene draws her only while it is on',
+    /const showPerson = useStore\(\(s\) => s\.showPerson\)/.test(sc) && /\{SHOW_SCALE_FIGURE && showPerson && <ScaleFigure room=\{room\} \/>\}/.test(sc))
+  ok('  the button under Pan, in the view controls, lit while she is shown, and saying which way it goes',
+    /\{SHOW_SCALE_FIGURE && <PersonButton \/>\}\s*<\/div>/.test(sc)
+    && sc.indexOf('data-view-pan') < sc.indexOf('<PersonButton />')
+    && /data-view-person\s*onClick=\{\(\) => toggle\('showPerson'\)\}\s*aria-pressed=\{on\}/.test(sc)
+    && /aria-label=\{on \? 'Hide the person for scale' : 'Show the person for scale'\}/.test(sc)
+    && /on\s*\? 'border-accent bg-accent text-on-accent'/.test(sc))
+  ok('  and the tour says so', /The person icon shows or hides the person for scale\./.test(fs.readFileSync('src/lib/walkthrough.js', 'utf8')))
+}
+
+// ---------------------------------------------------------------------------
+section('THE ARTE GRID TILES\' NAMES')
+{
+  // "these will be the names for arte grid tiles", on a photo of the catalogue
+  // page: PAISLEY, ASTER (CT5-NC-01), ORNATE (CT3-NC-01), SCULPT (CT6-NC-01);
+  // Paisley's artwork is CT1-NC-01.
+  const T = await import('../src/lib/tiles.js')
+  ok('CT1 is Paisley, CT5 Aster, CT3 Ornate, CT6 Sculpt; Arabic and Ornamental, not on the page, as they were',
+    T.PATTERN_LABELS.CT1 === 'Paisley' && T.PATTERN_LABELS.CT5 === 'Aster' && T.PATTERN_LABELS.CT3 === 'Ornate' && T.PATTERN_LABELS.CT6 === 'Sculpt'
+    && T.PATTERN_LABELS.CT2 === 'Arabic' && T.PATTERN_LABELS.CT4 === 'Ornamental' && T.PATTERN_LABELS.CT7 === 'Nest')
+  ok('  names only: the codes and the files are as they were, and a tile saved as CT5 reads back as Aster',
+    T.tileTypeOf('CT5')?.label === 'Aster' && T.tileTypeOf('CT6')?.label === 'Sculpt'
+    && fs.existsSync(path.join(ASSETS, 'textures/ceiling-tiles/CT1/CT1-NC-01_595x595.jpg'))
+    && fs.existsSync(path.join(ASSETS, 'textures/ceiling-tiles/CT5')))
+  // (not catalog.js's TILE_TYPES: an early placeholder, "data only in this
+  // pass", that nothing imports — the app's tile ranges are tiles.js's)
+  const shown = [...new Set(fs.readdirSync('src', { recursive: true }).filter((f) => /\.(jsx?|mjs)$/.test(f) && !/catalog\.js$/.test(f))
+    .map((f) => codeOf(fs.readFileSync(path.join('src', f), 'utf8'))).join('\n').match(/'(Artwork|Heritage|Floral)[^']*'/g) ?? [])]
+  ok('  and the old names are said nowhere in the app', shown.length === 0, shown.join(', '))
+}
+
+// ---------------------------------------------------------------------------
+section('THE WALKTHROUGH\'S OWN CEILING; ITS PRODUCT VIEW STEP NOT PASSED OVER')
+{
+  // "in walkthrough i go at point 16, then i go to 17 and 18 then the product
+  // view closes then i go back at 16 and try to go forward i jumps directly on
+  // 18 … and also create a false ceiling and use it for walkthrough and
+  // whenever we are out of walkthrough that ceiling also is gone"
+  const WS = await import('../src/lib/walkthroughStage.js')
+  const WT = await import('../src/lib/walkthrough.js')
+  reset()
+  S().setCeiling({ w: 9, l: 8 })
+  S().placeAt(...at(40, 40))
+  useStore.setState({ obstructions: ['3,3'], previewHold: false })
+  const zone = (z) => [+(z.maxX - z.minX).toFixed(3), +(z.maxZ - z.minZ).toFixed(3)].join(' × ')
+  const before = { zone: zone(S().room().ceiling), h: S().room().ceiling.y, items: S().items.length, marks: S().obstructions.join(), over: JSON.stringify(S().ceilingOverride) }
+  WS.setAside()
+  const during = { zone: zone(S().room().ceiling), h: S().room().ceiling.y, items: S().items.length, marks: S().obstructions.join(), undo: S().undoStack.length, grid: S().grid().cols }
+  WS.stageTo({ answers: WT.BAFFLE_ANSWERS.length, productView: true })
+  const held = S().previewHold
+  WS.stageTo({ answers: WT.BAFFLE_ANSWERS.length, tool: 'place' })
+  const letGo = S().previewHold
+  WS.stageTo({ answers: WT.BAFFLE_ANSWERS.length, items: true })
+  const demo = S().items.length
+  WS.putBack()
+  const after = { zone: zone(S().room().ceiling), h: S().room().ceiling.y, items: S().items.length, marks: S().obstructions.join(), over: JSON.stringify(S().ceilingOverride) }
+  ok('the tour has a ceiling of its own: the one a fresh session opens on, 7.5 × 7 at the room\'s height, empty, nothing marked, no undo',
+    before.zone === '9 × 8' && during.zone === '7.5 × 7' && during.items === 0 && during.marks === '' && during.undo === 0
+    && during.grid === 7500, JSON.stringify({ before, during }))
+  ok('  out of it, that ceiling is gone: the user\'s zone, sets and marks back as they were, the example run with the tour\'s',
+    after.zone === before.zone && after.h === before.h && after.items === before.items && after.marks === before.marks && after.over === before.over && demo === 1,
+    JSON.stringify({ before, after, demo }))
+  ok('  the zone is set aside with the rest, the tour\'s set straight (no undo step), the camera not re-framed to the user\'s on the way back',
+    ['ceilingOverride', '_room', '_roomKey', 'previewHold', 'obstructions'].every((k) => WS.SET_ASIDE_KEYS.includes(k))
+    && /useStore\.getState\(\)\.showTourCeiling\(\)/.test(codeOf(fs.readFileSync('src/lib/walkthroughStage.js', 'utf8')))
+    && /viewHeld: true,\s*\}\)/.test(codeOf(fs.readFileSync('src/lib/walkthroughStage.js', 'utf8')))
+    && /const zone = clampZone\(\{ \.\.\.DEFAULT_ZONE, h: roomZone\(getRoom\(roomId\)\)\?\.h \?\? CEILING_LIMITS\.h\.min \}\)/.test(codeOf(fs.readFileSync('src/lib/store.js', 'utf8'))))
+  ok('the product view is held out on its step and let go on the next, so coming back to it does not find it tucked away',
+    held === true && letGo === false && S().previewHold === false
+    && WT.WALKTHROUGH_STEPS.find((x) => x.id === 'product-view')?.stage.productView === true
+    && WT.WALKTHROUGH_STEPS.filter((x) => x.stage?.productView).length === 1)
+  ok('  its Fill step gone while the Fill buttons are, so no step is passed over and no number skipped',
+    !WT.WALKTHROUGH_STEPS.some((x) => x.id === 'fill') && /\.\.\.\(SHOW_FILL \? \[\{\s*id: 'fill'/.test(codeOf(fs.readFileSync('src/lib/walkthrough.js', 'utf8'))))
+  // (the welcome is the revised content's since: "Your own design is set aside …")
+  ok('  and the welcome says the user\'s own design is set aside and comes back', /Your own design is set aside and returns exactly as it was when the tour ends\./.test(WT.WALKTHROUGH_STEPS[0].body))
+  reset()
+}
+
+// ---------------------------------------------------------------------------
+section('THE REVISED CONTENT — THE TOUR, THE TOOLTIPS, THE TIPS, THE HARDWARE NOTE')
+{
+  // "Ceiling Configurator - Revised Content.docx": "these are the new
+  // writeups for walkthrough", the tooltips, two tips, the hardware note and
+  // the View in detail window with them. Where the document described the app
+  // as it was (Measure's gaps, VMT at 25 mm, the Fill buttons, "Number of
+  // fins", "Linear", "from where you left") the line is kept to what the app
+  // does now.
+  const WT = await import('../src/lib/walkthrough.js')
+  const by = Object.fromEntries(WT.WALKTHROUGH_STEPS.map((x) => [x.id, x]))
+  const titles = {
+    welcome: 'A quick tour', product: 'Choose a product', ceiling: 'Set your ceiling size', form: 'Answer a few choices',
+    type: 'Baffle type', shape: 'Shape', thickness: 'Thickness', length: 'Baffle length', height: 'Baffle height',
+    direction: 'Direction', fins: 'No. of baffles', spacing: 'Spacing', series: 'Series', colour: 'Colour', viewer: 'View in detail',
+    suspension: 'Hanging height', 'product-view': 'The product view', place: 'Place a run', placed: 'Your run is placed',
+    hover: 'Edit any run', editor: 'The run editor', 'editor-actions': 'Rotate, Duplicate, Delete', 'edit-finish': 'Finish',
+    'edit-dimensions': 'Size and layout', schedule: 'Schedule / BOM', done: 'Done', 'view-controls': 'Move around',
+    bom: 'Running totals', presets: 'Layouts', 'view-buttons': 'Measure, Preview, Walls', edit: 'Undo, tidy, start over',
+    keep: 'Save, share, download', again: 'That’s the tour',
+  }
+  const off = Object.entries(titles).filter(([k, t]) => by[k]?.title !== t)
+  ok('every step titled as the document has it (the product view, not in it, as it was; the count as the field says it)',
+    off.length === 0 && Object.keys(titles).length === WT.WALKTHROUGH_STEPS.length, JSON.stringify(off))
+  ok('  and worded as it has them',
+    by.welcome.body.startsWith('Create a baffle ceiling step by step.') && by.product.body.startsWith('Pick Baffles, Clouds, Fly, Pebble or Ceiling Tiles.')
+    && by.place.body === 'Click anywhere on the ceiling to add a run. Drag to select the area. We’ll place one in the middle.'
+    && by.schedule.body === 'The bill of materials (BOM) for this run: items, quantities, fin count and total baffle length.'
+    && by.viewer.body === 'Click any finish to select it.' && by.suspension.body.startsWith('Distance from the ceiling slab down to the top of the fins'))
+  ok('  where the document had the app as it was, the line says what it does now',
+    /Measure draws a dotted box round what is selected, with its length and breadth\. Preview is a view-only mode\. Walls adds the room around the ceiling\./.test(by['view-buttons'].body)
+    && /20 mm HD/.test(by.thickness.body) && !/Fill/.test(by.direction.body) && /number of baffles/.test(by.fins.body)
+    && /Standard/.test(by.shape.body) && !/Linear/.test(by.shape.body) && /from this button\./.test(by.again.body) && !/where you left/.test(by.again.body))
+  const bar = codeOf(fs.readFileSync('src/ui/TopBar.jsx', 'utf8'))
+  ok('the tooltips: Walls, Preview, Arrange, Copy link, Download — Measure\'s kept to the box it draws',
+    /title="Show the room's floor and walls around the ceiling\."/.test(bar) && /title="View-only mode: drag to turn the view\."/.test(bar)
+    && /title="Line up all sets in even rows and columns, centred on the ceiling\. Undo to bring it back\."/.test(bar)
+    && /title="Copy the link for sharing the preview\." aria-label="Copy link"/.test(bar)
+    && /title="Download a to-scale plan with its materials list in multiple formats"/.test(bar)
+    && /'A dotted box round what is selected, with its length and breadth\.'/.test(bar))
+  const T = await import('../src/lib/tips.js')
+  ok('the two tips: Group and the Fly\'s shades',
+    T.GENERAL_TIPS.find((t) => t.id === 'g-marquee')?.text === 'Drag a box around several sets to select them. Click Group to move them as one.'
+    && T.PRODUCT_TIPS.fly.find((t) => t.id === 'f-shades')?.text === 'Fly comes in ten Designer Textile shades, in the same FB3 fabric as our baffles and clouds.')
+  ok('the hardware note and the View in detail window',
+    /'The wires, rods, rails and fixings shown are a guide to how each product hangs, not the exact hardware supplied\.'/.test(codeOf(fs.readFileSync('src/ui/HardwareNote.jsx', 'utf8')))
+    && /subtitle="Click any finish to select it\."/.test(codeOf(fs.readFileSync('src/ui/BaffleFields.jsx', 'utf8')))
+    && /\{subtitle \?\? 'Click any finish to select it\.'\}/.test(codeOf(fs.readFileSync('src/ui/FinishViewer.jsx', 'utf8'))))
 }
 
 // ---------------------------------------------------------------------------

@@ -11,6 +11,7 @@
 // ceiling is free, which is not always where anyone is looking.
 
 import { useEffect, useRef, useState } from 'react'
+import { SHOW_FILL } from '../lib/catalog.js'
 import { Button } from './bits.jsx'
 import { useStore, productMissing } from '../lib/store.js'
 import { XY_WORDS } from './XYField.jsx'
@@ -22,9 +23,10 @@ const RUNS = { one: 'run', many: 'runs' }
 /**
  * HIDDEN, NOT DELETED: "remove fill the rest and whole ceiling buttons". One
  * word brings them back everywhere they stood (the tiles' X × Y, the baffles'
- * run, the other products' forms); the store's fillCeiling is untouched.
+ * run, the other products' forms); the store's fillCeiling is untouched. The
+ * word is SHOW_FILL in lib/catalog.js, where the walkthrough reads it too.
  */
-export const SHOW_FILL = false
+export { SHOW_FILL }
 
 export default function FillButtons(props) {
   if (!SHOW_FILL) return null

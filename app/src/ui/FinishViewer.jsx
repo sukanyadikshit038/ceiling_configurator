@@ -130,7 +130,7 @@ export default function FinishViewer({ kind, title, subtitle, groups, value, onP
         <header className="flex items-start gap-3 border-b border-line-soft px-5 py-3.5">
           <div className="min-w-0 flex-1">
             <h2 id="finish-viewer-title" className="font-display text-[16px] font-semibold text-txt">{title}</h2>
-            <p className="mt-0.5 truncate text-[12px] text-txt-3">{subtitle ?? 'Every finish, big. Click one to choose it.'}</p>
+            <p className="mt-0.5 truncate text-[12px] text-txt-3">{subtitle ?? 'Click any finish to select it.'}</p>
           </div>
           <button
             type="button"

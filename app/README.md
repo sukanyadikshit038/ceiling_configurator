@@ -2291,6 +2291,11 @@ Filenames with spaces and brackets are fine; the path is URL-encoded.
     side one, falls below the frame.
   - **Never in the way:** it takes no click, is left out of the plan picture
     (`planHide`), and is in no document. `SHOW_SCALE_FIGURE` takes it away.
+  - **On and off** ("add a button for human to be on and off"): the person
+    icon under Pan, in the view controls on the right of the 3D view
+    (`PersonButton` in `three/Scene.jsx`, the `showPerson` view flag). Lit
+    while she's shown, which is how the app opens. Not saved with the ceiling,
+    like Walls.
   - **Hovered, it says its height** and nothing else ("on hovering the model,
     just show its height"): a label over the head, **1700 mm** — measured on
     the file (1697 mm) and said to the nearest 10 mm, as `figureHeightLabel`
@@ -2628,7 +2633,7 @@ Filenames with spaces and brackets are fine; the path is URL-encoded.
      and Nest**. Asked: "four main categories in ceiling tiles are arte, wood
      classics, wood perforations, and nest (herraboard name change) — all the
      other textures come under arte". **Arte** is every printed range but
-     Nest — Artwork, Arabic, Heritage, Ornamental, Floral, Embossed — and
+     Nest — Paisley, Arabic, Ornate, Ornamental, Aster, Sculpt — and
      choosing it asks a ninth question, **Arte collection**, in a field of its
      own under Range (decided with the user). The other three are ranges, so
      choosing one chooses its range. Then the range's own options (base
@@ -2737,10 +2742,18 @@ Filenames with spaces and brackets are fine; the path is URL-encoded.
   **Perforation**, before reconcile can drop it. Files written since (schema 4)
   are taken at their word.
 
-- **Printed tile families** — CT1 Artwork, CT2 Arabic, CT3 Heritage, CT4
-  Ornamental, CT5 Floral, CT6 Embossed and CT7 Nest (it was HeraBoard:
+- **Printed tile families** — CT1 Paisley, CT2 Arabic, CT3 Ornate, CT4
+  Ornamental, CT5 Aster, CT6 Sculpt and CT7 Nest (it was HeraBoard:
   "Change heraboard name to nest in ceiling tiles" — a rename only, the codes
-  and files are CT7's as before), each a Type of its
+  and files are CT7's as before).
+  **The Arte grid tiles' names** are the catalogue page's ("these will be the
+  names for arte grid tiles", on a photo of it): Paisley (CT1, was Artwork),
+  Aster (CT5-NC-01 under it; was Floral), Ornate (CT3-NC-01; was Heritage)
+  and Sculpt (CT6-NC-01; was Embossed) — names only, in `PATTERN_LABELS`; the
+  folders, codes and files stay, and a saved CT5 tile reads back as Aster.
+  Arabic and Ornamental aren't on that page and keep their names. Where this
+  file says Floral, Heritage or Embossed of a tile, read Aster, Ornate and
+  Sculpt. Each is a Type of its
   own beside Wood Classic. A printed tile's face is ONE image, so the range
   asks for a Pattern and nothing else: no base colour under it, no perforation
   over it. 595 mm square, one size.
@@ -4838,7 +4851,7 @@ picture has two clouds in it.
     - Wood ceiling (Wood Classic oak, WD-NC-37, Tegular 15 black);
     - Wood chequer (pale ash WD-NC-24 and walnut WD-NC-35, Tegular 24 white);
     - Perforated ceiling (WD-NC-21 with PF-NC-07, Silhouette grid);
-    - Floral feature (Floral Pattern 2 in whole sets, a 4 × 4 island over
+    - Aster feature (Aster Pattern 2 in whole sets, a 4 × 4 island over
       the middle);
     - Nest bands (Oat and Latte by row, Tegular 24 white; it was HeraBoard
       bands, and keeps its key, `tile-heraboard`).
@@ -5225,19 +5238,35 @@ picture has two clouds in it.
     product, lets say baffle and use that for walkthrough, go through its
     fields and all the options and stuff, then edit modal too and all."
   - **What it does:** it builds an example VMT baffle run in front of you,
-    in 34 steps.
+    in 33 steps (34 with the Fill step, which is left out while the Fill
+    buttons are hidden — `SHOW_FILL` in `lib/catalog.js` — so no step is
+    passed over and no number skipped).
     - **The form, one question at a time:** Baffle type, Shape, Thickness,
       Baffle length, Baffle height, Direction, No. of baffles, Baffle
       spacing, Series, Colour (and its View in detail, opened), and
       Suspension height. Each step opens the question, gives the example's
       answer, and says what it is for and what else it offers.
-    - **Then:** the product view and the Fill buttons. Place is turned on
+    - **Then:** the product view, held out while its step is up (see below).
+      Place is turned on
       and the run is placed in the middle, selected (the selection bar) and
       hovered (its Edit chip).
     - **The editor:** opened, with its Rotate / Duplicate / Delete row, its
       finish, its size and run, the Schedule / BOM tab, and Done.
     - **The rest of the screen:** view controls, totals, layouts, Measure,
       Preview, Walls, undo and Clean up, Save, Copy link and Download.
+  - **The words** are the revised content's ("Ceiling Configurator - Revised
+    Content.docx": "these are the new writeups for walkthrough"), titles and
+    text, step by step. Where the document described the app as it was, the
+    line says what it does now: Measure draws the dotted box (not the gaps
+    to neighbours), VMT is 20 mm HD (not 25), Direction has no Fill buttons
+    under it, the count is "No. of baffles" (not "Number of fins"), the
+    straight shape is Standard as its button says (not "Linear"), and the
+    tour restarts "from this button" (not "from where you left"). The
+    product view's step, not in the document, keeps its words; the person
+    icon gets a sentence in "Move around". The same document gave the
+    tooltips on Walls, Preview, Arrange, Copy link and Download, two tips
+    (Group, the Fly's shades), the hardware note and the View in detail
+    window's line; Measure's tooltip keeps describing the box.
   - **The steps:** `WALKTHROUGH_STEPS` in `lib/walkthrough.js`. Each step
     says its `stage`: how many of `BAFFLE_ANSWERS` are given, the question
     open, whether the run is placed, selected, hovered or in its editor.
@@ -5251,7 +5280,22 @@ picture has two clouds in it.
     (`lib/viewKeep.js`, registered by the scene). The browser's saved session
     is held meanwhile (`holdSession`), so a reload mid-tour brings back your
     ceiling, not the example.
-  - **The card:** "Step n of 34", a title, a line or two, a progress bar,
+  - **A ceiling of its own** ("create a false ceiling and use it for
+    walkthrough and whenever we are out of walkthrough that ceiling also is
+    gone"). The tour runs on the ceiling a fresh session opens on: 7500 ×
+    7000 mm at the room's height, nothing marked on it (`showTourCeiling`
+    in the store), framed by the camera. Your zone is set aside with the
+    rest (`ceilingOverride`, `_room`, `_roomKey`, and the marks), and comes
+    back when the tour ends, the camera where you had it, not re-framed.
+  - **The product view's step is never passed over.** Out of use the
+    product view tucks itself into the sidebar after 3 s. During the tour
+    the pointer is on the tour's card, so it tucked away, and coming back to
+    its step the tour found nothing there and skipped it: "i go at point 16,
+    then i go to 17 and 18 … then i go back at 16 and try to go forward it
+    jumps directly on 18". Now its step holds it out (`productView` in the
+    step's stage → `previewHold` in the store, read by `BuildPreview`), and
+    lets it go on the next.
+  - **The card:** "Step n of 33", a title, a line or two, a progress bar,
     Back and Next (Finish on the last). It sits beside what it lights, on the
     side asked for if it fits, and always in the window (`placeCard`).
   - **Keys:** → / Enter next, ← back, Esc ends it. They reach nothing behind

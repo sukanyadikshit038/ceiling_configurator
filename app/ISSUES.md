@@ -28927,6 +28927,213 @@ as it is turned.
   Missed: "length" always the x side, because every case was longer along x.
   A deeper-than-wide case was added; caught on the rerun.
 
+---
+
+## The person, on and off
+
+**Asked:** "add a button for human to be on and off".
+
+**Change:**
+- A person icon under Pan, in the view controls down the right of the 3D view
+  (`PersonButton`, `three/Scene.jsx`). It's lit while she's shown.
+- It flips `showPerson`, a view flag in the store like `showWalls`: on to
+  start, as she always was, and not in the document, the share link or the
+  session. Off, the scene doesn't draw `ScaleFigure` at all; on again, she
+  comes straight back (the scan is loaded once for the page).
+- Not in the top bar: it's full at 1024 and 1440 px, and the view controls are
+  where the other ways of looking (Home, Ortho, Pan) are.
+- The tour's view-controls step mentions it.
+
+**Checked:**
+- **`verify.mjs`:** 5 new checks (the flag, on to start, in no document; it
+  flips; the scene draws her only while on; the button under Pan, lit while
+  on; the tour), and the person check that quoted the scene line moved to the
+  new one.
+
+  6434 passed, 9 failed, the 9 known.
+- **Browser** (`personToggle.mjs`), by real clicks:
+  - At the start she's there and the button lit, 8 px under Pan.
+  - Clicked, she's gone from the scene and the button unlit ("Show the person
+    for scale").
+  - Clicked again, back.
+  - No page errors.
+- **Break test**, 4 faults, all caught: the scene ignoring the flag, off to
+  start, no button, the button not showing its state.
+
+---
+
+## The Arte grid tiles' names
+
+**Asked:** "these will be the names for arte grid tiles", on a photo of the
+catalogue page: ARTÉ GRID TILES — PAISLEY, ASTER, ORNATE, SCULPT, with the
+codes CT5-NC-01, CT3-NC-01 and CT6-NC-01 printed under the last three.
+
+**Change** (`PATTERN_LABELS`, `lib/tiles.js`):
+
+| Code | Was | Now | How matched |
+|---|---|---|---|
+| CT1 | Artwork | Paisley | its picture: the dark framed medallion is CT1-NC-01 |
+| CT5 | Floral | Aster | CT5-NC-01 under it |
+| CT3 | Heritage | Ornate | CT3-NC-01 under it |
+| CT6 | Embossed | Sculpt | CT6-NC-01 under it |
+
+- **Names only:** the folders, codes and files stay, and a saved CT5 tile
+  reads back as Aster. The range list, Arte's collection list, the editor, the
+  schedule and the sheet all read these labels.
+- **Elsewhere:** the tile preset "Floral feature" is "Aster feature" (its hint
+  too), and a comment in `TileFields.jsx`.
+- **Kept:** CT2 Arabic and CT4 Ornamental aren't on the page and keep their
+  names. The Embossed BAFFLE (a withdrawn baffle type) is a different thing
+  and is untouched. `catalog.js` still has an early placeholder `TILE_TYPES`
+  with "Heritage Tiles"; nothing imports it, and it was left alone.
+
+**Checked:**
+- **`verify.mjs`:** the Arte list and the presets list updated, and 3 new
+  checks: the four names and the two kept; a CT5 or CT6 tile reads back
+  under its new name, the files still there; the old names said nowhere in
+  the app.
+
+  6437 passed, 9 failed, the 9 known.
+- **Browser** (`arteNames.mjs`):
+  - The sidebar's Arte collection list reads Paisley, Arabic, Ornate,
+    Ornamental, Aster, Sculpt.
+  - The presets bar says "Aster feature".
+  - A placed Aster tile's editor says Aster and never Floral.
+  - No page errors.
+
+  The older `embossedBoards.mjs` suite still looks for "Embossed" in the list
+  and is out of date by this rename.
+
+---
+
+## The walkthrough: its own ceiling, and the product view step no longer skipped
+
+**Asked:** "in walkthrough i go at point 16, then i go to 17 and 18 then the
+product view closes then i go back at 16 and try to go forward i jumps
+directly on 18 mayb cause product view is closed and it doesnt open it
+automatically and also create a false ceiling and use it for walkthrough and
+whenever we are out of walkthrough that ceiling also is gone".
+
+**Why 16 went to 18:**
+- Step 17 is the product view. Out of use (the pointer and focus away from
+  the sidebar and the card) it rests: after `IDLE_MS`, 3 s, it fades and
+  tucks itself into the sidebar.
+- In the tour the pointer is on the tour's card, so by the time you came
+  back it had tucked away.
+- The tour passes over a step whose part of the screen isn't there to show
+  (`reachable`, opacity under 0.05), so 16 → Next skipped 17.
+
+**Change:**
+- **Held out on its step:** the product-view step's stage says `productView:
+  true`, and `stageTo` sets `previewHold` in the store from it on every step.
+  `BuildPreview` shows the card whatever its resting or folding say while
+  held, hides its tab, and when let go stays out its while before resting
+  again.
+- **The Fill step:** it pointed at the Fill buttons, hidden since "remove fill
+  the rest and whole ceiling buttons", so it was always passed over and the
+  count skipped a number. It's left out while they're hidden (`SHOW_FILL`,
+  moved from `ui/FillButtons.jsx` to `lib/catalog.js` so the walkthrough can
+  read it). 33 steps.
+- **The tour's own ceiling:**
+  - `showTourCeiling` in the store sets the zone a fresh session opens on:
+    `DEFAULT_ZONE`, 7.5 × 7 m, at the room's height, as `hydrate` makes it.
+    Nothing is marked on it; it is set straight, with no undo step; the
+    camera frames it.
+  - `setAside` puts it up after setting the user's aside. The user's zone is
+    among what is set aside now (`ceilingOverride`, `_room`, `_roomKey`, with
+    the marks and `previewHold`).
+  - `putBack` restores them with `viewHeld`, so the camera isn't re-framed to
+    the user's ceiling before `restoreView` puts it where the user had it.
+- The welcome card says the run is built "on a ceiling of its own".
+
+**Checked:**
+- **`verify.mjs`:**
+  - The product view's resting and tab checks, the step count and order, and
+    the Fill switch's home updated.
+  - New section, 6 checks:
+    - the tour's ceiling: 7.5 × 7, empty, unmarked, no undo, a 7500-cell grid;
+    - out of it, the user's 9 × 8 zone, set and mark back and the example
+      run gone;
+    - the zone set aside, set straight, the camera held on the way back;
+    - the product view held on its step and let go on the next;
+    - the Fill step gone while Fill is;
+    - the welcome text.
+
+  6443 passed, 9 failed, the 9 known.
+- **Browser** (`tourCeiling.mjs`), by clicks on the tour's own buttons:
+  - The user's 9 × 8 ceiling with 3 clouds and a marked square.
+  - The tour opens on 7.5 × 7, empty and unmarked, "Step 1 of 33".
+  - 16, then 17: the product view, still out after 4.5 s.
+  - 18; left 4.5 s, the product view rests.
+  - Back to 17 (out again), back to 16, then forward: 17, not 18.
+  - Esc: the user's 9 × 8, 3 sets, mark and camera back.
+  - Started again and walked to Finish: the same.
+  - No page errors.
+- **`tourBaffle.mjs`**, with its expectations brought up to date (sign-in
+  faked, VMT at 20, no Fill step): every step walked in order with none passed
+  over. Its one remaining failure counts six Backs to reach Series, one more
+  than there are now without the Fill step: a stale count.
+- **Break test**, 7 faults, all caught: the step not held, the hold ignored, no
+  tour ceiling, the zone not set aside, the Fill step back, the camera
+  re-framed on the way back, the tour's ceiling keeping the user's marks.
+
+---
+
+## The revised content: the walkthrough, the tooltips, the tips, the hardware note
+
+**Asked:** "these are the new wrtiteups for walkthrough, also, we have removed
+the buttons used in step 18, so just remove that step. start these changes and
+COMMIT and DEPLOY", with *Ceiling Configurator - Revised Content.docx* (read
+from Downloads; not kept in the repo).
+
+**Step 18** of the live tour was Fill, for the buttons hidden since "remove
+fill the rest and whole ceiling buttons". It went with the previous change
+(*The walkthrough: its own ceiling…*), so the tour is 33 steps.
+
+**Applied, as written:**
+- **The tour:** every step's title and text but the product view's, which the
+  document doesn't have.
+- **Tooltips:** Walls ("Show the room's floor and walls around the ceiling."),
+  Preview ("View-only mode: drag to turn the view."), Arrange, Copy link
+  ("Copy the link for sharing the preview."), Download ("Download a to-scale
+  plan with its materials list in multiple formats").
+- **Tips:** `g-marquee` (Group) and `f-shades` (the Fly's shades).
+- **The hardware note:** two lines in place of three.
+- **The View in detail window's line**, "Click any finish to select it.", for
+  the baffles' viewer and the viewer's default.
+
+**Kept to what the app does now**, where the document had it as it was:
+
+| Where | The document | Now |
+|---|---|---|
+| Step 30 (Measure) and Measure's tooltip | the gap to neighbours | the dotted box, its length and breadth |
+| Step 7 | VMT 25 mm HD | 20 mm HD |
+| Step 10 | "the Fill buttons below…" | the sentence left out; the buttons are gone |
+| Step 11 | "Number of fins" | "No. of baffles", as the field is now called |
+| Step 6 | "Linear" | "Standard", as its button says |
+| Step 33 | "from where you left" | "from this button": it starts again from the beginning |
+| Step 27 | — | one sentence for the person icon, which came after the document |
+
+**Left for the user** (the document's own questions): the naming of
+models, sets, runs and units; merging steps 24/25 and 26/27. "Hanging height"
+is the tour's title for the field still called Suspension height.
+
+**Checked:**
+- **`verify.mjs`:** 8 checks that quoted the old words moved to the new. A new
+  section, 6 checks: every step's title as the document has it; their words;
+  the lines kept to the app; the five tooltips (and Measure's); the two tips;
+  the hardware note and the viewer's line.
+
+  6449 passed, 9 failed, the 9 known.
+- **Browser** (`tourCopy.mjs`):
+  - All 33 cards walked, the new titles on screen.
+  - Every card inside the window, no text cut off.
+  - The last card's line.
+  - The five tooltips as read off the page.
+  - No page errors.
+
+  `tourCeiling.mjs` again: all passed.
+
 ## Process notes
 
 **`app/src` is not in version control.** Thirty-odd source files with no history

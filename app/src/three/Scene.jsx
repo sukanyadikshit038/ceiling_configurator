@@ -483,12 +483,41 @@ function Background() {
   return null
 }
 
+/** The person for scale, on or off — see ScaleFigure. A figure standing, as on a sign. */
+function PersonButton() {
+  const on = useStore((s) => s.showPerson)
+  const toggle = useStore((s) => s.toggle)
+  return (
+    <button
+      type="button"
+      data-view-person
+      onClick={() => toggle('showPerson')}
+      aria-pressed={on}
+      aria-label={on ? 'Hide the person for scale' : 'Show the person for scale'}
+      title={on
+        ? 'Person for scale (1700 mm) is shown. Click to hide her.'
+        : 'Show the person for scale (1700 mm), on the floor under the ceiling.'}
+      className={`pointer-events-auto flex h-8 w-8 items-center justify-center rounded-md border shadow-sm transition-colors ${
+        on
+          ? 'border-accent bg-accent text-on-accent'
+          : 'border-line bg-surface/90 text-txt-2 hover:border-accent hover:text-accent'
+      }`}
+    >
+      <svg viewBox="0 0 16 16" className="h-4 w-4" aria-hidden="true" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" strokeLinejoin="round">
+        <circle cx="8" cy="2.9" r="1.6" />
+        <path d="M5.2 6.6c0-.8.6-1.3 1.3-1.3h3c.7 0 1.3.5 1.3 1.3V10H9.6v4.6H6.4V10H5.2Z" />
+      </svg>
+    </button>
+  )
+}
+
 function Contents({ goal, onPick }) {
   const room = useStore((s) => s.room())
   const ortho = useStore((s) => s.ortho)
   const items = useStore((s) => s.items)
   const showRoom = useStore((s) => s.showRoom)
   const showWalls = useStore((s) => s.showWalls)
+  const showPerson = useStore((s) => s.showPerson)
   const size = useThree((st) => st.size)
   const g = useMemo(() => gridOf(room), [room])
   const { hideCeiling, hideFloor } = useShellHidden(room)
@@ -522,7 +551,7 @@ function Contents({ goal, onPick }) {
           : <ProceduralRoom room={room} visible={showRoom} hideCeiling={hideCeiling} hideFloor={hideFloor} />}
         {showWalls && <CutawayRoom room={room} />}
         {/* a person on the floor, for scale — see ScaleFigure */}
-        {SHOW_SCALE_FIGURE && <ScaleFigure room={room} />}
+        {SHOW_SCALE_FIGURE && showPerson && <ScaleFigure room={room} />}
         <CeilingGrid g={g} />
         {items.map((it) => {
           if (it.type === 'tiles') return <TileSet key={it.id} item={it} g={g} />
@@ -746,6 +775,10 @@ export default function Scene() {
         <path d="M11.5 6.2a1 1 0 0 1 2 0V9.5a5 5 0 0 1-5 5h-.6a4.4 4.4 0 0 1-3.6-1.9L2.2 9.6a1 1 0 0 1 1.6-1.2l1.7 1.9" />
       </svg>
     </button>
+    {/* THE PERSON, under Pan: "add a button for human to be on and off". The
+        person on the floor for scale (ScaleFigure), shown or not; lit while
+        shown, which is how the app opens. */}
+    {SHOW_SCALE_FIGURE && <PersonButton />}
     </div>
     </>
   )

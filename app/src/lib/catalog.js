@@ -1613,6 +1613,14 @@ export function finSchedule(p) {
   return out
 }
 
+/**
+ * The two Fill buttons, shown or not — HIDDEN, NOT DELETED: "remove fill the
+ * rest and whole ceiling buttons" (ui/FillButtons). Here rather than there so
+ * the walkthrough, which has no business importing a component, can leave out
+ * the step about them while they are away.
+ */
+export const SHOW_FILL = false
+
 /** Label for a baffle set, e.g. "Blade · Tapered". */
 export function baffleLabel(p) {
   if (p.model && !borrowsModel(p)) return p.modelName ?? p.model

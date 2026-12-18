@@ -1264,8 +1264,8 @@ export const PRESETS = [
   {
     key: 'tile-floral',
     type: 'tiles',
-    label: 'Floral feature',
-    hint: 'Floral Pattern 2 in whole sets of four, a 4 x 4 island over the middle',
+    label: 'Aster feature',
+    hint: 'Aster Pattern 2 in whole sets of four, a 4 x 4 island over the middle',
     product: () => tileBlock({
       grid: 15, gridColour: 'black', ttype: 'CT5', patternSet: 'CT5-NC-02', pattern: 'CT5-NC-02_1', cols: 4, rows: 4,
     }),

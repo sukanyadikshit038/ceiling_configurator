@@ -26,7 +26,7 @@ export const GENERAL_TIPS = Object.freeze([
   { id: 'g-copy', text: 'Ctrl+C copies the selected set; then click the ceiling to place the copy.' },
   { id: 'g-nudge', text: 'The arrow keys nudge the selected set; Esc lets it go.' },
   { id: 'g-undo', text: 'Ctrl+Z undoes any change, and Ctrl+R or Ctrl+Shift+Z redoes it.' },
-  { id: 'g-marquee', text: 'Drag to select boxes several sets at once; then Group makes them one, to move together.' },
+  { id: 'g-marquee', text: 'Drag a box around several sets to select them. Click Group to move them as one.' },
   { id: 'g-cube', text: 'The view cube turns the view to any side, and Home brings it back to eye level.' },
   { id: 'g-ortho', text: 'Ortho takes the perspective away, so sizes stay true however far away they are.' },
   { id: 'g-measure', text: 'Select one or more models and press Measure: a dotted box round them, with its length and breadth.' },
@@ -76,7 +76,7 @@ export const PRODUCT_TIPS = Object.freeze({
   ]),
   fly: Object.freeze([
     { id: 'f-statement', text: 'Statement Solution designs dress a Fly in textures. View in detail shows each from below.' },
-    { id: 'f-shades', text: 'A Fly comes in ten Designer Textile shades, all FB3: the same cloth as the baffles and clouds.' },
+    { id: 'f-shades', text: 'Fly comes in ten Designer Textile shades, in the same FB3 fabric as our baffles and clouds.' },
     { id: 'f-wings', text: 'Once placed, any wing can have its own fabric: in the Fly’s editor, or with the paint bucket.' },
     { id: 'f-felt', text: 'A Fly’s wings overlap, so it holds more felt than the rectangle it sits in.' },
     { id: 'f-keep', text: 'A placed Statement Solution design keeps its textures. Move it, turn it, or swap it for another design.' },

@@ -1002,6 +1002,15 @@ export const useStore = create((set, get) => ({
   // The cutaway room — a floor and the walls that face you — around the
   // ceiling zone. A view setting, not part of the document. See CutawayRoom.
   showWalls: false,
+  // The product view held out, whatever its resting and folding say — while
+  // the walkthrough is on its step (lib/walkthroughStage). Out of use it
+  // tucks itself into the sidebar, and the tour, whose card the pointer is
+  // on, would then find nothing there and pass the step over. A view flag.
+  previewHold: false,
+  // The person on the floor for scale (three/ScaleFigure), on or off — "add a
+  // button for human to be on and off": the person icon under Pan. On to start,
+  // as it always was. A view setting, not part of the document.
+  showPerson: true,
   // Orthographic projection instead of perspective — the Ortho button under
   // Home. A view setting, not part of the document.
   ortho: false,
@@ -1082,6 +1091,22 @@ export const useStore = create((set, get) => ({
    * It opens on DEFAULT_ZONE rather than on the room's own ceiling, keeping
    * only the room's height — see DEFAULT_ZONE.
    */
+  /**
+   * THE WALKTHROUGH'S OWN CEILING: "create a false ceiling and use it for
+   * walkthrough and whenever we are out of walkthrough that ceiling also is
+   * gone". The zone a fresh session opens on — DEFAULT_ZONE, at the room's
+   * own height, as hydrate() makes it — with nothing marked on it. Set
+   * straight: no undo step, no sets to keep (the tour clears them first), and
+   * the camera framing it. lib/walkthroughStage sets the user's own zone aside
+   * before and puts it back after.
+   */
+  showTourCeiling() {
+    const roomId = get().roomId
+    const zone = clampZone({ ...DEFAULT_ZONE, h: roomZone(getRoom(roomId))?.h ?? CEILING_LIMITS.h.min })
+    set({ ceilingOverride: zone, _room: effectiveRoom(roomId, zone), _roomKey: roomKey(roomId, zone), obstructions: [], viewHeld: false })
+    return zone
+  },
+
   hydrate() {
     const room = ROOMS[0]
     if (!room) return false

@@ -91,6 +91,10 @@ export default function BuildPreview() {
   const strip = useStore((s) => s.presetStrip)
   // The start screen or the sign-in box over everything: nothing to work on yet.
   const behind = useStore((s) => !!s.landing || s.signIn != null)
+  // HELD OUT by the walkthrough on its step (previewHold in the store): the
+  // pointer is on the tour's card, not here, so it would otherwise rest and
+  // tuck itself away — and the tour, finding it gone, passed its step over.
+  const held = useStore((s) => s.previewHold)
   // Folded by hand: in, until the set next changes. Not written down.
   const [folded, setFolded] = useState(false)
   // Pulled out again, it comes out awake, however long it was folded.
@@ -150,6 +154,9 @@ export default function BuildPreview() {
     if (wasAway.current && !now) wake()
     wasAway.current = now
   }, [away, behind]) // eslint-disable-line react-hooks/exhaustive-deps
+  // Let go by the walkthrough, it stays out its while before resting, as if
+  // just used, rather than vanishing the moment the tour moves on.
+  useEffect(() => { if (held) { setFolded(false); wake() } }, [held]) // eslint-disable-line react-hooks/exhaustive-deps
 
   const box = useRef(null)
   const [at, setAt] = useState({ top: 176, canvasH: 800 })
@@ -193,9 +200,9 @@ export default function BuildPreview() {
 
   // Out of the sidebar, or tucked back into it: the card when open and in
   // use, the tab when folded or resting, neither while away.
-  const resting = !folded && !awake
-  const shown = !away && !folded && awake
-  const tab = !away && (folded || resting)
+  const resting = !held && !folded && !awake
+  const shown = !away && (held || (!folded && awake))
+  const tab = !away && !held && (folded || resting)
   return (
     // The box it slides in: from the canvas's left edge, clipping there, with
     // room on the right and below for the card's shadow. Clicks pass through
