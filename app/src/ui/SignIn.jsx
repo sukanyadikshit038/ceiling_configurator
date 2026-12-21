@@ -16,8 +16,13 @@
 // form as if pressed again.
 //
 // One form that does both jobs, because sign up and log in ask for exactly the
-// same two things and a person arriving does not yet know which one they are.
-// A link swaps the verb; nothing else about the form changes.
+// same thing and a person arriving does not yet know which one they are. A
+// link swaps the verb; nothing else about the form changes.
+//
+// THE EMAIL ALONE: "remove the password from login signup" (21 December), as
+// the wall configurator's sign-in is. Creating an account for an address that
+// has one signs in (server/auth.mjs); only a new account has the walkthrough
+// due (`created`).
 //
 // It is deliberately plain. The useful properties are that it says what went
 // wrong, does not lose what was typed, and cannot be submitted twice by an
@@ -29,8 +34,6 @@ import { useStore } from '../lib/store.js'
 import { logIn, signUp, auth } from '../lib/auth.js'
 import { markTourDue } from '../lib/walkthrough.js'
 import { Button, Note } from './bits.jsx'
-
-const MIN_PASSWORD = 8
 
 /** `required`: the door — nothing closes it but signing in. */
 export default function SignIn({ required = false }) {
@@ -46,7 +49,6 @@ export default function SignIn({ required = false }) {
   const close = required ? () => {} : closeBox
   const [mode, setMode] = useState('in')      // 'in' | 'up'
   const [email, setEmail] = useState('')
-  const [password, setPassword] = useState('')
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState(null)
 
@@ -68,20 +70,13 @@ export default function SignIn({ required = false }) {
     e.preventDefault()
     if (busy) return
     setError(null)
-    // Checked here as well as on the server — not INSTEAD of: this one saves a
-    // round trip and can point at the field, the server's is the one that
-    // decides. See server/auth.mjs.
-    if (joining && password.length < MIN_PASSWORD) {
-      setError(`Password must be at least ${MIN_PASSWORD} characters.`)
-      return
-    }
     setBusy(true)
-    const out = joining ? await signUp(email, password) : await logIn(email, password)
+    const out = joining ? await signUp(email) : await logIn(email)
     setBusy(false)
     if (!out.ok) { setError(out.error); return }
     // A new account: the walkthrough is due, and starts by itself once the
-    // configurator is in front of them (App).
-    if (joining) markTourDue(auth().user?.id)
+    // configurator is in front of them (App). Not for an address that had one.
+    if (out.created) markTourDue(auth().user?.id)
     // Signed in: the box goes (the door with it, signed in), and what asked
     // for it carries on.
     const then = ask?.then
@@ -156,24 +151,6 @@ export default function SignIn({ required = false }) {
           />
         </label>
 
-        <label className="block">
-          <span className="mb-1.5 block text-[11px] font-medium text-txt-2">Password</span>
-          <input
-            type="password"
-            // NEW-PASSWORD ON SIGN-UP, so a password manager offers to make one
-            // rather than filling in the password for some other site.
-            autoComplete={joining ? 'new-password' : 'current-password'}
-            required minLength={joining ? MIN_PASSWORD : undefined}
-            value={password} onChange={(e) => setPassword(e.target.value)}
-            className={field}
-          />
-          {joining && (
-            <span className="mt-1 block text-[11px] text-txt-3">
-              At least {MIN_PASSWORD} characters.
-            </span>
-          )}
-        </label>
-
         {error && <Note tone="warn">{error}</Note>}
         {required && !error && auth().offline && (
           <Note tone="warn">The configurator&apos;s server can&apos;t be reached just now. Try again in a moment.</Note>
@@ -183,7 +160,7 @@ export default function SignIn({ required = false }) {
           {busy ? 'Just a moment…' : joining ? 'Create account' : 'Sign in'}
         </Button>
 
-        {/* The password survives the swap. Somebody who typed one and then
+        {/* The email survives the swap. Somebody who typed it and then
             realised they are new should not have to type it again. */}
         <button
           type="button"

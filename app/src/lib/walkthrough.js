@@ -56,7 +56,7 @@ export const WALKTHROUGH_STEPS = Object.freeze([
     id: 'welcome',
     stage: { answers: 0 },
     title: 'A quick tour',
-    body: 'Create a baffle ceiling step by step. Your own design is set aside and returns exactly as it was when the tour ends. Use Next and Back, or the arrow keys. Use Esc to exit.',
+    body: 'Create an acoustically designed baffle ceiling with UniVicoustic, step by step. Use Next, Back or arrow keys through the tour. Esc exits.',
   },
   {
     id: 'product',
@@ -96,7 +96,7 @@ export const WALKTHROUGH_STEPS = Object.freeze([
     place: 'right',
     stage: { answers: 2, field: 'Shape' },
     title: 'Shape',
-    body: 'Standard fins are straight. Tapered and Flow are deeper at one end, and can alternate for a mirrored pattern. For the tour, we’re choosing Standard.',
+    body: 'Linear fins are straight. Tapered and Flow are deeper at one end, and can alternate for a mirrored pattern. For the tour, we’re choosing Linear.',
   },
   {
     id: 'thickness',
@@ -144,7 +144,7 @@ export const WALKTHROUGH_STEPS = Object.freeze([
     place: 'right',
     stage: { answers: 6, field: 'Baffle spacing' },
     title: 'Spacing',
-    body: 'The gap between fins, edge to edge. Choose 50, 100, 150 or 200 mm, or type your own in 5 mm steps. We’ll pick 100 mm.',
+    body: 'The gap between fins are considered from edge to edge. Choose 50, 100, 150 or 200 mm, or type your own. We’ll pick 100 mm.',
   },
   {
     id: 'series',
@@ -185,8 +185,10 @@ export const WALKTHROUGH_STEPS = Object.freeze([
     // held out while this step is up (previewHold): out of use it tucks
     // itself away, and the step was passed over coming back to it
     stage: { answers: ALL, productView: true },
-    title: 'The product view',
-    body: 'The baffle set you have built, before you place it: drag it to turn it, with its suspension ruled beside it. Its arrow folds it away.',
+    title: 'Product view',
+    // "Preview your run before placing it" as written; a baffle set, as the
+    // baffle section says everywhere ("call it a 'baffle set'")
+    body: 'Preview your baffle set before placing it. Drag to turn it.',
   },
   // Only while the Fill buttons are shown (SHOW_FILL): hidden, the step was
   // always passed over, and the count jumped a number there.

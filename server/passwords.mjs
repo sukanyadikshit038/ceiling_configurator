@@ -1,5 +1,9 @@
 // Turning a password into something safe to store.
 //
+// NOT USED SINCE 21 DECEMBER 2026: sign-in takes an email alone ("remove the
+// password from login signup", auth.mjs). Kept for the hashes already in the
+// users table, should passwords come back.
+//
 // ---------------------------------------------------------------------------
 // WHY SCRYPT AND NOT A HASH
 // ---------------------------------------------------------------------------

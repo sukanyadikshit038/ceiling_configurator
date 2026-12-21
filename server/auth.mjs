@@ -4,9 +4,17 @@
 // front end: these are the rules, and rules that need a running socket to
 // check are rules nobody checks. Every function here takes the database and
 // returns a plain result, so verify.mjs drives them directly.
+//
+// NO PASSWORD (21 December 2026): "remove the password from login signup". An
+// account is its email address, as on the wall configurator's sign-in: typing
+// the address signs in as it. NOTHING PROVES THE ADDRESS IS THE VISITOR'S —
+// no mail is sent from here — so anybody who knows an address can open that
+// account and its drafts. An emailed code is the way to close that, and needs
+// a mail service this server does not have. Passwords set before stay in the
+// table, unread (passwords.mjs is kept for them); an account made now stores
+// none ('').
 
 import { randomBytes } from 'node:crypto'
-import { hashPassword, verifyPassword, burnTime, MIN_PASSWORD } from './passwords.mjs'
 import {
   createSession, createUser, deleteSession, findUserByEmail,
   normaliseEmail, publicUser, userForToken,
@@ -29,44 +37,41 @@ export const newToken = () => randomBytes(32).toString('base64url')
 
 const fail = (error) => ({ ok: false, error })
 
-export async function signUp(db, { email, password }) {
+/**
+ * An account from an address. `created` says whether it is new: a new one has
+ * the walkthrough due (the app marks it).
+ *
+ * AN ADDRESS THAT HAS ONE ALREADY IS SIGNED IN, not refused. Both forms ask
+ * for the same one thing now, and "that email already has an account" would
+ * only send them to the other form to type it again.
+ */
+export async function signUp(db, { email }) {
   const addr = normaliseEmail(email)
   if (!validEmail(addr)) return fail('That does not look like an email address.')
-  if (typeof password !== 'string' || password.length < MIN_PASSWORD) {
-    return fail(`Password must be at least ${MIN_PASSWORD} characters.`)
-  }
-  // SAYS SO PLAINLY. Hiding it is the advice for a login, where the point is
-  // not to confirm who has an account — but a sign-up form cannot hide it: the
-  // address either gets an account or it does not, and "something went wrong"
-  // for a colleague who already registered is a support call, not security.
-  if (findUserByEmail(db, addr)) return fail('That email already has an account.')
-
-  const user = createUser(db, { email: addr, password: await hashPassword(password) })
-  const token = newToken()
-  createSession(db, user.id, token)
-  return { ok: true, user: publicUser(user), token }
+  const had = findUserByEmail(db, addr)
+  return start(db, had ?? createUser(db, { email: addr, password: '' }), !had)
 }
 
 /**
- * ONE ANSWER FOR BOTH FAILURES, and the same work done either way.
+ * Signed in as the address, if it has an account.
  *
- * A different message for "no such account" hands over a list of who has one.
- * The same message with a faster answer hands over the same list to anybody
- * holding a stopwatch — which is what burnTime is for.
+ * SAID PLAINLY when it has none. With a password, one answer for "no account"
+ * and "wrong password" kept the list of accounts private; with only an
+ * address, typing it already shows whether it has one (it gets in), so a
+ * vaguer message would hide nothing and only confuse.
  */
-export async function logIn(db, { email, password }) {
-  const wrong = fail('Email or password is wrong.')
+export async function logIn(db, { email }) {
   const addr = normaliseEmail(email)
+  if (!validEmail(addr)) return fail('That does not look like an email address.')
   const user = findUserByEmail(db, addr)
-  if (!user) {
-    await burnTime(typeof password === 'string' ? password : '')
-    return wrong
-  }
-  if (!(await verifyPassword(password, user.password))) return wrong
+  if (!user) return fail('No account with that email. Create one instead.')
+  return start(db, user, false)
+}
 
+function start(db, user, created) {
   const token = newToken()
   createSession(db, user.id, token)
-  return { ok: true, user: publicUser(user), token }
+  return { ok: true, user: publicUser(user), token, created }
 }
 
 /** Ends THIS session, not every session the account has. */

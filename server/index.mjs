@@ -4,8 +4,10 @@
 // dependency tree to parse a body and read a header, and this file is shorter
 // than the explanation of why it is not here.
 //
-//   POST /api/auth/signup   { email, password }  -> { user }
-//   POST /api/auth/login    { email, password }  -> { user }
+//   POST /api/auth/signup   { email }            -> { user, created }
+//   POST /api/auth/login    { email }            -> { user, created: false }
+//        no password since 21 December ("remove the password from login
+//        signup"); a password sent by an older page is ignored — auth.mjs
 //   POST /api/auth/logout                        -> { ok }
 //   GET  /api/auth/me                            -> { user } or 401
 //
@@ -68,7 +70,7 @@ const PORT = API_PORT
 const COOKIE = 'univ_session'
 // Set in production only, from SSM / Secrets Manager — never in git. See edge.mjs.
 const ORIGIN_SECRET = process.env.ORIGIN_SECRET ?? ''
-const MAX_BODY = 4 * 1024          // an email and a password; anything more is not one
+const MAX_BODY = 4 * 1024          // an email (a password, from an older page); anything more is not one
 const SECURE = process.env.SECURE_COOKIES !== '0'
   && process.env.NODE_ENV === 'production'
 
@@ -153,9 +155,9 @@ const OLD_COOKIE_PATH = '/'
 // SLOWING DOWN GUESSES
 // ---------------------------------------------------------------------------
 //
-// scrypt makes one attempt expensive for the SERVER as well as the attacker,
-// so an unthrottled login endpoint is a way to spend this machine's CPU as
-// well as a way to guess passwords. Per address and per IP, in memory: a
+// With no password (auth.mjs) there is nothing to guess but which addresses
+// have accounts, and the limit still slows that and keeps a script from
+// making sessions as fast as it can ask. Per address and per IP, in memory: a
 // restart forgets it, which is the honest limit of a single process and worth
 // naming rather than pretending otherwise.
 const ATTEMPTS = new Map()
@@ -210,7 +212,7 @@ const server = http.createServer(async (req, res) => {
       if (!out.ok) return send(res, 400, { error: out.error })
       // A success is not an attempt worth counting against the next one.
       ATTEMPTS.delete(key)
-      return send(res, 200, { user: out.user }, { 'set-cookie': [setCookie(out.token), clearCookie(OLD_COOKIE_PATH)] })
+      return send(res, 200, { user: out.user, created: out.created }, { 'set-cookie': [setCookie(out.token), clearCookie(OLD_COOKIE_PATH)] })
     }
 
     // --- drafts ------------------------------------------------------------

@@ -10416,6 +10416,8 @@ section('ACCOUNTS — sign up, sign in, and which of the two roles')
   const db = openDb(':memory:')
 
   // --- nothing about a password is invented -------------------------------
+  // (unused since 21 December — sign-in is the address alone — and kept for
+  // the hashes already stored; the NO PASSWORD checks are further down)
   const pw = codeOf(fs.readFileSync('../server/passwords.mjs', 'utf8'))
   ok('passwords go through scrypt, not a hash',
     /const derive = promisify\(scrypt\)/.test(pw)
@@ -10439,8 +10441,10 @@ section('ACCOUNTS — sign up, sign in, and which of the two roles')
   ok('and is a plain user', user.user.role === 'user', user.user?.role)
   // One address, one account, however it is typed.
   ok('the address is stored one way', user.user.email === 'someone@example.com', user.user?.email)
-  ok('so a stray capital is not a second account',
-    !(await signUp(db, { email: 'SOMEONE@EXAMPLE.COM', password: 'another one!' })).ok)
+  const again = await signUp(db, { email: 'SOMEONE@EXAMPLE.COM' })
+  ok('so a stray capital is not a second account: it signs in to the first',
+    again.ok && again.user.id === user.user.id && again.created === false && user.created === true
+    && db.prepare('SELECT COUNT(*) AS n FROM users WHERE email = ?').get('someone@example.com').n === 1, JSON.stringify(again))
 
   const admin = await signUp(db, { email: 'varun.s@united-group.in', password: 'a good password' })
   ok('the named address is an admin', admin.user?.role === 'admin', admin.user?.role)
@@ -10455,28 +10459,29 @@ section('ACCOUNTS — sign up, sign in, and which of the two roles')
     findUserByEmail(db2, 'varun.s@united-group.in').role === 'admin')
 
   // --- what a sign-up refuses ---------------------------------------------
-  ok('a password shorter than the minimum is refused',
-    !(await signUp(db, { email: 'a@b.co', password: 'short' })).ok)
-  ok('and something that is not an address',
-    !(await signUp(db, { email: 'not an email', password: 'a good password' })).ok)
+  ok('something that is not an address is refused',
+    !(await signUp(db, { email: 'not an email' })).ok && !(await logIn(db, { email: 'not an email' })).ok)
   // Open sign-up: any domain, as asked.
   ok('but any domain may sign up',
     (await signUp(db, { email: 'outside@elsewhere.org', password: 'a good password' })).ok)
 
-  // --- logging in ----------------------------------------------------------
-  const wrong = await logIn(db, { email: 'someone@example.com', password: 'not it' })
-  const nobody = await logIn(db, { email: 'nobody@example.com', password: 'not it' })
-  ok('a wrong password does not get in', !wrong.ok)
-  // ONE ANSWER FOR BOTH, or the form is a way to find out who has an account.
-  ok('and says exactly what an unknown address says',
-    wrong.error === nobody.error, `${wrong.error} / ${nobody.error}`)
+  // --- logging in: THE ADDRESS ALONE ---------------------------------------
+  // "remove the password from login signup" (21 December): an account is its
+  // address, as on the wall configurator's sign-in.
+  const nobody = await logIn(db, { email: 'nobody@example.com' })
+  ok('an address with no account does not get in, and is told to make one',
+    !nobody.ok && nobody.error === 'No account with that email. Create one instead.', nobody.error)
+  ok('  nor is one made by signing in (a typo is not an account)', findUserByEmail(db, 'nobody@example.com') == null)
 
-  const inSession = await logIn(db, { email: 'someone@example.com', password: 'a good password' })
-  ok('the right password gets in', inSession.ok)
+  const inSession = await logIn(db, { email: 'someone@example.com' })
+  ok('the address alone gets in — any password sent by an older page ignored',
+    inSession.ok && inSession.created === false && (await logIn(db, { email: 'someone@example.com', password: 'whatever' })).ok)
+  ok('  an account made now stores no password; one made before keeps its hash, unread',
+    findUserByEmail(db, 'someone@example.com').password === '')
   ok('and the token says who it is',
     whoAmI(db, inSession.token)?.email === 'someone@example.com')
   // The hash never leaves the server, not even to the account that owns it.
-  ok('the password never reaches the browser',
+  ok('nothing of a password reaches the browser',
     whoAmI(db, inSession.token).password === undefined
     && JSON.stringify(whoAmI(db, inSession.token)).includes('scrypt') === false)
 
@@ -10486,7 +10491,7 @@ section('ACCOUNTS — sign up, sign in, and which of the two roles')
 
   // A SESSION IS A ROW, not a signed claim — which is what makes signing out
   // actually end it rather than ask the holder to stop using it.
-  const expiring = await logIn(db, { email: 'someone@example.com', password: 'a good password' })
+  const expiring = await logIn(db, { email: 'someone@example.com' })
   db.prepare('UPDATE sessions SET expires_at = ? WHERE token = ?')
     .run(new Date(Date.now() - 1000).toISOString(), expiring.token)
   ok('an expired session is nobody, without waiting to be swept',
@@ -10504,7 +10509,7 @@ section('ACCOUNTS — sign up, sign in, and which of the two roles')
   ok('with a ceiling on how much a request may push',
     /function readBody\(req, max = MAX_BODY\)/.test(server) && /if \(size > max\)/.test(server),
     'a POST can hold the process open')
-  ok('and a limit on how often a password may be guessed',
+  ok('and a limit on how often an address may be tried',
     /MAX_TRIES/.test(server) && /if \(throttled\(key\)\)/.test(server),
     'the throttle is defined and never consulted')
 
@@ -14291,10 +14296,10 @@ section('VMT ON BLADE’S MODELS, PLAIN — THE WHITE TOP EDGE IS BLADE’S')
   // ---- named and ordered as a VMT
   ok('its finish is the catalogue\'s, never the file\'s',
     JSON.stringify(C.finFinish(std, 0)) === '{"family":"wood-classic","colour":"WD-NC-13"}')
-  ok('labelled VMT, by shape', C.baffleLabel(std) === 'VMT Baffles (with edge band) · Standard', C.baffleLabel(std))
+  ok('labelled VMT, by shape', C.baffleLabel(std) === 'VMT Baffles (with edge band) · Linear', C.baffleLabel(std))
   const sched = buildSchedule([{ id: 'v', type: 'baffles', cell: [0, 0], params: std }]).rows
   ok('and ordered as one: VMT · Standard, 40 x 2400, its own finish',
-    sched.length === 1 && sched[0].name === 'VMT Baffles (with edge band) · Standard' && sched[0].qty === std.count
+    sched.length === 1 && sched[0].name === 'VMT Baffles (with edge band) · Linear' && sched[0].qty === std.count
     && sched[0].thickness === 40 && sched[0].lengthMm === 2400 && sched[0].family === 'wood-classic' && !sched[0].model,
     JSON.stringify(sched[0]))
 
@@ -27729,7 +27734,7 @@ section('THE DOOR: SIGN IN OR SIGN UP TO USE IT; A NEW ACCOUNT SHOWN ROUND')
   const mine = WT.tourDueFor('u1'), theirs = WT.tourDueFor('u2')
   WT.clearTourDue()
   ok('an account made here marks the walkthrough due — for that account, in this browser — until it has started',
-    !none && mine && !theirs && !WT.tourDueFor('u1') && /if \(joining\) markTourDue\(auth\(\)\.user\?\.id\)/.test(box))
+    !none && mine && !theirs && !WT.tourDueFor('u1') && /if \(out\.created\) markTourDue\(auth\(\)\.user\?\.id\)/.test(box))
   ok('  it starts by itself once the configurator is in front of them — signed in, past the product screen, no box up — and is then no longer due',
     /if \(door \|\| landing \|\| signingIn\) return undefined\s*if \(!tourDueFor\(auth\(\)\.user\?\.id\)\) return undefined/.test(app)
     && /if \(useWalkthrough\.getState\(\)\.open\) return\s*clearTourDue\(\)\s*useWalkthrough\.getState\(\)\.start\(\)/.test(app)
@@ -28588,8 +28593,9 @@ section('THE WALKTHROUGH\'S OWN CEILING; ITS PRODUCT VIEW STEP NOT PASSED OVER')
     && WT.WALKTHROUGH_STEPS.filter((x) => x.stage?.productView).length === 1)
   ok('  its Fill step gone while the Fill buttons are, so no step is passed over and no number skipped',
     !WT.WALKTHROUGH_STEPS.some((x) => x.id === 'fill') && /\.\.\.\(SHOW_FILL \? \[\{\s*id: 'fill'/.test(codeOf(fs.readFileSync('src/lib/walkthrough.js', 'utf8'))))
-  // (the welcome is the revised content's since: "Your own design is set aside …")
-  ok('  and the welcome says the user\'s own design is set aside and comes back', /Your own design is set aside and returns exactly as it was when the tour ends\./.test(WT.WALKTHROUGH_STEPS[0].body))
+  // (the welcome said so until 21 December; its copy since says nothing of it,
+  // and the tour still sets the design aside — the checks above)
+  ok('  and the welcome says how to get through the tour: Next, Back, the arrow keys, Esc', /Use Next, Back or arrow keys through the tour\. Esc exits\./.test(WT.WALKTHROUGH_STEPS[0].body))
   reset()
 }
 
@@ -28608,7 +28614,7 @@ section('THE REVISED CONTENT — THE TOUR, THE TOOLTIPS, THE TIPS, THE HARDWARE 
     welcome: 'A quick tour', product: 'Choose a product', ceiling: 'Set your ceiling size', form: 'Answer a few choices',
     type: 'Baffle type', shape: 'Shape', thickness: 'Thickness', length: 'Baffle length', height: 'Baffle height',
     direction: 'Direction', fins: 'No. of baffles', spacing: 'Spacing', series: 'Series', colour: 'Colour', viewer: 'View in detail',
-    suspension: 'Hanging height', 'product-view': 'The product view', place: 'Place a baffle set', placed: 'Your baffle set is placed',
+    suspension: 'Hanging height', 'product-view': 'Product view', place: 'Place a baffle set', placed: 'Your baffle set is placed',
     hover: 'Edit any baffle set', editor: 'The baffle set editor', 'editor-actions': 'Rotate, Duplicate, Delete', 'edit-finish': 'Finish',
     'edit-dimensions': 'Size and layout', schedule: 'Schedule / BOM', done: 'Done', 'view-controls': 'Move around',
     bom: 'Running totals', presets: 'Layouts', 'view-buttons': 'Measure, Preview, Walls', edit: 'Undo, tidy, start over',
@@ -28618,14 +28624,14 @@ section('THE REVISED CONTENT — THE TOUR, THE TOOLTIPS, THE TIPS, THE HARDWARE 
   ok('every step titled as the document has it (the product view, not in it, as it was; the count as the field says it)',
     off.length === 0 && Object.keys(titles).length === WT.WALKTHROUGH_STEPS.length, JSON.stringify(off))
   ok('  and worded as it has them',
-    by.welcome.body.startsWith('Create a baffle ceiling step by step.') && by.product.body.startsWith('Pick Baffles, Clouds, Fly, Pebble or Ceiling Tiles.')
+    by.welcome.body.startsWith('Create an acoustically designed baffle ceiling with UniVicoustic, step by step.') && by.product.body.startsWith('Pick Baffles, Clouds, Fly, Pebble or Ceiling Tiles.')
     && by.place.body === 'Click anywhere on the ceiling to add a baffle set. Drag to select the area. We’ll place one in the middle.'
     && by.schedule.body === 'The bill of materials (BOM) for this baffle set: items, quantities, fin count and total baffle length.'
     && by.viewer.body === 'Click any finish to select it.' && by.suspension.body.startsWith('Distance from the ceiling slab down to the top of the fins'))
   ok('  where the document had the app as it was, the line says what it does now',
     /Measure draws a dotted box round what is selected, with its length and breadth\. Preview is a view-only mode\. Walls adds the room around the ceiling\./.test(by['view-buttons'].body)
     && /20 mm HD/.test(by.thickness.body) && !/Fill/.test(by.direction.body) && /number of baffles/.test(by.fins.body)
-    && /Standard/.test(by.shape.body) && !/Linear/.test(by.shape.body) && /from this button\./.test(by.again.body) && !/where you left/.test(by.again.body))
+    && /Linear/.test(by.shape.body) && !/Standard/.test(by.shape.body) && /from this button\./.test(by.again.body) && !/where you left/.test(by.again.body))
   const bar = codeOf(fs.readFileSync('src/ui/TopBar.jsx', 'utf8'))
   ok('the tooltips: Walls, Preview, Arrange, Copy link, Download — Measure\'s kept to the box it draws',
     /title="Show the room's floor and walls around the ceiling\."/.test(bar) && /title="View-only mode: drag to turn the view\."/.test(bar)
@@ -28671,6 +28677,56 @@ section('A BAFFLE SET, NOT A RUN — ON SCREEN')
   ok('  the length of baffle is "Total baffle length" in the totals, the Schedule and the sheet',
     /<Total label="Total baffle length"/.test(codeOf(fs.readFileSync('src/ui/BomTiles.jsx', 'utf8'))) && /<Stat label="Total baffle length"/.test(codeOf(fs.readFileSync('src/ui/Schedule.jsx', 'utf8')))
     && /\['Total baffle length', content\.totals\.run\]/.test(codeOf(fs.readFileSync('src/lib/sheet.js', 'utf8'))))
+}
+
+// ---------------------------------------------------------------------------
+section('THE TOUR\'S STEPS 1, 6, 12 AND 17 AS WRITTEN; THE STRAIGHT FIN IS "LINEAR"')
+{
+  // Pasted as "these should be the content for steps": step 1, 6, 12 and 17.
+  // Step 17's "run" is a baffle set (the baffle section's rule, confirmed),
+  // and the shape button is renamed Linear to match step 6 ("Rename to Linear").
+  const WT = await import('../src/lib/walkthrough.js')
+  const steps = WT.WALKTHROUGH_STEPS
+  const n = (k) => steps[k - 1]
+  ok('step 1: "A quick tour" — create an acoustically designed baffle ceiling, Next, Back, arrow keys, Esc',
+    n(1).id === 'welcome' && n(1).title === 'A quick tour'
+    && n(1).body === 'Create an acoustically designed baffle ceiling with UniVicoustic, step by step. Use Next, Back or arrow keys through the tour. Esc exits.', n(1).body)
+  ok('step 6: "Shape" — Linear fins are straight; the tour chooses Linear',
+    n(6).id === 'shape' && n(6).title === 'Shape'
+    && n(6).body === 'Linear fins are straight. Tapered and Flow are deeper at one end, and can alternate for a mirrored pattern. For the tour, we’re choosing Linear.', n(6).body)
+  ok('step 12: "Spacing" — edge to edge, 50 to 200 mm or your own; 100 mm',
+    n(12).id === 'spacing' && n(12).title === 'Spacing'
+    && n(12).body === 'The gap between fins are considered from edge to edge. Choose 50, 100, 150 or 200 mm, or type your own. We’ll pick 100 mm.', n(12).body)
+  ok('step 17: "Product view" — preview your baffle set before placing it',
+    n(17).id === 'product-view' && n(17).title === 'Product view' && n(17).body === 'Preview your baffle set before placing it. Drag to turn it.', n(17).body)
+  const C = await import('../src/lib/catalog.js')
+  const types = Object.values(C.BAFFLE_TYPES ?? {}).filter((t) => t.shapes?.standard)
+  ok('the straight fin\'s button reads Linear on every baffle type that has it, its key still "standard"',
+    types.length >= 2 && types.every((t) => t.shapes.standard.label === 'Linear') && !types.some((t) => Object.values(t.shapes).some((s) => s.label === 'Standard')),
+    JSON.stringify(types.map((t) => t.shapes.standard.label)))
+  ok('  and the form\'s help says Linear', /help="Linear — constant depth\./.test(fs.readFileSync('src/ui/BaffleFields.jsx', 'utf8')))
+  const wt = codeOf(fs.readFileSync('src/lib/walkthrough.js', 'utf8'))
+  ok('  the tour still picks it (by its key) and 100 mm, as steps 6 and 12 say', /\{ shape: 'standard' \}/.test(wt) && /\{ spacing: 100 \}/.test(wt))
+}
+
+// ---------------------------------------------------------------------------
+section('NO PASSWORD — SIGN IN AND SIGN UP WITH THE EMAIL ALONE')
+{
+  // Asked for: "remove the password from login signup". As the wall
+  // configurator's sign-in: the address is the account. (The rules are in
+  // ACCOUNTS above; this is the form, the client and the route.)
+  const box = codeOf(fs.readFileSync('src/ui/SignIn.jsx', 'utf8'))
+  const client = codeOf(fs.readFileSync('src/lib/auth.js', 'utf8'))
+  const server = codeOf(fs.readFileSync('../server/index.mjs', 'utf8'))
+  const rules = codeOf(fs.readFileSync('../server/auth.mjs', 'utf8'))
+  ok('the box asks for an email and nothing else: no password field, no minimum, one input',
+    !/type="password"/.test(box) && !/MIN_PASSWORD/.test(box) && !/setPassword/.test(box)
+    && (box.match(/<input/g) ?? []).length === 1 && /type="email" autoComplete="email" required autoFocus/.test(box))
+  ok('  and sends only it, both ways', /export async function signUp\(email\) \{/.test(client) && /export async function logIn\(email\) \{/.test(client)
+    && (client.match(/body: \{ email \}/g) ?? []).length === 2 && !/password/.test(client))
+  ok('  a new account has the walkthrough due; an address that had one does not', /if \(out\.created\) markTourDue/.test(box)
+    && /return \{ ok: true, created: out\.created === true \}/.test(client) && /send\(res, 200, \{ user: out\.user, created: out\.created \}/.test(server))
+  ok('  the server\'s rules read no password, and hash none', !/password\b(?!: '')/.test(rules.replace(/password: ''/g, '')) && !/passwords\.mjs/.test(rules))
 }
 
 // ---------------------------------------------------------------------------

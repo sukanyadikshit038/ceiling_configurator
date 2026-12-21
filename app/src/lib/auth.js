@@ -96,18 +96,20 @@ export async function loadSession() {
   }
 }
 
+// `created`: the account is new (server/auth.mjs), so the walkthrough is due.
 const enter = (out) => {
-  if (out.ok && out.user) { set({ status: 'in', user: out.user }); return { ok: true } }
+  if (out.ok && out.user) { set({ status: 'in', user: out.user }); return { ok: true, created: out.created === true } }
   return { ok: false, error: out.error ?? 'Could not reach the server.' }
 }
 
-export async function signUp(email, password) {
-  try { return enter(await call('signup', { method: 'POST', body: { email, password } })) }
+// THE ADDRESS ALONE: "remove the password from login signup" (server/auth.mjs).
+export async function signUp(email) {
+  try { return enter(await call('signup', { method: 'POST', body: { email } })) }
   catch { return { ok: false, error: 'Could not reach the server.' } }
 }
 
-export async function logIn(email, password) {
-  try { return enter(await call('login', { method: 'POST', body: { email, password } })) }
+export async function logIn(email) {
+  try { return enter(await call('login', { method: 'POST', body: { email } })) }
   catch { return { ok: false, error: 'Could not reach the server.' } }
 }
 

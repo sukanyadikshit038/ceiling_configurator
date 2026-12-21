@@ -436,7 +436,7 @@ function ShapeField({ params: p, onChange }) {
     <Field
       label="Shape"
       summary={bt.shapes[p.shape]?.label ?? null}
-      help="Standard — constant depth. Flow — depth undulates along its length. Tapered — depth goes from one value to another."
+      help="Linear — constant depth. Flow — depth undulates along its length. Tapered — depth goes from one value to another."
     >
       {dropdown ? (
         <Select

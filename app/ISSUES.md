@@ -29284,6 +29284,93 @@ the one-script check allows the second. 6455 passed, 9 failed, the 9 known.
 Break test: 5 faults (scrolling allowed, no 1.6× cap, no refit on resize,
 never stacked, the no-script page's narrow layout lost), all caught.
 
+---
+
+## The tour's steps 1, 6, 12 and 17; the straight fin is "Linear"
+
+**Asked:** new copy for four steps, "these should be the content for steps".
+Two points settled first:
+- **Step 6 says "Linear"; the button said "Standard".** Answer: "Rename to
+  Linear". The shape's label is now Linear on Blade and VMT, so the form, its
+  help ("Linear — constant depth …") and the BOM's names say so. The key stays
+  `standard`: saved designs, links and the model files are unchanged.
+- **Step 17 said "Preview your run".** Answer: "baffle set", as the baffle
+  section says everywhere.
+
+**Now:**
+
+| Step | Title | Body |
+|---|---|---|
+| 1 | A quick tour | Create an acoustically designed baffle ceiling with UniVicoustic, step by step. Use Next, Back or arrow keys through the tour. Esc exits. |
+| 6 | Shape | Linear fins are straight. Tapered and Flow are deeper at one end, and can alternate for a mirrored pattern. For the tour, we’re choosing Linear. |
+| 12 | Spacing | The gap between fins are considered from edge to edge. Choose 50, 100, 150 or 200 mm, or type your own. We’ll pick 100 mm. |
+| 17 | Product view | Preview your baffle set before placing it. Drag to turn it. |
+
+Step 1 no longer says the user's own design is set aside and comes back; the
+tour still does it.
+
+**Checked:**
+- **`verify.mjs`:** the revised-content checks follow (titles, the welcome,
+  Linear in step 6, the BOM names). A new section, 7 checks: the four steps
+  word for word, the Linear label on every baffle type with a straight fin,
+  the form's help, and the tour still picking it and 100 mm. 6462 passed,
+  9 failed, the 9 known.
+- **Browser** (`steps4.mjs`, 1280 × 800): the four cards as written, each on
+  screen; step 17 with the product view out; the shape buttons Linear,
+  Tapered, Flow; a placed baffle set's Schedule says "Linear", never
+  "Standard"; no page errors.
+- **Break test:** 5 faults (VMT's fin back to Standard, "run" in step 17, the
+  old welcome, step 12 reworded, the help saying Standard), all caught.
+
+---
+
+## No password: sign in and sign up with the email alone
+
+**Asked:** "remove the password from login signup".
+
+**Change:**
+- **The box** (`ui/SignIn.jsx`) has one field, Email. The swap between Sign
+  in and Create an account keeps it.
+- **The client** (`lib/auth.js`) sends `{ email }` and nothing else.
+- **The rules** (`server/auth.mjs`):
+  - *Sign in:* an address with an account gets in; one without is told "No
+    account with that email. Create one instead." Signing in never makes an
+    account, so a typo is not one.
+  - *Create an account:* a new address gets an account (no password stored,
+    `''`) and `created: true`, so the walkthrough is due. An address that has
+    one is signed in to it, `created: false`, no second tour.
+  - A password sent by an older, cached page is ignored.
+- **The route** returns `{ user, created }`; the throttle per address and IP
+  stays.
+- **Kept:** `passwords.mjs` and the hashes of accounts made before, unread.
+
+**What it gives up:** nothing proves the address is the visitor's, so
+anybody who types an address opens that account and its saved drafts. The
+admin address only unlocks layout import and export in the visitor's own
+browser, but its drafts are as open as anyone's. An emailed one-time code (as
+the wall does for new sign-ups) would close it; that needs a mail service
+(SES or SMTP) the server does not have.
+
+**Checked:**
+- **`verify.mjs`:** the account checks follow (one account per address, a
+  second sign-up signs in to it, unknown addresses refused, nothing stored for
+  a password). A new section, 4 checks: one email field, the client sending
+  only it, the tour due only for a new account, the rules reading no password.
+  6466 passed, 9 failed, the 9 known.
+- **Browser** (`noPassword.mjs`, a throwaway database, nothing in the real
+  one):
+  - signed out, the door shows only Email;
+  - an unknown address is told to create an account, and the email survives
+    the swap;
+  - creating signs in, and the walkthrough starts once the product screen
+    closes;
+  - out and back in with the address alone, no tour;
+  - Create account for the same address signs in to it, no tour;
+  - no page errors.
+- **Break test:** 5 faults (signing in makes an account, sign-up refuses an
+  address that has one, the client sends a password, every sign-up has the
+  tour due, the route drops `created`), all caught.
+
 ## Process notes
 
 **`app/src` is not in version control.** Thirty-odd source files with no history

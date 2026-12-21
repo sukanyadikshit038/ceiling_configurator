@@ -507,9 +507,13 @@ export const PF_PATTERNS = [
 // A TAPER KEEPS TWO ENDS, written "100-200": parseWidth answers both, so the
 // extruded profile tapers. It used to take a typed deepest point too, its
 // shallow end at half; with only the listed profiles there is nothing typed.
+// THE STRAIGHT FIN IS "LINEAR" on screen ("Linear fins are straight", the
+// tour's copy; "Rename to Linear"), on Blade and VMT alike, and so in the
+// BOM's names. Its key stays 'standard': saved designs, links and the model
+// files (Blade/Standard.fbx) are unchanged.
 const BLADE_SHAPES = {
       standard: {
-        label: 'Standard',
+        label: 'Linear',
         widths: [100, 150, 200, 250],
       },
       tapered: {
@@ -542,7 +546,7 @@ export const BAFFLE_TYPES = {
     // thickness (no `widths` here — see baffleWidths). VMT publishes no taper
     // or flow, so those two take Blade's profiles.
     shapes: {
-      standard: { label: 'Standard' },
+      standard: { label: 'Linear' },
       tapered: BLADE_SHAPES.tapered,
       flow: BLADE_SHAPES.flow,
     },

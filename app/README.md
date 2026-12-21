@@ -24,6 +24,19 @@ page after the first CloudFront deploy.
 
 ## Accounts
 
+**No password: sign in and sign up take the email alone** ("remove the
+password from login signup", 21 December 2026), as the wall configurator's
+sign-in does.
+- **Sign in** with an address that has an account gets straight in. One with
+  none is told *No account with that email. Create one instead.*; signing in
+  never makes an account, so a typo is not one.
+- **Create an account** makes one, and the walkthrough is due for it. For an
+  address that already has one, it signs in instead of refusing.
+- **Nothing proves the address is the visitor's.** Anybody who types an
+  address opens that account and its drafts. An emailed code would close
+  that, and needs a mail service the server does not have.
+- **Accounts made before** keep their password hashes in the table, unread.
+
 **The configurator opens for anybody; an account is only for saving.** It was
 behind a sign-in. Asked for as "lets go with no password login for now", and
 decided with the user as *open, sign in to save*:
@@ -41,7 +54,7 @@ decided with the user as *open, sign in to save*:
   its focused link would otherwise remove the selection). Escape, the × or a
   click beside it closes it, and the ceiling is exactly as it was; not while a
   request is out. It is the same form as before: one for signing in and
-  signing up, the password kept across the swap.
+  signing up, the email kept across the swap.
 - **Signing out leaves the app open**, with the ceiling as it was, and closes
   the drafts screen if it was up, since that is the account's.
 - **There is still no password reset**: the server has no way to send email.
@@ -58,7 +71,7 @@ as well, for anything still calling it there (the test suites log in that
 way).
 
 ```
-server/passwords.mjs   scrypt, and nothing about hashing written by hand
+server/passwords.mjs   scrypt; unused since sign-in is the email alone, kept for old hashes
 server/db.mjs          SQLite: users, sessions, drafts, and who is an admin
 server/auth.mjs        sign up / in / out, with no HTTP in them
 server/drafts.mjs      a ceiling saved to the account — the rules, no HTTP
@@ -359,7 +372,7 @@ than letting whichever binds first win.
 **The database is `server/data/univ.db`**, which is what the API opens when
 `DB_FILE` is unset. Worth knowing because the accounts have to be in the file
 the default command opens — a second database under another name is a login
-that works one day and says "wrong password" the next.
+that works one day and says "no account" the next.
 
 **The session is an httpOnly cookie over a row in the database**, not a signed
 token — so signing out ends the session rather than asking the holder to stop
@@ -371,11 +384,10 @@ development, and CloudFront does it in production. A browser on one port
 talking to an API on another is cross-site, and would neither store nor send
 the cookie.
 
-**Passwords go through scrypt** — a key derivation function, deliberately slow
-and memory-hungry — with the parameters stored alongside each hash so they can
-be raised later without invalidating anything. A wrong password and an unknown
-address give the same answer and take the same time, so the form is not a way
-to find out who has an account.
+**Passwords went through scrypt** — a key derivation function, deliberately
+slow and memory-hungry — with the parameters stored alongside each hash. Since
+21 December sign-in takes no password, so nothing is hashed or compared; the
+module stays for the hashes already stored, should passwords come back.
 
 `server/data/` is gitignored: it is real data, and it is generated on first run.
 
@@ -4138,6 +4150,11 @@ picture has two clouds in it.
     totals, the Schedule tab and the sheet. Where "run" was a verb it is put
     another way ("which way the fins lie"). Code names and comments keep the
     word.
+  - **The straight fin is "Linear"** (it was "Standard"), on Blade and VMT,
+    in the form, its help, the product view and the BOM's names
+    ("VMT Baffles (with edge band) · Linear"). Its key stays `standard`, so
+    saved designs and links open as they were. Renamed with the tour's new
+    copy for steps 1, 6, 12 and 17 ("Linear fins are straight …").
   - **The baffle type is the user's to choose** ("when selecting baffle
     product, the baffle type is coming preselected, we want the user to be
     able to select it himself"). The brush opened on Blade
