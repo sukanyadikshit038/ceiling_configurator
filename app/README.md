@@ -4155,6 +4155,14 @@ picture has two clouds in it.
     ("VMT Baffles (with edge band) · Linear"). Its key stays `standard`, so
     saved designs and links open as they were. Renamed with the tour's new
     copy for steps 1, 6, 12 and 17 ("Linear fins are straight …").
+  - **The tour says baffle, never fin** ("in the walkthrough writeups, we
+    wont use fins, we will just use baffles instead of using fins word").
+    Nine steps changed: "Linear baffles are straight", "Each baffle’s
+    length", "How deep each baffle is", "which way the baffles lie", "The
+    gap between baffles", "the top of the baffles", "every baffle in this
+    baffle set", "size, number of baffles, spacing" and "baffle count". Only
+    the tour: the tips, the form and the editor keep their wording. The
+    step's id `fins` is not on screen and stays.
   - **The baffle type is the user's to choose** ("when selecting baffle
     product, the baffle type is coming preselected, we want the user to be
     able to select it himself"). The brush opened on Blade

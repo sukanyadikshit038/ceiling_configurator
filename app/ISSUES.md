@@ -29371,6 +29371,40 @@ the wall does for new sign-ups) would close it; that needs a mail service
   address that has one, the client sends a password, every sign-up has the
   tour due, the route drops `created`), all caught.
 
+---
+
+## The tour says baffle, never fin
+
+Asked for: "in the walkthrough writeups, we wont use fins, we will just use
+baffles instead of using fins word".
+
+**Done** (`lib/walkthrough.js`), nine steps:
+
+| Step | Was | Now |
+|---|---|---|
+| Shape | Linear fins are straight | Linear baffles are straight |
+| Baffle length | Each fin’s length | Each baffle’s length |
+| Baffle height | How deep each fin is | How deep each baffle is |
+| Direction | which way the fins lie | which way the baffles lie |
+| Spacing | The gap between fins | The gap between baffles |
+| Hanging height | the top of the fins | the top of the baffles |
+| Finish | every fin in this baffle set | every baffle in this baffle set |
+| Size and layout | size, fins, spacing | size, number of baffles, spacing |
+| Schedule / BOM | fin count | baffle count |
+
+Only the tour changed. The tips, the form and the editor keep their wording
+(the tips say fin four times). The step id `fins` is not shown on screen, so
+it stays. Step 12 keeps the wording as it was given to us ("The gap between
+baffles are considered").
+
+**Checked:**
+- **`verify.mjs`:** the three checks that quote these lines follow the new
+  wording. A new section, 2 checks: no step's title or text says fin, fins or
+  fin’s, and the changed lines read as above. 6468 passed, 9 failed, the 9
+  known.
+- **Break test:** 5 faults (fin back in Direction, Baffle length, the
+  Schedule step, Size and layout, and in a title), all caught.
+
 ## Process notes
 
 **`app/src` is not in version control.** Thirty-odd source files with no history

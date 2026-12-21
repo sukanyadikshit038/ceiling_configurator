@@ -28626,8 +28626,8 @@ section('THE REVISED CONTENT — THE TOUR, THE TOOLTIPS, THE TIPS, THE HARDWARE 
   ok('  and worded as it has them',
     by.welcome.body.startsWith('Create an acoustically designed baffle ceiling with UniVicoustic, step by step.') && by.product.body.startsWith('Pick Baffles, Clouds, Fly, Pebble or Ceiling Tiles.')
     && by.place.body === 'Click anywhere on the ceiling to add a baffle set. Drag to select the area. We’ll place one in the middle.'
-    && by.schedule.body === 'The bill of materials (BOM) for this baffle set: items, quantities, fin count and total baffle length.'
-    && by.viewer.body === 'Click any finish to select it.' && by.suspension.body.startsWith('Distance from the ceiling slab down to the top of the fins'))
+    && by.schedule.body === 'The bill of materials (BOM) for this baffle set: items, quantities, baffle count and total baffle length.'
+    && by.viewer.body === 'Click any finish to select it.' && by.suspension.body.startsWith('Distance from the ceiling slab down to the top of the baffles'))
   ok('  where the document had the app as it was, the line says what it does now',
     /Measure draws a dotted box round what is selected, with its length and breadth\. Preview is a view-only mode\. Walls adds the room around the ceiling\./.test(by['view-buttons'].body)
     && /20 mm HD/.test(by.thickness.body) && !/Fill/.test(by.direction.body) && /number of baffles/.test(by.fins.body)
@@ -28673,7 +28673,7 @@ section('A BAFFLE SET, NOT A RUN — ON SCREEN')
   const WT = await import('../src/lib/walkthrough.js')
   ok('  the tour says baffle set where it said run',
     WT.WALKTHROUGH_STEPS.find((x) => x.id === 'place')?.title === 'Place a baffle set' && WT.WALKTHROUGH_STEPS.find((x) => x.id === 'editor')?.title === 'The baffle set editor'
-    && WT.WALKTHROUGH_STEPS.find((x) => x.id === 'direction')?.body === 'Choose which way the fins lie across the ceiling.')
+    && WT.WALKTHROUGH_STEPS.find((x) => x.id === 'direction')?.body === 'Choose which way the baffles lie across the ceiling.')
   ok('  the length of baffle is "Total baffle length" in the totals, the Schedule and the sheet',
     /<Total label="Total baffle length"/.test(codeOf(fs.readFileSync('src/ui/BomTiles.jsx', 'utf8'))) && /<Stat label="Total baffle length"/.test(codeOf(fs.readFileSync('src/ui/Schedule.jsx', 'utf8')))
     && /\['Total baffle length', content\.totals\.run\]/.test(codeOf(fs.readFileSync('src/lib/sheet.js', 'utf8'))))
@@ -28691,12 +28691,12 @@ section('THE TOUR\'S STEPS 1, 6, 12 AND 17 AS WRITTEN; THE STRAIGHT FIN IS "LINE
   ok('step 1: "A quick tour" — create an acoustically designed baffle ceiling, Next, Back, arrow keys, Esc',
     n(1).id === 'welcome' && n(1).title === 'A quick tour'
     && n(1).body === 'Create an acoustically designed baffle ceiling with UniVicoustic, step by step. Use Next, Back or arrow keys through the tour. Esc exits.', n(1).body)
-  ok('step 6: "Shape" — Linear fins are straight; the tour chooses Linear',
+  ok('step 6: "Shape" — Linear baffles are straight; the tour chooses Linear',
     n(6).id === 'shape' && n(6).title === 'Shape'
-    && n(6).body === 'Linear fins are straight. Tapered and Flow are deeper at one end, and can alternate for a mirrored pattern. For the tour, we’re choosing Linear.', n(6).body)
+    && n(6).body === 'Linear baffles are straight. Tapered and Flow are deeper at one end, and can alternate for a mirrored pattern. For the tour, we’re choosing Linear.', n(6).body)
   ok('step 12: "Spacing" — edge to edge, 50 to 200 mm or your own; 100 mm',
     n(12).id === 'spacing' && n(12).title === 'Spacing'
-    && n(12).body === 'The gap between fins are considered from edge to edge. Choose 50, 100, 150 or 200 mm, or type your own. We’ll pick 100 mm.', n(12).body)
+    && n(12).body === 'The gap between baffles are considered from edge to edge. Choose 50, 100, 150 or 200 mm, or type your own. We’ll pick 100 mm.', n(12).body)
   ok('step 17: "Product view" — preview your baffle set before placing it',
     n(17).id === 'product-view' && n(17).title === 'Product view' && n(17).body === 'Preview your baffle set before placing it. Drag to turn it.', n(17).body)
   const C = await import('../src/lib/catalog.js')
@@ -28707,6 +28707,24 @@ section('THE TOUR\'S STEPS 1, 6, 12 AND 17 AS WRITTEN; THE STRAIGHT FIN IS "LINE
   ok('  and the form\'s help says Linear', /help="Linear — constant depth\./.test(fs.readFileSync('src/ui/BaffleFields.jsx', 'utf8')))
   const wt = codeOf(fs.readFileSync('src/lib/walkthrough.js', 'utf8'))
   ok('  the tour still picks it (by its key) and 100 mm, as steps 6 and 12 say', /\{ shape: 'standard' \}/.test(wt) && /\{ spacing: 100 \}/.test(wt))
+}
+
+// ---------------------------------------------------------------------------
+section('THE TOUR SAYS BAFFLE, NEVER FIN')
+{
+  // "in the walkthrough writeups, we wont use fins, we will just use baffles
+  // instead of using fins word". Every title and body; the step's id
+  // ('fins') is not on screen and stays.
+  const WT = await import('../src/lib/walkthrough.js')
+  const said = WT.WALKTHROUGH_STEPS.flatMap((x) => [x.title, x.body]).filter((t) => /\bfins?\b|\bfin[’']s\b/i.test(t))
+  ok('no step\'s title or text says fin or fins', said.length === 0, JSON.stringify(said))
+  const by = Object.fromEntries(WT.WALKTHROUGH_STEPS.map((x) => [x.id, x]))
+  ok('  each line that said it says baffle in its place',
+    by.length.body === 'Each baffle’s length: 1200, 2400 or 2780 mm. We’ll take 2400.'
+    && by.height.body.startsWith('How deep each baffle is.')
+    && by['edit-finish'].body === 'Change the series and colour for every baffle in this baffle set.'
+    && by['edit-dimensions'].body.startsWith('Change this baffle set’s type, shape, size, number of baffles, spacing and hanging height.'),
+    JSON.stringify([by.length.body, by.height.body, by['edit-finish'].body, by['edit-dimensions'].body]))
 }
 
 // ---------------------------------------------------------------------------

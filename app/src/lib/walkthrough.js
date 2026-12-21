@@ -22,8 +22,9 @@ import { SHOW_FILL } from './catalog.js'
 /**
  * The example's answers, in the order the form asks them (BaffleFields). The
  * height is not here: the form picks it from the length (200 mm for 2400),
- * and the tour says so. Fins (8) and suspension (300 mm) keep their starting
- * values.
+ * and the tour says so. The number of baffles (8) and suspension (300 mm) keep
+ * their starting values. The tour says baffle, never fin ("we wont use fins,
+ * we will just use baffles").
  */
 export const BAFFLE_ANSWERS = Object.freeze([
   { btype: 'vmt' },
@@ -96,7 +97,7 @@ export const WALKTHROUGH_STEPS = Object.freeze([
     place: 'right',
     stage: { answers: 2, field: 'Shape' },
     title: 'Shape',
-    body: 'Linear fins are straight. Tapered and Flow are deeper at one end, and can alternate for a mirrored pattern. For the tour, we’re choosing Linear.',
+    body: 'Linear baffles are straight. Tapered and Flow are deeper at one end, and can alternate for a mirrored pattern. For the tour, we’re choosing Linear.',
   },
   {
     id: 'thickness',
@@ -112,7 +113,7 @@ export const WALKTHROUGH_STEPS = Object.freeze([
     place: 'right',
     stage: { answers: 4, field: 'Baffle length' },
     title: 'Baffle length',
-    body: 'Each fin’s length: 1200, 2400 or 2780 mm. We’ll take 2400.',
+    body: 'Each baffle’s length: 1200, 2400 or 2780 mm. We’ll take 2400.',
   },
   {
     id: 'height',
@@ -120,7 +121,7 @@ export const WALKTHROUGH_STEPS = Object.freeze([
     place: 'right',
     stage: { answers: 4, field: 'Baffle height' },
     title: 'Baffle height',
-    body: 'How deep each fin is. The options depend on the length you chose. We’ll pick 200 mm.',
+    body: 'How deep each baffle is. The options depend on the length you chose. We’ll pick 200 mm.',
   },
   {
     id: 'direction',
@@ -128,7 +129,7 @@ export const WALKTHROUGH_STEPS = Object.freeze([
     place: 'right',
     stage: { answers: 5, field: 'Direction' },
     title: 'Direction',
-    body: 'Choose which way the fins lie across the ceiling.',
+    body: 'Choose which way the baffles lie across the ceiling.',
   },
   {
     id: 'fins',
@@ -144,7 +145,7 @@ export const WALKTHROUGH_STEPS = Object.freeze([
     place: 'right',
     stage: { answers: 6, field: 'Baffle spacing' },
     title: 'Spacing',
-    body: 'The gap between fins are considered from edge to edge. Choose 50, 100, 150 or 200 mm, or type your own. We’ll pick 100 mm.',
+    body: 'The gap between baffles are considered from edge to edge. Choose 50, 100, 150 or 200 mm, or type your own. We’ll pick 100 mm.',
   },
   {
     id: 'series',
@@ -176,7 +177,7 @@ export const WALKTHROUGH_STEPS = Object.freeze([
     place: 'right',
     stage: { answers: ALL, field: 'Suspension height' },
     title: 'Hanging height',
-    body: 'Distance from the ceiling slab down to the top of the fins: 50 to 1200 mm, starting at 300. The field shows the minimum allowed.',
+    body: 'Distance from the ceiling slab down to the top of the baffles: 50 to 1200 mm, starting at 300. The field shows the minimum allowed.',
   },
   {
     id: 'product-view',
@@ -246,7 +247,7 @@ export const WALKTHROUGH_STEPS = Object.freeze([
     place: 'right',
     stage: { answers: ALL, items: true, editor: 'edit' },
     title: 'Finish',
-    body: 'Change the series and colour for every fin in this baffle set.',
+    body: 'Change the series and colour for every baffle in this baffle set.',
   },
   {
     id: 'edit-dimensions',
@@ -254,7 +255,7 @@ export const WALKTHROUGH_STEPS = Object.freeze([
     place: 'right',
     stage: { answers: ALL, items: true, editor: 'edit' },
     title: 'Size and layout',
-    body: 'Change this baffle set’s type, shape, size, fins, spacing and hanging height. Changes that won’t fit the ceiling are blocked.',
+    body: 'Change this baffle set’s type, shape, size, number of baffles, spacing and hanging height. Changes that won’t fit the ceiling are blocked.',
   },
   {
     id: 'schedule',
@@ -262,7 +263,7 @@ export const WALKTHROUGH_STEPS = Object.freeze([
     place: 'right',
     stage: { answers: ALL, items: true, editor: 'schedule' },
     title: 'Schedule / BOM',
-    body: 'The bill of materials (BOM) for this baffle set: items, quantities, fin count and total baffle length.',
+    body: 'The bill of materials (BOM) for this baffle set: items, quantities, baffle count and total baffle length.',
   },
   {
     id: 'done',
