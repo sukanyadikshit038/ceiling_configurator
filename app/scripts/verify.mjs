@@ -24939,9 +24939,9 @@ section('THE CHOOSER AT THE ROOT — THE WALL AT /wall, THE CEILING AT /ceiling'
     /Allow: \//.test(robots) && /Sitemap: https:\/\/configurator\.univicoustic\.com\/sitemap\.xml/.test(robots)
     && ['/', '/wall/', '/ceiling/'].every((p) => sitemap.includes(`<loc>https://configurator.univicoustic.com${p}</loc>`))
     && fs.readFileSync('../home/google70ce3c901cdac173.html', 'utf8') === 'google-site-verification: google70ce3c901cdac173.html')
-  // (back at the root for the first release, the wall app not yet moved:
-  // "for now, just launch /ceiling/ alone, we will do the wall thing later")
-  ok('the ceiling app\'s wall link goes to the wall app, at / until it moves to /wall/', /const WALL_APP_URL = '\/'/.test(codeOf(fs.readFileSync('src/ui/TopBar.jsx', 'utf8'))))
+  // (at the root for the first release, "for now, just launch /ceiling/
+  // alone"; the wall app moved to /wall/ on 21 December)
+  ok('the ceiling app\'s wall link goes to the wall app, at /wall/', /const WALL_APP_URL = '\/wall\/'/.test(codeOf(fs.readFileSync('src/ui/TopBar.jsx', 'utf8'))))
   ok('  and the API, with CATALOG_BUILD=off, serves the catalogue as uploaded and never builds it',
     /if \(process\.env\.CATALOG_BUILD === 'off'\) \{[\s\S]{0,160}return\s*\}\s*\/\/ After listening[\s\S]{0,160}rebuild\('scanned on start'\)\s*watchSources\(\)/.test(fs.readFileSync('../server/index.mjs', 'utf8').replace(/\r/g, '')))
   const deploy = codeOf(fs.readFileSync('scripts/deploy-app.mjs', 'utf8'))
@@ -24959,6 +24959,9 @@ section('THE CHOOSER AT THE ROOT — THE WALL AT /wall, THE CEILING AT /ceiling'
   ok('wall-paths: /wall gets its slash, the bucket\'s keys are read without /wall, and a page is the app\'s index.html',
     wall && go(wall, '/wall') === '301 /wall/' && go(wall, '/wall/') === '/index.html' && go(wall, '/wall/products/x') === '/index.html'
     && go(wall, '/wall/static/js/main.1.js') === '/static/js/main.1.js', wall ? go(wall, '/wall/static/js/main.1.js') : 'no function in the doc')
+  ok('  and bare /wall keeps its query on the way to /wall/ (a ?dl= or ?utm_ link written without the slash)',
+    wall && go(wall, '/wall', { dl: { value: '1' }, utm_source: { value: 'a' } }) === '301 /wall/?dl=1&utm_source=a'
+    && go(wall, '/wall/index.html') === '/index.html', wall ? go(wall, '/wall', { dl: { value: '1' } }) : 'no function in the doc')
   ok('site-root: / is the chooser, its root files beside it, and every old wall address sent on, query and all',
     root && go(root, '/') === '/home/index.html' && go(root, '/robots.txt') === '/home/robots.txt'
     && go(root, '/sitemap.xml') === '/home/sitemap.xml' && go(root, '/google70ce3c901cdac173.html') === '/home/google70ce3c901cdac173.html'

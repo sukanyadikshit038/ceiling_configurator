@@ -20,6 +20,10 @@ else here is infrastructure.
 This repository is public: **no secrets in this file or anywhere in the repo.**
 Values in `<ANGLE_BRACKETS>` are placeholders.
 
+> **21 December 2026: the wall configurator moved to `/wall/`, and the root
+> is the chooser between the two** ([section 14](#14-the-wall-configurator-at-wall-and-a-chooser-at-),
+> "Done" there says how). The 403/404 error pages are gone with it.
+
 > **Deployed 17 December 2026: the ceiling configurator is live at
 > `https://configurator.univicoustic.com/ceiling/`, on its own; the wall app
 > stays at `/` ("for now, just launch /ceiling/ alone, we will do the wall
@@ -954,7 +958,9 @@ wall app the same way.
 
 Asked for on 23 November: "can we have the wall configurator route be /wall
 and ceiling be the usual /ceiling", and at the root "a small chooser page".
-**Proposed, not done:** it moves the live wall app, so it needs its owner.
+**Done on 21 December 2026** ("lets start"), as below, with one change to
+14.3's order so the wall never served a page that didn't match its files (see
+"Done" under 14.3).
 
 ```
 https://configurator.univicoustic.com/          → a chooser: Wall or Ceiling
@@ -977,9 +983,12 @@ https://configurator.univicoustic.com/<old>     → 301 to /wall/<old>
   three addresses, and the Google verification file, carried over).
   `npm run deploy` uploads them to `<CEILING_BUCKET>/home/`, and the ceiling
   app's "Wall configurator" link now goes to `/wall/`.
-- **The ceiling app should not go live before this.** Its wall link would go
-  to `/wall/`, which does not exist yet. If the ceiling has to go first, set
-  `WALL_APP_URL` in `app/src/ui/TopBar.jsx` back to `/` for that release.
+- **Done on the wall side:** branch `wall-base-path` of the wall app's
+  repository (one commit on top of its `aws` branch), built and uploaded on
+  21 December. **The wall app's next release must be built from that branch,
+  or one with it merged:** a build from `aws` addresses its files from the
+  root, which is now the chooser.
+- **The ceiling app's wall link** went back to `/wall/` on the same day.
 
 ### 14.1 The wall app (its owner)
 
@@ -1026,13 +1035,23 @@ script when framed), so these changes are made wherever its source lives.
 ```js
 // wall-paths: viewer request on /wall and /wall/* (the wall app's bucket).
 // The bucket keeps its keys at the root, so /wall is taken off; a page of the
-// wall app (no file extension) is its index.html.
+// wall app (no file extension) is its index.html. Bare /wall gets its slash,
+// query kept.
+function query(qs) {
+  var q = [];
+  for (var k in qs) {
+    var p = qs[k];
+    if (p.multiValue) p.multiValue.forEach(function (v) { q.push(k + '=' + v.value); });
+    else q.push(k + '=' + p.value);
+  }
+  return q.length ? '?' + q.join('&') : '';
+}
 function handler(event) {
   var request = event.request;
   var uri = request.uri;
   if (uri === '/wall') {
     return { statusCode: 301, statusDescription: 'Moved Permanently',
-      headers: { location: { value: '/wall/' } } };
+      headers: { location: { value: '/wall/' + query(request.querystring) } } };
   }
   var rest = uri.slice('/wall'.length) || '/';
   var last = rest.split('/').pop();
@@ -1095,6 +1114,29 @@ as well as `ceiling/*`.
 Between 3 and 4, `/wall/` serves the old `index.html`. Its `/static/…`
 requests are redirected to `/wall/static/…` and still load, but its router
 expects the root, so do 3 and 4 together.
+
+**Done, 21 December 2026.** One change to the order above. A CloudFront
+change reaches its edge servers over a few minutes, so for a while some serve
+the old routing (the wall at the root, reading `index.html`) and some the new
+(the wall at `/wall/`). The bucket has one `index.html`, which can only suit
+one of them. So:
+
+1. The `/wall` build's files went up beside the old ones, its `index.html` as
+   **`index-wall.html`**, and `wall-paths` first served that for the wall's
+   pages. Old edges kept the old page and files, new edges the new.
+2. The distribution changed (the two `/wall` behaviours, the default on
+   `ceiling-s3` with `site-root`, no custom error responses).
+3. Once it was fully deployed, the new page was uploaded as `index.html` too,
+   `wall-paths` pointed back at `/index.html` (as above), and
+   `index-wall.html` deleted.
+
+The wall's own deploy steps are unchanged. Before the change, the live wall
+build was checked against the `aws` branch: built again, it matched the live
+files apart from webpack's module numbers, so the move took nothing back.
+
+**Undo:** the distribution's earlier settings are kept outside the repo.
+Applying them, and uploading the `aws` branch's build of `index.html` again,
+puts the wall back at the root.
 
 ### 14.4 Checks
 

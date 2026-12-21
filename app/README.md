@@ -1182,9 +1182,11 @@ does that half; this side's half is done.
   Search Console are answered in the doc (14.5). None of the ceiling app's
   browser storage or cookie names clashes with the wall app's.
 
-**The ceiling app's "Wall configurator" link is `/wall/`** (`TopBar.jsx`). It
-should not go live before the wall app moves, or that link leads nowhere; the
-doc says what to do if it must.
+**The ceiling app's "Wall configurator" link is `/wall/`** (`TopBar.jsx`).
+**Live since 21 December 2026:** the wall app at `/wall/`, the chooser at `/`,
+old wall addresses redirected (DEPLOY-CEILING.md, 14, "Done"). The wall app's
+next release must be built from its `wall-base-path` branch, or one with it
+merged.
 
 ### The API behind CloudFront
 

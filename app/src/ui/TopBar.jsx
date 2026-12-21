@@ -20,11 +20,9 @@ import { defaultName, draftPicture, draftsState, loadDrafts, saveDraft } from '.
 // domain's root, which is now the chooser between the two (home/index.html;
 // DEPLOY-CEILING.md, 14). Relative, so it stays on whichever host serves this.
 //
-// BACK AT THE ROOT FOR THE FIRST RELEASE: "for now, just launch /ceiling/
-// alone, we will do the wall thing later". The wall app is still at `/`, and
-// /wall/ does not exist until section 14 is done — then this goes back to
-// '/wall/'.
-const WALL_APP_URL = '/'
+// It was `/` for the first release ("for now, just launch /ceiling/ alone, we
+// will do the wall thing later"); the wall app moved to /wall/ on 21 December.
+const WALL_APP_URL = '/wall/'
 
 // Hidden, not deleted — the same bargain LeftPanel makes with SHOW_ROOM and
 // friends. Both are one word from coming back, and both take something with

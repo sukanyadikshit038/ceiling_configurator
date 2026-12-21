@@ -29180,6 +29180,68 @@ section, call it a 'baffle set'".
   - All 33 tour cards without "run".
   - No page errors.
 
+---
+
+## The wall at /wall/, the chooser at the root
+
+**Asked:** "when we visit configurator.univicoustic.com, it shows a selector …
+for wall and ceiling app … we want it to route to
+configurator.univicoustic.com/wall/…", then "lets start".
+
+**Done, 21 December 2026** (DEPLOY-CEILING.md, 14):
+- **The wall app**, branch `wall-base-path` of its repository (written on
+  23 November, one commit on `aws`), built and uploaded beside its old files.
+  Before that, the `aws` branch was built again and compared with the live
+  files: the same code, only webpack's module numbers differ (another
+  folder), so nothing live was taken back.
+- **The ceiling bucket's policy** lets CloudFront read `home/*` as well as
+  `ceiling/*`: the chooser had been uploaded with every release since
+  17 December, but nothing could read it.
+- **CloudFront:** functions `wall-paths` and `site-root`; behaviours `/wall/*`
+  and `/wall` on the wall's bucket (its old default's settings); the default
+  on `ceiling-s3` with `site-root`; the 403/404 → `/index.html` error pages
+  removed. `wall-paths` now also keeps the query when bare `/wall` gets its
+  slash.
+- **No broken window while the change spread:** the new wall page went up as
+  `index-wall.html` first, served by `wall-paths` alone; once deployed it
+  became `index.html` and the spare was deleted.
+- **The ceiling app's wall link** is `/wall/` again.
+
+**Checked live** (curl):
+| Address | Answer |
+|---|---|
+| `/` | 200, the chooser, `no-cache` |
+| `/wall`, `/wall?dl=1` | 301 to `/wall/`, `/wall/?dl=1` |
+| `/wall/`, `/wall/flat`, `/wall/flat/ombre` | 200, the `/wall` build's page |
+| `/flat`, `/flat/ombre?dl=1&x=2` | 301 to `/wall/…`, query kept |
+| `/?utm_source=a&utm_campaign=b%20c` | 302 to `/wall/?…`, as it came |
+| `/robots.txt`, `/sitemap.xml`, Google's file | 200, from `home/` |
+| `/ceiling/`, its login check | 200; `{"user":null}` |
+| `/ceiling/files/nope.glb` | 403, no longer the wall's page |
+| an old wall script, `/static/js/main.32041779.js` | 301 to `/wall/static/…` |
+
+**Checked live in a browser** (`wallMove.mjs`):
+- The chooser's Wall card opens the wall app; signed out, it goes to
+  `/wall/login`, as it went to `/login` before.
+- Every same-domain request it makes is under `/wall/`, none failing, no page
+  errors.
+- `/wall/login` reloads as itself; `/flat?x=1` lands on `/wall/login?x=1`.
+- The ceiling app still loads.
+
+**One catch, fixed:** the first browser run found the wall's tour script still
+the old one, fetching Shepherd from `/vendor/…` (it worked through the
+redirect, but it would start the tour on the login page). The wall's
+unhashed files are cached for a year, and `/wall/univicoustic-tour.js` is read
+from the same key as the old `/univicoustic-tour.js`, so CloudFront answered
+with its cached copy. Invalidating that one file fixed it. The wall's own
+deploy steps invalidate `/*` every time, so its releases are not affected.
+
+`verify.mjs`: the wall link check now expects `/wall/`, and a new check runs
+`wall-paths` with a query on bare `/wall`. 6453 passed, 9 failed, the 9 known.
+
+**Left for the wall side:** release from `wall-base-path` (or merge it);
+Google Tag Manager and GA4 now see page paths under `/wall/`.
+
 ## Process notes
 
 **`app/src` is not in version control.** Thirty-odd source files with no history
