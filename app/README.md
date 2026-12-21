@@ -1150,15 +1150,25 @@ does that half; this side's half is done.
 
 **`home/index.html`** is the page at `configurator.univicoustic.com/`:
 - **Two cards:** Wall Configurator (`/wall/`) and Ceiling Configurator
-  (`/ceiling/`), two to a row and one on a phone. They lift on hover, as the
-  product screen's cards do.
-- **One file, about 14 KB.** The pictures are drawn in SVG: one room, with
+  (`/ceiling/`). They lift on hover, as the product screen's cards do.
+- **Fitted to the screen, never scrolling** ("dont have it scroll either
+  horizontally or vertically, scale the contents according to the screen").
+  - **How:** everything under the header (the heading, the cards, the footer
+    line) is laid out at a fixed size and scaled into the space that is left.
+  - **Side by side or stacked:** whichever comes out larger. It stays side by
+    side unless stacking is clearly larger, as on a phone held upright.
+  - **Scaling up too,** to 1.6×, so a big screen gets a bigger page. On the
+    smallest screens (a 360 × 640 phone, a phone on its side) the card text
+    comes out at 7–8 px: the price of never scrolling.
+  - **Without JavaScript** it is an ordinary page that scrolls, one card a
+    row on a narrow screen.
+- **One file, about 15 KB.** The pictures are drawn in SVG: one room, with
   panels on its back wall in one card and hexagonal clouds hung from its
   ceiling in the other, in the ceiling app's colours. There are no
   photographs of the wall panels in this repository, and a photograph beside
   a drawing would not match.
-- **One small script, the hand-off to the wall app**, which the wall side
-  asked for. Its sign-up tracking reads where a visitor came from, and
+- **A second small script, the hand-off to the wall app**, which the wall
+  side asked for. Its sign-up tracking reads where a visitor came from, and
   arriving through the chooser would make every visitor come from the
   chooser.
   - **A visitor who reached the page from another site:** the Wall card

@@ -29242,6 +29242,48 @@ deploy steps invalidate `/*` every time, so its releases are not affected.
 **Left for the wall side:** release from `wall-base-path` (or merge it);
 Google Tag Manager and GA4 now see page paths under `/wall/`.
 
+---
+
+## The chooser fits the screen, no scrolling
+
+**Asked:** "dont have it scroll iether horizontally or vertically, scale the
+contents according to the screen".
+
+**Change** (`home/build.mjs`, so `home/index.html`):
+- **The stage:** the heading, the two cards and the footer line are laid out
+  at a fixed size (1060 px wide side by side, 460 px stacked).
+- **The scale:** a second small script measures both arrangements, picks the
+  larger, and scales the stage to the space under the header (`--s`,
+  centred). Side by side unless stacking is more than 15% larger; at most
+  1.6×. It refits on resize and once the fonts have loaded.
+- **No scrolling:** `html.fit` hides the overflow. Without the script there
+  is no `.fit`: an ordinary page, as before.
+- **Unchanged:** the footer now sits inside the stage, so it scales too; the
+  header keeps its size (44 px on very short screens).
+
+**Checked** (`chooserFit.mjs`, ten sizes from 2560 × 1440 to 360 × 640 and a
+phone on its side): no scroll either way, the whole stage on screen, both
+cards clickable at their centres, every "Design a … →" on screen.
+
+| Screen | Layout | Scale | Card text |
+|---|---|---|---|
+| 1920 × 1080 | side by side | 1.6× | 20 px |
+| 1440 × 900 | side by side | 1.36× | 17 px |
+| 1366 × 657 | side by side | 0.98× | 12.2 px |
+| 768 × 1024 | stacked | 1.02× | 12.8 px |
+| 390 × 844 | stacked | 0.83× | 10.4 px |
+| 360 × 640 | stacked | 0.62× | 7.7 px |
+| 844 × 390 | side by side | 0.56× | 7 px |
+
+Without JavaScript: no `.fit`, the page scrolls down and not across.
+
+`verify.mjs`: the layout check now reads "side by side or stacked"; two new
+checks cover the fitting (its styles, the stage inside `.fit-box`, the script's
+measuring, the 15% and 1.6× rules, resize and fonts) and the page without it;
+the one-script check allows the second. 6455 passed, 9 failed, the 9 known.
+Break test: 5 faults (scrolling allowed, no 1.6× cap, no refit on resize,
+never stacked, the no-script page's narrow layout lost), all caught.
+
 ## Process notes
 
 **`app/src` is not in version control.** Thirty-odd source files with no history

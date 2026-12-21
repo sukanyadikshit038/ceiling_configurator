@@ -21,6 +21,15 @@
 // it is all a browser sends another site anyway. The Ceiling card is left
 // alone; the ceiling app has no such tracking.
 //
+// FITTED TO THE SCREEN: "dont have it scroll either horizontally or
+// vertically, scale the contents according to the screen". Everything under
+// the header (the heading, the two cards, the footer line) is laid out at a
+// fixed size, two cards side by side or one above the other, and scaled to the
+// space under the header: whichever arrangement comes out larger, side by side
+// unless stacking is clearly larger (a phone held upright). Up to 1.6×, so a
+// big screen gets a bigger page, not a small one in the middle. The second
+// script does it; without it (html without .fit) it is an ordinary page.
+//
 // Look at it with: node home/preview.mjs (http://localhost:4291/).
 import fs from 'node:fs'
 import path from 'node:path'
@@ -145,8 +154,9 @@ const html = `<!doctype html>
   The chooser at configurator.univicoustic.com/ — the wall configurator at
   /wall/, the ceiling configurator at /ceiling/. Generated: edit and run
   home/build.mjs, not this file. One file: the pictures are drawn in SVG, in
-  the ceiling app's colours, and the one script hands the visitor's source on
-  to the wall app. See DEPLOY-CEILING.md, section 14.
+  the ceiling app's colours. The first script hands the visitor's source on
+  to the wall app; the second fits the page to the screen, no scrolling.
+  See DEPLOY-CEILING.md, section 14.
 -->
 <style>
 :root { --txt: #344256; --txt-2: #65758B; --txt-3: #8996A9; --line: #E2E8F0; --line-soft: #D9DDE3;
@@ -155,15 +165,26 @@ const html = `<!doctype html>
 html, body { margin: 0; background: #fff; }
 body { font-family: Inter, 'Segoe UI', system-ui, sans-serif; color: var(--txt); -webkit-font-smoothing: antialiased;
   min-height: 100vh; display: flex; flex-direction: column; }
-header { height: 56px; display: flex; align-items: center; padding: 0 16px; border-bottom: 1px solid var(--line-soft); }
+header { flex-shrink: 0; height: 56px; display: flex; align-items: center; padding: 0 16px; border-bottom: 1px solid var(--line-soft); }
+@media (max-height: 480px) { header { height: 44px; } }
+/* Fitted: no scrolling; .stage is scaled into .fit-box (the second script). */
+.fit-box { flex: 1; min-height: 0; position: relative; }
+html.fit, html.fit body { height: 100%; overflow: hidden; }
+html.fit body { height: 100vh; height: 100dvh; min-height: 0; }
+html.fit .fit-box { overflow: hidden; }
+html.fit .stage { position: absolute; left: 50%; top: 50%; max-width: none; margin: 0;
+  transform: translate(-50%, -50%) scale(var(--s, 1)); }
 .lockup { display: flex; flex-direction: column; gap: 3px; }
 .lockup img { height: 16px; width: auto; align-self: flex-start; }
 .lockup span { font-size: 10px; font-weight: 500; letter-spacing: .15em; text-transform: uppercase; color: var(--txt-3); white-space: nowrap; }
-main { flex: 1; width: 100%; max-width: 1060px; margin: 0 auto; padding: 56px 20px 40px; }
-h1 { margin: 0; text-align: center; font-family: Manrope, Inter, sans-serif; font-weight: 600; font-size: clamp(24px, 3.4vw, 30px); letter-spacing: -.01em; }
+main.stage { width: 1060px; max-width: 100%; margin: 0 auto; padding: 36px 24px 0; }
+main.stage.tall { width: 460px; }
+h1 { margin: 0; text-align: center; font-family: Manrope, Inter, sans-serif; font-weight: 600; font-size: 30px; letter-spacing: -.01em; }
+.tall h1 { font-size: 25px; }
 .lead { margin: 10px auto 0; max-width: 520px; text-align: center; font-size: 14px; line-height: 1.55; color: var(--txt-2); }
-.cards { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 24px; margin-top: 40px; }
-@media (max-width: 720px) { main { padding-top: 36px; } .cards { grid-template-columns: 1fr; gap: 18px; margin-top: 28px; } }
+.cards { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 24px; margin-top: 36px; }
+.tall .cards { grid-template-columns: 1fr; gap: 18px; margin-top: 26px; }
+@media (max-width: 720px) { html:not(.fit) .cards { grid-template-columns: 1fr; gap: 18px; margin-top: 28px; } }
 .card { display: flex; flex-direction: column; overflow: hidden; border: 1px solid var(--line); border-radius: 14px;
   background: #fff; color: inherit; text-decoration: none;
   transition: transform .3s ease, box-shadow .3s ease, border-color .3s ease; }
@@ -180,7 +201,7 @@ h1 { margin: 0; text-align: center; font-family: Manrope, Inter, sans-serif; fon
 .go i { display: inline-block; font-style: normal; transition: transform .3s ease; }
 .card:hover .go, .card:focus-visible .go { color: var(--accent-hover); }
 .card:hover .go i, .card:focus-visible .go i { transform: translateX(3px); }
-footer { padding: 8px 20px 28px; text-align: center; font-size: 11px; color: var(--txt-3); }
+footer { padding: 26px 0 22px; text-align: center; font-size: 11px; color: var(--txt-3); }
 @media (prefers-reduced-motion: reduce) { .card, .pic svg, .go i { transition: none; } }
 </style>
 </head>
@@ -191,7 +212,8 @@ footer { padding: 8px 20px 28px; text-align: center; font-size: 11px; color: var
     <span>Configurators</span>
   </div>
 </header>
-<main>
+<div class="fit-box">
+<main class="stage">
   <h1>What are you designing today?</h1>
   <p class="lead">Acoustic panels for walls and ceilings, designed in 3D, right in your browser.</p>
   <div class="cards">
@@ -216,8 +238,9 @@ footer { padding: 8px 20px 28px; text-align: center; font-size: 11px; color: var
       </div>
     </a>
   </div>
+  <footer>UniVicoustic &middot; The Science of Sound, The Art of Experience.</footer>
 </main>
-<footer>UniVicoustic &middot; The Science of Sound, The Art of Experience.</footer>
+</div>
 <script>
 // Where this visitor came from, handed on to the wall app (see home/build.mjs).
 (function () {
@@ -228,6 +251,27 @@ footer { padding: 8px 20px 28px; text-align: center; font-size: 11px; color: var
     if (from && from !== location.host) add.push('uv_ref=' + encodeURIComponent(from));
   } catch (e) { /* an unreadable referrer is no referrer */ }
   if (wall && add.length) wall.href = wall.getAttribute('href') + '?' + add.join('&');
+})();
+</script>
+<script>
+// Fitted to the screen, no scrolling (see home/build.mjs): the stage at its
+// own size, side by side or stacked, scaled into the space under the header.
+(function () {
+  var box = document.querySelector('.fit-box'), stage = document.querySelector('.stage');
+  if (!box || !stage) return;
+  document.documentElement.classList.add('fit');
+  function scale(tall) {
+    stage.classList.toggle('tall', tall);
+    return Math.min(box.clientWidth / stage.offsetWidth, box.clientHeight / stage.offsetHeight);
+  }
+  function fit() {
+    var wide = scale(false), tall = scale(true), stacked = tall > wide * 1.15;
+    scale(stacked);
+    stage.style.setProperty('--s', Math.min(stacked ? tall : wide, 1.6).toFixed(4));
+  }
+  fit();
+  window.addEventListener('resize', fit);
+  if (document.fonts && document.fonts.ready) document.fonts.ready.then(fit);
 })();
 </script>
 </body>

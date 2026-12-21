@@ -24920,8 +24920,8 @@ section('THE CHOOSER AT THE ROOT — THE WALL AT /wall, THE CEILING AT /ceiling'
   const home = fs.readFileSync('../home/index.html', 'utf8')
   const cards = [...home.matchAll(/<a class="card" href="([^"]+)"/g)].map((m) => m[1])
   ok('two cards: the wall configurator at /wall/, the ceiling at /ceiling/', JSON.stringify(cards) === '["/wall/","/ceiling/"]', cards.join(' '))
-  ok('  one file — the pictures are SVG, drawn by home/build.mjs — and one script of its own, nothing loaded',
-    (home.match(/<script/gi) ?? []).length === 1 && !/<script[^>]+src=/i.test(home)
+  ok('  one file — the pictures are SVG, drawn by home/build.mjs — and two small scripts of its own (the hand-off, the fit), nothing loaded',
+    (home.match(/<script/gi) ?? []).length === 2 && !/<script[^>]+src=/i.test(home)
     && (home.match(/<svg /g) ?? []).length === 2 && /edit and run\s+home\/build\.mjs/.test(home)
     && Buffer.byteLength(home) < 20 * 1024 && fs.existsSync('../home/build.mjs'), `${Buffer.byteLength(home)} bytes`)
   ok('  the wordmark and favicon are the ceiling app\'s own, where it serves them',
@@ -24930,8 +24930,20 @@ section('THE CHOOSER AT THE ROOT — THE WALL AT /wall, THE CEILING AT /ceiling'
   ok('  the domain\'s own page: canonical at the root, with a title and a description',
     /<link rel="canonical" href="https:\/\/configurator\.univicoustic\.com\/">/.test(home)
     && /<title>UniVicoustic Configurators/.test(home) && /<meta name="description"/.test(home))
-  ok('  two to a row, one on a phone', /grid-template-columns: repeat\(2, minmax\(0, 1fr\)\)/.test(home)
-    && /@media \(max-width: 720px\) \{[^}]*\}\s*\.cards \{ grid-template-columns: 1fr;/.test(home))
+  ok('  two to a row, or one above the other', /grid-template-columns: repeat\(2, minmax\(0, 1fr\)\)/.test(home)
+    && /\.tall \.cards \{ grid-template-columns: 1fr;/.test(home))
+  // "dont have it scroll either horizontally or vertically, scale the
+  // contents according to the screen" (sizes checked in a browser: chooserFit.mjs)
+  const fitJs = [...home.matchAll(/<script>([\s\S]*?)<\/script>/g)][1]?.[1] ?? ''
+  ok('  fitted to the screen: no scrolling, the stage scaled into the space under the header, side by side or stacked, at most 1.6×',
+    /html\.fit, html\.fit body \{ height: 100%; overflow: hidden; \}/.test(home) && /html\.fit \.fit-box \{ overflow: hidden; \}/.test(home)
+    && /transform: translate\(-50%, -50%\) scale\(var\(--s, 1\)\)/.test(home)
+    && /<div class="fit-box">\s*<main class="stage">[\s\S]*<footer>[\s\S]*<\/footer>\s*<\/main>\s*<\/div>/.test(home)
+    && /classList\.add\('fit'\)/.test(fitJs) && /Math\.min\(box\.clientWidth \/ stage\.offsetWidth, box\.clientHeight \/ stage\.offsetHeight\)/.test(fitJs)
+    && /tall > wide \* 1\.15/.test(fitJs) && /Math\.min\(stacked \? tall : wide, 1\.6\)/.test(fitJs)
+    && /addEventListener\('resize', fit\)/.test(fitJs) && /document\.fonts\.ready\.then\(fit\)/.test(fitJs))
+  ok('  and without its script an ordinary page: the fitting is all under html.fit, one card a row on a narrow screen',
+    !/^body \{[^}]*overflow/m.test(home) && /@media \(max-width: 720px\) \{ html:not\(\.fit\) \.cards \{ grid-template-columns: 1fr;/.test(home))
   // Taken over from the wall app's root, which the chooser now is.
   const robots = fs.readFileSync('../home/robots.txt', 'utf8')
   const sitemap = fs.readFileSync('../home/sitemap.xml', 'utf8')
