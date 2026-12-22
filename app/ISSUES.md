@@ -29960,6 +29960,41 @@ position where they wont move".
   phone cropped past the markers; the ceiling marker somewhere else; the
   page scrolling.
 
+---
+
+## The landing page: one picture, the original, never changing
+
+Asked for: "dont do the picture change thingy, just keep one image there
+without having it change, and it will be the original one".
+
+**Done** (`home/build.mjs`, the `home/index.html` it writes):
+- One picture: the photograph of the room as it was sent (the terracotta wave
+  wall, the clouds), `app/public/rooms/room-original.webp` and its 1000 px
+  copy, made from the file as sent (112 KB and 39 KB). The turns script is
+  gone, and with it the fade; the page is down to two scripts (the hand-off,
+  the fit).
+- The ceiling marker moved to the middle of the big yellow cloud
+  (`CEILING_SPOT` 63.2 %, 22.2 %): with one picture it no longer needs the
+  spot all fifteen shared. `KEEP` widened to keep its label in view. The
+  wall marker stays where it was.
+- The fifteen pictures are out of `app/public/rooms/` (still in
+  `landing-room-options/`, and in git history). Already uploaded copies stay
+  in the bucket, unused: the deploy never deletes.
+
+**Checked:**
+- **`verify.mjs`:** the chooser's checks: one picture, the original, in both
+  sizes, the only files in `public/rooms/`, nothing taking turns; the
+  markers in their places; two scripts. The fitting checks (five windows,
+  KEEP in view, a 4:3 window centred) pass with the wider KEEP.
+- **In the browser** (`home/preview.mjs`): at 1024 × 768 centred, the wall
+  marker on the terracotta wall and the ceiling marker on the yellow cloud;
+  on a 375 × 812 phone both on screen, the blurred copy above and below; one
+  picture in the page; nothing scrolls.
+- **Break test:** 5 faults, all caught (another picture, the ceiling marker
+  off its cloud, the wall marker to the ceiling app, an upright phone
+  cropped past the markers, the page scrolling); its baseline the 9 known
+  failures and no others.
+
 ## Process notes
 
 **`app/src` is not in version control.** Thirty-odd source files with no history

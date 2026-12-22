@@ -17,10 +17,10 @@
 <!--
   The chooser at configurator.univicoustic.com/ — the wall configurator at
   /wall/, the ceiling configurator at /ceiling/. Generated: edit and run
-  home/build.mjs, not this file. The room fills the window, fifteen pictures
-  taking turns, a marker on the wall and one on the ceiling product. The first
-  script hands the visitor's source on to the wall app; the second fits the
-  room to the window; the third turns the pictures. See DEPLOY-CEILING.md, 14.
+  home/build.mjs, not this file. The room fills the window, one photograph, a
+  marker on the wall and one on the ceiling's clouds. The first script hands
+  the visitor's source on to the wall app; the second fits the room to the
+  window. See DEPLOY-CEILING.md, 14.
 -->
 <style>
 :root { --txt: #344256; --txt-2: #65758B; --txt-3: #8996A9; --line: #E2E8F0;
@@ -37,9 +37,7 @@ body { font-family: Inter, 'Segoe UI', system-ui, sans-serif; color: var(--txt);
 .frame { position: absolute; left: 50%; top: 50%; width: max(100vw, 177.78vh); height: max(100vh, 56.25vw);
   transform: translate(-50%, -50%); }
 .fitted .frame { transform: none; }
-.shot { position: absolute; inset: 0; width: 100%; height: 100%; display: block;
-  opacity: 0; transition: opacity 1.4s ease; }
-.shot.on { opacity: 1; }
+.shot { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
 /* A marker: a dot on the product, its name under it. The dot's middle is the spot. */
 .spot { position: absolute; display: flex; flex-direction: column; align-items: center; gap: 7px;
   transform: translate(-50%, -11px); color: var(--txt); text-decoration: none; z-index: 2; }
@@ -73,18 +71,18 @@ h1 { margin: 0; font-family: Manrope, Inter, sans-serif; font-weight: 600; font-
 .lead { margin: 6px 0 0; font-size: 13.5px; line-height: 1.5; color: var(--txt-2); }
 .motto { margin: 9px 0 0; font-size: 11px; color: var(--txt-3); }
 @media (max-width: 520px) { h1 { font-size: 20px; } .lead { font-size: 12.5px; } .tag { font-size: 12px; padding: 6px 11px; } }
-@media (prefers-reduced-motion: reduce) { .shot, .dot, .tag, .tag i { transition: none; } .dot::after { animation: none; } }
+@media (prefers-reduced-motion: reduce) { .dot, .tag, .tag i { transition: none; } .dot::after { animation: none; } }
 </style>
 </head>
 <body>
 <main class="room" data-room>
-  <img class="blur" src="/ceiling/rooms/room-11-1000.webp" alt="" aria-hidden="true">
+  <img class="blur" src="/ceiling/rooms/room-original-1000.webp" alt="" aria-hidden="true">
   <div class="frame" data-frame>
-    <img class="shot on" src="/ceiling/rooms/room-11.webp" srcset="/ceiling/rooms/room-11-1000.webp 1000w, /ceiling/rooms/room-11.webp 2000w" sizes="100vw" alt="A living room with acoustic panels on its wall and an acoustic ceiling" width="2000" height="1125" fetchpriority="high">
+    <img class="shot" src="/ceiling/rooms/room-original.webp" srcset="/ceiling/rooms/room-original-1000.webp 1000w, /ceiling/rooms/room-original.webp 2000w" sizes="100vw" alt="A living room with acoustic panels on its wall and acoustic clouds hung from its ceiling" width="2000" height="1125" fetchpriority="high">
     <a class="spot" href="/wall/" data-choose="wall" style="left:28%;top:49.8%">
       <span class="dot" aria-hidden="true"></span><span class="tag">Wall Configurator <i>&rarr;</i></span>
     </a>
-    <a class="spot" href="/ceiling/" data-choose="ceiling" style="left:47%;top:24.4%">
+    <a class="spot" href="/ceiling/" data-choose="ceiling" style="left:63.2%;top:22.2%">
       <span class="dot" aria-hidden="true"></span><span class="tag">Ceiling Configurator <i>&rarr;</i></span>
     </a>
   </div>
@@ -119,7 +117,7 @@ h1 { margin: 0; font-family: Manrope, Inter, sans-serif; font-weight: 600; font-
 // round the markers so both show (KEEP); where the window is too narrow for
 // that, as large as keeps KEEP whole, the blurred copy behind.
 (function () {
-  var KEEP = [0.17,0.17,0.6,0.6], W = 2000, H = 1125;
+  var KEEP = [0.17,0.15,0.74,0.6], W = 2000, H = 1125;
   var room = document.querySelector('[data-room]'), frame = document.querySelector('[data-frame]');
   if (!room || !frame) return;
   room.classList.add('fitted');
@@ -142,49 +140,6 @@ h1 { margin: 0; font-family: Manrope, Inter, sans-serif; font-weight: 600; font-
   }
   fit();
   window.addEventListener('resize', fit);
-})();
-</script>
-<script>
-// The room, changing (see home/build.mjs): the next picture every few seconds,
-// loaded before its turn, the blurred copy behind with it; the markers stay
-// where they are. Paused while the pointer is over the room, a marker has the
-// keyboard, or the tab is hidden.
-(function () {
-  var SLIDES = ["11","01","02","12","03","04","13","05","06","14","07","08","15","09","10"];
-  var room = document.querySelector('[data-room]'), frame = document.querySelector('[data-frame]');
-  var blur = room && room.querySelector('.blur');
-  if (!room || !frame || SLIDES.length < 2) return;
-  // the 1000 px copy while the room is drawn at most that many pixels wide
-  var src = function (k) {
-    var px = frame.getBoundingClientRect().width * (window.devicePixelRatio || 1);
-    return '/ceiling/rooms/room-' + k + (px <= 1000 ? '-1000' : '') + '.webp';
-  };
-  var shown = frame.querySelector('.shot'), at = 0, held = 0, busy = false;
-  function hold(on) { held += on ? 1 : -1; }
-  frame.addEventListener('mouseenter', function () { hold(true); });
-  frame.addEventListener('mouseleave', function () { hold(false); });
-  frame.addEventListener('focusin', function () { hold(true); });
-  frame.addEventListener('focusout', function () { hold(false); });
-  function next() {
-    if (busy || held > 0 || document.hidden) return;
-    busy = true;
-    var n = (at + 1) % SLIDES.length, k = SLIDES[n], pic = new Image();
-    pic.className = 'shot';
-    pic.alt = shown.alt;
-    pic.width = 2000; pic.height = 1125;
-    pic.src = src(k);
-    (pic.decode ? pic.decode() : Promise.resolve()).catch(function () {}).then(function () {
-      frame.insertBefore(pic, shown.nextSibling);
-      requestAnimationFrame(function () { requestAnimationFrame(function () {
-        pic.classList.add('on');
-        if (blur) blur.src = '/ceiling/rooms/room-' + k + '-1000.webp';
-        var old = shown;
-        shown = pic; at = n; busy = false;
-        setTimeout(function () { if (old !== shown && old.parentNode) old.parentNode.removeChild(old); }, 1600);
-      }); });
-    });
-  }
-  setInterval(next, 5000);
 })();
 </script>
 </body>

@@ -1178,34 +1178,25 @@ section 14 of `DEPLOY-CEILING.md`. It moves the live wall app, so its owner
 does that half; this side's half is done.
 
 **`home/index.html`** is the page at `configurator.univicoustic.com/`:
-- **One room, changing, with a marker on each product** ("put those images on
-  the landing page, those images will keep changing, and then make two
-  interactable elements each sitting on their respective products, either
-  ceiling or on the wall, and on clicking them we will navigate to either
-  wall or ceiling configurator"). It was two cards with drawn rooms.
-  - **The pictures:** one living room shown fifteen ways. The furniture and
-    light are the same throughout; only the wall and the ceiling change, to
-    our own products. Made in `landing-room-options/` by compositing onto
-    the one photograph, never redrawing it. They fade one into the next
-    every 5 seconds.
-  - **The markers:** a dot on the wall marked "Wall Configurator", linking to
-    `/wall/`, and a dot on the ceiling product marked "Ceiling
-    Configurator", linking to `/ceiling/`.
-  - **They never move** ("place the buttons in a position where they wont
-    move"). The wall's is on clear wall above the sofa. The ceiling's is on
-    the one spot that the ceiling product covers in all fifteen pictures: the
-    fifteen products laid over each other, the point deepest in what they
-    share (`CEILING_SPOT` in `home/build.mjs`). It lands on a cloud, the
-    baffles, a Fly, a Pebble, the Blade fins and the tile block. Until then
-    the ceiling marker glided to each picture's product.
-  - **The pictures hold still** while the pointer is over the room, while a
-    marker has the keyboard, and while the tab is hidden. With reduced motion
-    asked for: no fade, no pulse.
+- **One room, with a marker on each product.** The photograph of the living
+  room as it was sent to us (its terracotta wave wall, its clouds), and on it
+  two markers, each a link: a dot on the wall marked "Wall Configurator", to
+  `/wall/`, and a dot on the big yellow cloud marked "Ceiling Configurator",
+  to `/ceiling/` ("make two interactable elements each sitting on their
+  respective products ... on clicking them we will navigate to either wall
+  or ceiling configurator").
+  - **One picture, never changing** ("dont do the picture change thingy,
+    just keep one image there without having it change, and it will be the
+    original one"). For a day it was fifteen pictures of the room, other
+    walls and ceilings from `landing-room-options/`, fading one into the
+    next; those are out of the app now.
+  - **The markers never move** ("place the buttons in a position where they
+    wont move"): `WALL_SPOT`, on clear wall above the sofa, and
+    `CEILING_SPOT`, the middle of the yellow cloud (`home/build.mjs`).
   - **Served by the ceiling app** at `/ceiling/rooms/` (its `public/rooms/`):
     the domain's root serves only this page and its root files (the
-    `site-root` function). 2000 and 1000 px WebP, about 100 KB and 32 KB
-    each. The first loads with the page and each next one just before its
-    turn; the 1000 px copies wherever the room is drawn no wider than that.
+    `site-root` function). 2000 and 1000 px WebP (112 KB, 39 KB), made from
+    the photograph as sent.
 - **Full screen, never scrolling** ("we need to make it full screen"). The
   room is the whole window; the logo (top left) and the question (bottom
   left) float over it on frosted panels.
@@ -1215,9 +1206,8 @@ does that half; this side's half is done.
     one its middle three quarters.
   - **A phone held upright** is too narrow for that: the picture is drawn as
     large as keeps `KEEP` whole, and a blurred copy of it fills the rest.
-  - **Without JavaScript** the plain cover crop (CSS), the first picture
-    with both markers.
-- **One file, about 11 KB,** and the pictures beside the app.
+  - **Without JavaScript** the plain cover crop (CSS), with both markers.
+- **One file, about 9 KB,** and the picture beside the app.
 - **A second small script, the hand-off to the wall app**, which the wall
   side asked for. Its sign-up tracking reads where a visitor came from, and
   arriving through the chooser would make every visitor come from the

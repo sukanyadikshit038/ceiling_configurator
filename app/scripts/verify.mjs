@@ -24997,32 +24997,26 @@ section('THE CHOOSER AT THE ROOT — THE WALL AT /wall, THE CEILING AT /ceiling'
   const spots = [...home.matchAll(/<a class="spot" href="([^"]+)" data-choose="([a-z]+)"/g)].map((m) => `${m[2]} ${m[1]}`)
   ok('two markers on the room: the wall\'s to the wall configurator at /wall/, the ceiling product\'s to the ceiling at /ceiling/',
     JSON.stringify(spots) === '["wall /wall/","ceiling /ceiling/"]' && !/class="card"/.test(home), spots.join(' | '))
-  ok('  one file, built by home/build.mjs, with three small scripts of its own (the hand-off, the fit, the turns), nothing loaded but the pictures',
-    (home.match(/<script/gi) ?? []).length === 3 && !/<script[^>]+src=/i.test(home)
+  ok('  one file, built by home/build.mjs, with two small scripts of its own (the hand-off, the fit), nothing loaded but the picture',
+    (home.match(/<script/gi) ?? []).length === 2 && !/<script[^>]+src=/i.test(home)
     && /edit and run\s+home\/build\.mjs/.test(home)
     && Buffer.byteLength(home) < 20 * 1024 && fs.existsSync('../home/build.mjs'), `${Buffer.byteLength(home)} bytes`)
-  // the turns: the third script
-  const turnsJs = [...home.matchAll(/<script>([\s\S]*?)<\/script>/g)][2]?.[1] ?? ''
-  const slides = JSON.parse(/var SLIDES = (\[[^;]*\]);/.exec(turnsJs)?.[1] ?? '[]')
-  const roomFile = (k, small) => `public/rooms/room-${k}${small ? '-1000' : ''}.webp`
-  ok('  the room, fifteen ways: each picture there in both sizes (2000 and 1000 px), served by the ceiling app at /ceiling/rooms/, the first in the page itself',
-    slides.length === 15 && new Set(slides).size === 15
-    && slides.every((k) => fs.existsSync(roomFile(k)) && fs.existsSync(roomFile(k, true)))
-    && new RegExp(`<img class="shot on" src="/ceiling/rooms/room-${slides[0]}\\.webp"`).test(home),
-    JSON.stringify(slides))
+  // "dont do the picture change thingy, just keep one image there without
+  // having it change, and it will be the original one" — it was fifteen,
+  // taking turns
+  ok('  one picture, the room as it was sent, never changing: there in both sizes (2000 and 1000 px), served by the ceiling app at /ceiling/rooms/',
+    /<img class="shot" src="\/ceiling\/rooms\/room-original\.webp" srcset="\/ceiling\/rooms\/room-original-1000\.webp 1000w, \/ceiling\/rooms\/room-original\.webp 2000w"/.test(home)
+    && /<img class="blur" src="\/ceiling\/rooms\/room-original-1000\.webp"/.test(home)
+    && (home.match(/<img class="shot"/g) ?? []).length === 1 && !/setInterval|SLIDES/.test(home)
+    && fs.existsSync('public/rooms/room-original.webp') && fs.existsSync('public/rooms/room-original-1000.webp')
+    && fs.readdirSync('public/rooms').length === 2)
   // "we need to make it full screen, also place the buttons in a position
   // where they wont move"
   const spotAt = (who) => /left:([\d.]+)%;top:([\d.]+)%/.exec(new RegExp(`data-choose="${who}" style="([^"]+)"`).exec(home)?.[1] ?? '')?.slice(1).map(Number)
-  ok('  the markers never move: each in one place on every picture — the wall\'s on the wall, the ceiling\'s on the spot every ceiling product covers — and nothing moves them',
-    JSON.stringify(spotAt('wall')) === '[28,49.8]' && JSON.stringify(spotAt('ceiling')) === '[47,24.4]'
-    && !/spot\.style/.test(turnsJs) && !/\.spot \{[^}]*transition/.test(home))
-  ok('  the next picture every 5 seconds, loaded before its turn, the blurred copy behind with it; held while the pointer is over the room, a marker has the keyboard, or the tab is hidden',
-    /setInterval\(next, 5000\)/.test(turnsJs) && /pic\.decode \?/.test(turnsJs)
-    && /if \(blur\) blur\.src = '\/ceiling\/rooms\/room-' \+ k \+ '-1000\.webp'/.test(turnsJs)
-    && ['mouseenter', 'mouseleave', 'focusin', 'focusout'].every((e) => turnsJs.includes(`'${e}'`))
-    && /if \(busy \|\| held > 0 \|\| document\.hidden\) return/.test(turnsJs))
-  ok('  reduced motion: no fade, no pulse',
-    /@media \(prefers-reduced-motion: reduce\) \{ \.shot, \.dot, \.tag, \.tag i \{ transition: none; \} \.dot::after \{ animation: none; \} \}/.test(home))
+  ok('  the markers in one place: the wall\'s on the wall above the sofa, the ceiling\'s on the middle of the big yellow cloud',
+    JSON.stringify(spotAt('wall')) === '[28,49.8]' && JSON.stringify(spotAt('ceiling')) === '[63.2,22.2]' && !/\.spot \{[^}]*transition/.test(home))
+  ok('  reduced motion: no pulse',
+    /@media \(prefers-reduced-motion: reduce\) \{ \.dot, \.tag, \.tag i \{ transition: none; \} \.dot::after \{ animation: none; \} \}/.test(home))
   ok('  the wordmark and favicon are the ceiling app\'s own, where it serves them',
     /src="\/ceiling\/brand\/wordmark\.png"/.test(home) && /href="\/ceiling\/favicon\.png"/.test(home)
     && fs.existsSync('public/brand/wordmark.png') && fs.existsSync('public/favicon.png'))
@@ -25034,7 +25028,7 @@ section('THE CHOOSER AT THE ROOT — THE WALL AT /wall, THE CEILING AT /ceiling'
     && /<header class="over brand">/.test(home) && /<section class="over ask">[\s\S]*<h1>What are you designing today\?<\/h1>/.test(home))
   ok('  without its scripts, still the whole window: the picture covering it, centred (CSS), the first picture and both markers in the page itself',
     /\.frame \{ position: absolute; left: 50%; top: 50%; width: max\(100vw, 177\.78vh\); height: max\(100vh, 56\.25vw\);/.test(home)
-    && /<img class="shot on" src=/.test(home) && spots.length === 2)
+    && /<img class="shot" src=/.test(home) && spots.length === 2)
   // the second script, run for windows of every shape, against a stand-in page
   const fitJs = [...home.matchAll(/<script>([\s\S]*?)<\/script>/g)][1]?.[1] ?? ''
   const keep = JSON.parse(/var KEEP = (\[[^\]]+\])/.exec(fitJs)?.[1] ?? '[]')

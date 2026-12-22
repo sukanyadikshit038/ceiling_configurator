@@ -3,40 +3,34 @@
 // configurator at /ceiling/. Asked for as "a small chooser page would be
 // great", when the wall app was to move to /wall (DEPLOY-CEILING.md, 14).
 //
-// THE ROOM, CHANGING: "put those images on the landing page, those images will
-// keep changing, and then make two interactable elements each sitting on their
-// respective products, either ceiling or on the wall, and on clicking them we
-// will navigate to either wall or ceiling configurator". One room photographed
-// fifteen ways — the same room, its light and furniture untouched, only the
-// wall and the ceiling changed to our own products (landing-room-options/, made
-// by compositing; never redrawn). They take turns, fading one into the next
-// every few seconds. On them, two markers, each a link: one on the wall, to
-// /wall/; one on the ceiling product, to /ceiling/.
+// THE ROOM: the chooser is one photograph of a living room — the room as it
+// was sent to us, its terracotta wave wall and its clouds — filling the
+// window, with two markers on it, each a link: one on the wall, to /wall/; one
+// on the ceiling's clouds, to /ceiling/. "make two interactable elements each
+// sitting on their respective products, either ceiling or on the wall, and on
+// clicking them we will navigate to either wall or ceiling configurator";
+// "we need to make it full screen, also place the buttons in a position where
+// they wont move".
 //
-// FULL SCREEN, THE MARKERS STILL: "we need to make it full screen, also place
-// the buttons in a position where they wont move". The room fills the window;
-// the logo and the question float over it. The markers never move: the wall's
-// on clear wall above the sofa, the ceiling's on the one spot that is on the
-// ceiling product in all fifteen pictures (found by laying the fifteen
-// products over each other: a cloud, the baffles, a Fly, a Pebble, the Blade
-// fins, the tile block). Until then the ceiling marker glided to each
-// picture's product.
+// ONE PICTURE: "dont do the picture change thingy, just keep one image there
+// without having it change, and it will be the original one". It was fifteen
+// pictures of the room (landing-room-options/), other walls and ceilings,
+// fading one into the next; the ceiling marker sat on the one spot all fifteen
+// ceiling products covered. With the original alone it sits on the middle of
+// its big yellow cloud.
 //
 // How it fills the window: the picture covers it, centred as composed and moved
-// only as far as keeps both markers in view (KEEP: the part of the picture
-// that must show). On a
-// window too narrow for that — a phone held upright — it is drawn as large as
-// keeps KEEP whole, and a blurred copy of it fills the rest. Without the
-// script, the plain cover crop (CSS).
+// only as far as keeps both markers and their labels in view (KEEP: the part
+// of the picture that must show). On a window too narrow for that — a phone
+// held upright — it is drawn as large as keeps KEEP whole, and a blurred copy
+// of it fills the rest. Without the script, the plain cover crop (CSS).
 //
-// The pictures are served by the ceiling app, at /ceiling/rooms/ (its public
+// The picture is served by the ceiling app, at /ceiling/rooms/ (its public
 // folder, published with it): the root of the domain carries only this page
-// and its few root files (site-root, DEPLOY-CEILING.md 14). Two sizes each,
-// 2000 and 1000 px wide WebP; the first loads with the page, each next one
-// just before its turn.
+// and its few root files (site-root, DEPLOY-CEILING.md 14). 2000 and 1000 px
+// wide WebP, made from the photograph as sent.
 //
-// The turns stop while the pointer is over the room or a marker has the
-// keyboard, and while the tab is hidden. Reduced motion: no fade, no pulse.
+// Reduced motion: the markers do not pulse.
 //
 // THE HAND-OFF TO THE WALL APP, asked for by its side: its sign-up tracking
 // reads where a visitor came from, and a visitor who reaches /wall/ through
@@ -55,22 +49,20 @@ import { fileURLToPath } from 'node:url'
 
 const OUT = path.join(path.dirname(fileURLToPath(import.meta.url)), 'index.html')
 
-// The pictures, in the order they take turns (the newer five spread among the
-// clouds).
-const SLIDES = ['11', '01', '02', '12', '03', '04', '13', '05', '06', '14', '07', '08', '15', '09', '10']
-// The two markers, as % across and down the picture, the same on every one:
-// the wall's on clear wall above the sofa, beside the lamp; the ceiling's on
-// the spot that is on the ceiling product in all fifteen (the products laid
-// over each other, the point deepest in what they share).
+// The picture: the room as it was sent (room-original).
+const ROOM = 'original'
+// The two markers, as % across and down the picture: the wall's on clear wall
+// above the sofa, beside the lamp; the ceiling's on the middle of the big
+// yellow cloud.
 const WALL_SPOT = [28, 49.8]
-const CEILING_SPOT = [47, 24.4]
+const CEILING_SPOT = [63.2, 22.2]
 // What must show however the window is shaped: both markers and their labels,
 // as fractions of the picture [left, top, right, bottom].
-const KEEP = [0.17, 0.17, 0.6, 0.6]
+const KEEP = [0.17, 0.15, 0.74, 0.6]
 const ROOMS = '/ceiling/rooms/'
 const img = (k) => `${ROOMS}room-${k}.webp`
 const imgSmall = (k) => `${ROOMS}room-${k}-1000.webp`
-const ALT = 'A living room with acoustic panels on its wall and an acoustic ceiling'
+const ALT = 'A living room with acoustic panels on its wall and acoustic clouds hung from its ceiling'
 
 const html = `<!doctype html>
 <html lang="en">
@@ -91,10 +83,10 @@ const html = `<!doctype html>
 <!--
   The chooser at configurator.univicoustic.com/ — the wall configurator at
   /wall/, the ceiling configurator at /ceiling/. Generated: edit and run
-  home/build.mjs, not this file. The room fills the window, fifteen pictures
-  taking turns, a marker on the wall and one on the ceiling product. The first
-  script hands the visitor's source on to the wall app; the second fits the
-  room to the window; the third turns the pictures. See DEPLOY-CEILING.md, 14.
+  home/build.mjs, not this file. The room fills the window, one photograph, a
+  marker on the wall and one on the ceiling's clouds. The first script hands
+  the visitor's source on to the wall app; the second fits the room to the
+  window. See DEPLOY-CEILING.md, 14.
 -->
 <style>
 :root { --txt: #344256; --txt-2: #65758B; --txt-3: #8996A9; --line: #E2E8F0;
@@ -111,9 +103,7 @@ body { font-family: Inter, 'Segoe UI', system-ui, sans-serif; color: var(--txt);
 .frame { position: absolute; left: 50%; top: 50%; width: max(100vw, 177.78vh); height: max(100vh, 56.25vw);
   transform: translate(-50%, -50%); }
 .fitted .frame { transform: none; }
-.shot { position: absolute; inset: 0; width: 100%; height: 100%; display: block;
-  opacity: 0; transition: opacity 1.4s ease; }
-.shot.on { opacity: 1; }
+.shot { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
 /* A marker: a dot on the product, its name under it. The dot's middle is the spot. */
 .spot { position: absolute; display: flex; flex-direction: column; align-items: center; gap: 7px;
   transform: translate(-50%, -11px); color: var(--txt); text-decoration: none; z-index: 2; }
@@ -147,14 +137,14 @@ h1 { margin: 0; font-family: Manrope, Inter, sans-serif; font-weight: 600; font-
 .lead { margin: 6px 0 0; font-size: 13.5px; line-height: 1.5; color: var(--txt-2); }
 .motto { margin: 9px 0 0; font-size: 11px; color: var(--txt-3); }
 @media (max-width: 520px) { h1 { font-size: 20px; } .lead { font-size: 12.5px; } .tag { font-size: 12px; padding: 6px 11px; } }
-@media (prefers-reduced-motion: reduce) { .shot, .dot, .tag, .tag i { transition: none; } .dot::after { animation: none; } }
+@media (prefers-reduced-motion: reduce) { .dot, .tag, .tag i { transition: none; } .dot::after { animation: none; } }
 </style>
 </head>
 <body>
 <main class="room" data-room>
-  <img class="blur" src="${imgSmall(SLIDES[0])}" alt="" aria-hidden="true">
+  <img class="blur" src="${imgSmall(ROOM)}" alt="" aria-hidden="true">
   <div class="frame" data-frame>
-    <img class="shot on" src="${img(SLIDES[0])}" srcset="${imgSmall(SLIDES[0])} 1000w, ${img(SLIDES[0])} 2000w" sizes="100vw" alt="${ALT}" width="2000" height="1125" fetchpriority="high">
+    <img class="shot" src="${img(ROOM)}" srcset="${imgSmall(ROOM)} 1000w, ${img(ROOM)} 2000w" sizes="100vw" alt="${ALT}" width="2000" height="1125" fetchpriority="high">
     <a class="spot" href="/wall/" data-choose="wall" style="left:${WALL_SPOT[0]}%;top:${WALL_SPOT[1]}%">
       <span class="dot" aria-hidden="true"></span><span class="tag">Wall Configurator <i>&rarr;</i></span>
     </a>
@@ -216,49 +206,6 @@ h1 { margin: 0; font-family: Manrope, Inter, sans-serif; font-weight: 600; font-
   }
   fit();
   window.addEventListener('resize', fit);
-})();
-</script>
-<script>
-// The room, changing (see home/build.mjs): the next picture every few seconds,
-// loaded before its turn, the blurred copy behind with it; the markers stay
-// where they are. Paused while the pointer is over the room, a marker has the
-// keyboard, or the tab is hidden.
-(function () {
-  var SLIDES = ${JSON.stringify(SLIDES)};
-  var room = document.querySelector('[data-room]'), frame = document.querySelector('[data-frame]');
-  var blur = room && room.querySelector('.blur');
-  if (!room || !frame || SLIDES.length < 2) return;
-  // the 1000 px copy while the room is drawn at most that many pixels wide
-  var src = function (k) {
-    var px = frame.getBoundingClientRect().width * (window.devicePixelRatio || 1);
-    return '${ROOMS}room-' + k + (px <= 1000 ? '-1000' : '') + '.webp';
-  };
-  var shown = frame.querySelector('.shot'), at = 0, held = 0, busy = false;
-  function hold(on) { held += on ? 1 : -1; }
-  frame.addEventListener('mouseenter', function () { hold(true); });
-  frame.addEventListener('mouseleave', function () { hold(false); });
-  frame.addEventListener('focusin', function () { hold(true); });
-  frame.addEventListener('focusout', function () { hold(false); });
-  function next() {
-    if (busy || held > 0 || document.hidden) return;
-    busy = true;
-    var n = (at + 1) % SLIDES.length, k = SLIDES[n], pic = new Image();
-    pic.className = 'shot';
-    pic.alt = shown.alt;
-    pic.width = 2000; pic.height = 1125;
-    pic.src = src(k);
-    (pic.decode ? pic.decode() : Promise.resolve()).catch(function () {}).then(function () {
-      frame.insertBefore(pic, shown.nextSibling);
-      requestAnimationFrame(function () { requestAnimationFrame(function () {
-        pic.classList.add('on');
-        if (blur) blur.src = '${ROOMS}room-' + k + '-1000.webp';
-        var old = shown;
-        shown = pic; at = n; busy = false;
-        setTimeout(function () { if (old !== shown && old.parentNode) old.parentNode.removeChild(old); }, 1600);
-      }); });
-    });
-  }
-  setInterval(next, 5000);
 })();
 </script>
 </body>
