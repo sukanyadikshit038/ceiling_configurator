@@ -31,12 +31,14 @@ import {
   PEBBLE_DROP, PEBBLE_MODELS, PEBBLE_OWN_FAMILIES, pebbleFor, subscribePebbleModel, pebbleColours,
   pebbleColourOf, pebbleRequired,
 } from '../lib/pebble.js'
-import { COLOUR_FAMILIES } from '../lib/catalog.js'
+import { COLOUR_FAMILIES, PAINT_OFFERED } from '../lib/catalog.js'
 import { gateOf } from '../lib/gate.js'
 import { subscribeTextile, textileVersion } from '../lib/textiles.js'
 import PebblePresetPicker, { offeredPebblePresets } from './PebblePresetPicker.jsx'
 import StatementViewer, { StatementDetailButton } from './StatementViewer.jsx'
 import FinishViewer, { DetailButton } from './FinishViewer.jsx'
+import DirectionField from './DirectionField.jsx'
+import { textileSwatchStyle } from '../lib/textileClose.js'
 import { panelFor } from '../lib/textiles.js'
 import { pebblePresetFor, presetName, presetParts, PRESET_MODELS } from '../lib/pebblePresets.js'
 
@@ -80,8 +82,11 @@ export default function PebbleFields({ params: p, onChange, placed = false }) {
   // One question at a time — see lib/gate.js. The model is answered for you
   // when there is one; the colour waits on it only when there is none.
   const gate = gateOf(p, pebbleRequired(p))
-  const waits = { colour: gate.before('colour'), drop: gate('colour') }
-  const first = ['colour', 'drop'].find((k) => waits[k])
+  // Direction first, the Pebble's one question of shape (lib/direction.js):
+  // not one to answer — it opens as the Pebble is drawn — so nothing below
+  // waits on it.
+  const waits = { rot: gate('model'), colour: gate.before('colour'), drop: gate('colour') }
+  const first = ['rot', 'colour', 'drop'].find((k) => waits[k])
   const lock = (k) => (waits[k] ? (k === first ? waits[k] : true) : null)
 
   // Every series but Statement Solution is a colour family; leaving it says
@@ -123,6 +128,10 @@ export default function PebbleFields({ params: p, onChange, placed = false }) {
           <b>npm run manifest</b>.
         </Note>
       )}
+
+      {/* DIRECTION: "pebble and fly also needs to have direction buttons" —
+          Vertical or Horizontal, as the baffles' (DirectionField). */}
+      <DirectionField type="pebble" params={p} onChange={onChange} locked={placed ? null : lock('rot')} />
 
       {/* Its own row, so changing it is plain: a colour of the other series
           does not carry over, and the colour is asked again. */}
@@ -184,7 +193,8 @@ export default function PebbleFields({ params: p, onChange, placed = false }) {
             subtitle="Every colour a Pebble comes in, big. Click one to choose it."
             groups={[{ id: family, label: COLOUR_FAMILIES[family]?.label ?? family, items: colours.map((sw) => {
               const pn = cloth ? panelFor(sw.code) : null
-              return { code: sw.code, name: String(sw.label ?? sw.code).replace(/^FB3_/, '').replace(/_/g, ' '), sub: sw.code, style: { background: `${sw.hex}${pn?.thumbnailUrl ? ` url(${pn.thumbnailUrl}) center/cover no-repeat` : ''}` } }
+              // the weave, close (lib/textileClose); a plain colour where it is one
+              return { code: sw.code, name: String(sw.label ?? sw.code).replace(/^FB3_/, '').replace(/_/g, ' '), sub: sw.code, style: pn ? textileSwatchStyle(pn) : { background: sw.hex }, textile: pn ? sw.code : undefined }
             }) }]}
             value={p.colour}
             onPick={(code) => onChange({ colour: code })}
@@ -196,7 +206,7 @@ export default function PebbleFields({ params: p, onChange, placed = false }) {
             ? 'The ten Designer Textile shades the Fly comes in, all FB3 — the same cloth, laid flat across the Pebble at true scale, so a Pebble and a Fly in one shade match.'
             : ''}
           {' '}The {cloth ? 'fabric' : 'colour'} of the whole Pebble; once placed, any pebble can have
-          its own of the same series — in the pencil&apos;s editor, or with the paint tool.
+          its own of the same series — in the pencil&apos;s editor{PAINT_OFFERED ? ', or with the paint tool' : ''}.
         </Note>
       </Field>
       )}

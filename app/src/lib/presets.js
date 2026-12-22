@@ -339,6 +339,117 @@ function tileEdits(params, cell, g, pick) {
   return out
 }
 
+/**
+ * A TILED CEILING DRAWN TILE BY TILE — "can u make some good aesthetic preset
+ * for ceiling tiles". A design says which face goes on each tile of the
+ * ceiling, and this lays it.
+ *
+ *   - `faces`: the faces it uses, by name — a range and its face
+ *     ({ ttype: 'CT7', pattern: 'CT7-Oat' }, { ttype: 'wood-classic', wood: … }).
+ *   - `pick(c, r, N, M)`: the face's name for the tile in column c, row r of a
+ *     ceiling N whole modules across and M down — so a frame stays a frame and
+ *     a rug stays in the middle on any ceiling.
+ *
+ * The ceiling is cut into rectangles of one RANGE each — a block is one range;
+ * faces of one range differ tile by tile through tileOverrides — taken row by
+ * row, as wide and then as deep as the range runs, and a rectangle over
+ * TILE_FILL_MAX a side is split evenly, as tileFill splits. They are laid edge
+ * to edge from a centred origin, every 600 x 600 range on the same 600 mm
+ * module, so the joins between ranges are the joins between tiles. Every
+ * block has the design's grid, colour and board, so the grid runs unbroken.
+ *
+ * Returns, for a grid, [{ cell, params }] — the same each time it is asked
+ * (memoised by the grid), because arrange and vary each ask for it.
+ */
+function tileDesign({ size = '600x600', grid, gridColour, thickness = 25, faces, pick }) {
+  const memo = new Map()
+  const spec = (name) => ({ size, grid, gridColour, thickness, ...faces[name] })
+  // what makes two faces one block: the range (and a whole set, which lays its
+  // own quarters)
+  const rangeOf = (name) => `${faces[name].ttype}|${faces[name].patternSet ?? ''}`
+  const FACE_FIELDS = ['wood', 'perforation', 'pattern', 'textile']
+  return (g) => {
+    const at = `${g.cols}x${g.rows}@${g.pitch}`
+    if (memo.has(at)) return memo.get(at)
+    // THE MODULE, as tileFill takes it — not a one-tile block's own size,
+    // which is the panel (595 mm), not the 600 mm it is laid on
+    const mod = TILE_SIZES[size].module
+    const unit = { ci: cellsOfMm(mod.x, g), cj: cellsOfMm(mod.z, g) }
+    const N = Math.floor(g.cols / unit.ci)
+    const M = Math.floor(g.rows / unit.cj)
+    const out = []
+    if (N >= 1 && M >= 1) {
+      const i0 = Math.floor((g.cols - N * unit.ci) / 2)
+      const j0 = Math.floor((g.rows - M * unit.cj) / 2)
+      const face = Array.from({ length: M }, (_, r) => Array.from({ length: N }, (_, c) => pick(c, r, N, M)))
+      const taken = Array.from({ length: M }, () => Array(N).fill(false))
+      for (let r = 0; r < M; r++) {
+        for (let c = 0; c < N; c++) {
+          if (taken[r][c]) continue
+          const range = rangeOf(face[r][c])
+          let w = 1
+          while (c + w < N && !taken[r][c + w] && rangeOf(face[r][c + w]) === range) w++
+          let h = 1
+          while (r + h < M && face[r + h].slice(c, c + w).every((f, k) => !taken[r + h][c + k] && rangeOf(f) === range)) h++
+          for (let rr = r; rr < r + h; rr++) for (let cc = c; cc < c + w; cc++) taken[rr][cc] = true
+          // split evenly to at most TILE_FILL_MAX a side
+          const nx = Math.ceil(w / TILE_FILL_MAX)
+          const ny = Math.ceil(h / TILE_FILL_MAX)
+          const cut = (n, parts) => Array.from({ length: parts }, (_, k) => Math.floor(((k + 1) * n) / parts) - Math.floor((k * n) / parts))
+          let rr0 = r
+          for (const bh of cut(h, ny)) {
+            let cc0 = c
+            for (const bw of cut(w, nx)) {
+              // the block wears its commonest face; the others are its tiles' own
+              const names = []
+              for (let y = 0; y < bh; y++) for (let x = 0; x < bw; x++) names.push(face[rr0 + y][cc0 + x])
+              const counts = new Map()
+              names.forEach((n) => counts.set(n, (counts.get(n) ?? 0) + 1))
+              const main = [...counts].sort((a, b) => b[1] - a[1])[0][0]
+              const tileOverrides = {}
+              names.forEach((n, k) => {
+                if (n === main) return
+                const own = Object.fromEntries(FACE_FIELDS.filter((f) => faces[n][f] != null).map((f) => [f, faces[n][f]]))
+                if (Object.keys(own).length) tileOverrides[k] = own
+              })
+              out.push({
+                cell: [i0 + cc0 * unit.ci, j0 + rr0 * unit.cj],
+                params: { ...tileBlock({ ...spec(main), cols: bw, rows: bh }), tileOverrides },
+              })
+              cc0 += bw
+            }
+            rr0 += bh
+          }
+        }
+      }
+    }
+    memo.set(at, out)
+    return out
+  }
+}
+
+/**
+ * A preset from a tileDesign: its blocks where the design puts them, each as
+ * the design faces it. Offered on the tiles' bar, which shows nothing else
+ * now (PRESET_BARS_HIDDEN).
+ */
+function tileComposition({ key, label, hint, ...design }) {
+  const layout = tileDesign(design)
+  return {
+    key,
+    type: 'tiles',
+    label,
+    hint,
+    offered: true,
+    product: (g) => layout(g)[0]?.params ?? tileBlock({ size: design.size ?? '600x600' }),
+    arrange: (params, g) => layout(g).map((b) => b.cell),
+    vary: (params, cell, i, g) => layout(g)[i]?.params ?? params,
+  }
+}
+
+/** How far a tile is from the ceiling's edge, in tiles: 0 for the outermost ring. */
+const ringOf = (c, r, N, M) => Math.min(c, r, N - 1 - c, M - 1 - r)
+
 // No Statement Solution layouts: "Sunwashed" and "Woodland row" placed Pebbles
 // mixed by hand in Statement Solution, which is presets only now — asked for:
 // "put them all under statement solutions … the finishes we already have in
@@ -1223,7 +1334,85 @@ export const PRESETS = [
   // of up to TILE_FILL_MAX a side, laid edge to edge (tileFill). The fifth is
   // the one feature a printed range makes. 600 x 600 throughout — every range
   // is made in it — and every code is one the 600 folders publish.
+  //
+  // FIRST, SIX DESIGNED CEILINGS: "can u make some good aesthetic preset for
+  // ceiling tiles". Chosen from flat mock-ups of the real faces on the default
+  // 12 x 11 ceiling: frames, a rug, coffers, bands and rings, in palettes that
+  // belong together — walnut, oak and ash; terracotta on oat; white on warm
+  // grey; oak and sage; ash and teal; slate and pale blue. Each is drawn tile
+  // by tile (tileDesign), so it keeps its shape on any ceiling, and mixes
+  // ranges where it wants to (a rug of Ornate on Nest).
   // -------------------------------------------------------------------------
+  tileComposition({
+    key: 'tile-gallery',
+    label: 'Gallery frame',
+    hint: 'Pale ash framed in walnut, with an inner line of oak, on a 15 mm Shadow Line Grid',
+    grid: 'silhouette', gridColour: 'white',
+    faces: {
+      ash: { ttype: 'wood-classic', wood: 'WD-NC-24' },
+      walnut: { ttype: 'wood-classic', wood: 'WD-NC-35' },
+      oak: { ttype: 'wood-classic', wood: 'WD-NC-21' },
+    },
+    // the walls' ring walnut, the third ring in oak, the rest ash
+    pick: (c, r, N, M) => ({ 0: 'walnut', 2: 'oak' })[ringOf(c, r, N, M)] ?? 'ash',
+  }),
+  tileComposition({
+    key: 'tile-ornate-rug',
+    label: 'Ornate rug',
+    hint: 'Terracotta Ornate laid like a rug in the middle, on speckled Nest Oat',
+    grid: 24, gridColour: 'white',
+    faces: {
+      oat: { ttype: 'CT7', pattern: 'CT7-Oat' },
+      ornate: { ttype: 'CT3', pattern: 'CT3-NC-02' },
+    },
+    pick: (c, r, N, M) => (ringOf(c, r, N, M) >= 2 ? 'ornate' : 'oat'),
+  }),
+  tileComposition({
+    key: 'tile-sculpt-coffers',
+    label: 'Sculpt coffers',
+    hint: 'White Sculpt coffers framed in warm-grey Sculpt, on a 15 mm Shadow Line Grid',
+    grid: 'silhouette', gridColour: 'white',
+    faces: {
+      white: { ttype: 'CT6', pattern: 'CT6-NC-04' },
+      grey: { ttype: 'CT6', pattern: 'CT6-NC-01' },
+    },
+    pick: (c, r, N, M) => (ringOf(c, r, N, M) === 0 ? 'grey' : 'white'),
+  }),
+  tileComposition({
+    key: 'tile-oak-sage',
+    label: 'Oak & sage',
+    hint: 'Oak veneer bordered in sage Nest Gleam, on a black 15 mm Exposed T Grid',
+    grid: 15, gridColour: 'black',
+    faces: {
+      oak: { ttype: 'wood-classic', wood: 'WD-NC-21' },
+      sage: { ttype: 'CT7', pattern: 'CT7-Gleam' },
+    },
+    pick: (c, r, N, M) => (ringOf(c, r, N, M) === 0 ? 'sage' : 'oak'),
+  }),
+  tileComposition({
+    key: 'tile-teal-bands',
+    label: 'Teal bands',
+    hint: 'Pale ash with bands of teal Nest Mirage across it, mirrored about the middle',
+    grid: 15, gridColour: 'white',
+    faces: {
+      ash: { ttype: 'wood-classic', wood: 'WD-NC-24' },
+      teal: { ttype: 'CT7', pattern: 'CT7-Mirage' },
+    },
+    // every fourth row from each wall in, the second first: mirrored about
+    // the middle, so the bands sit evenly whatever the ceiling's depth
+    pick: (c, r, N, M) => (Math.min(r, M - 1 - r) % 4 === 1 ? 'teal' : 'ash'),
+  }),
+  tileComposition({
+    key: 'tile-arabic-rings',
+    label: 'Arabic rings',
+    hint: 'Arabic medallions in slate and pale blue, ring within ring',
+    grid: 24, gridColour: 'white',
+    faces: {
+      slate: { ttype: 'CT2', pattern: 'CT2-NC-01' },
+      pale: { ttype: 'CT2', pattern: 'CT2-NC-05' },
+    },
+    pick: (c, r, N, M) => (ringOf(c, r, N, M) % 2 ? 'pale' : 'slate'),
+  }),
   {
     key: 'tile-wood',
     type: 'tiles',
@@ -1435,7 +1624,13 @@ export const presetsFor = (type) => PRESETS.filter((p) => (p.type ?? 'baffles') 
 // ceiling with one placed still opens. Saved layouts still show — they are
 // the user's own. The Statement Solution presets are a finish, chosen in the
 // Series field, and are not touched.
-export const PRESET_BARS_HIDDEN = Object.freeze(['fly', 'baffles', 'pebble'])
+//
+// AND THE TILES' FIRST FIVE: "just remove the last 5 presets", once the six
+// designed ceilings were in front of them — Wood ceiling, Wood chequer,
+// Perforated ceiling, Aster feature and Nest bands. Hidden the same way: still
+// defined, so a ceiling with one placed still opens; the tiles' bar shows the
+// six (`offered`, tileComposition) and saved layouts.
+export const PRESET_BARS_HIDDEN = Object.freeze(['fly', 'baffles', 'pebble', 'tiles'])
 
 /**
  * The shipped presets the bar offers for this product: a hidden bar only those

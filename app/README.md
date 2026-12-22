@@ -2138,6 +2138,36 @@ Filenames with spaces and brackets are fine; the path is URL-encoded.
     scroll or wheel; not for a touch; the browser's own tooltip is held back
     while it shows (the title is set aside and put back); an unnamed
     placeholder (a field still waiting) does not zoom.
+- **Designer Textile swatches show the weave, close.** Asked for: "can wee
+  have designer textile textures thumbnails a bit more zoomed in, same for
+  when we hover over them". Then, on how: "instead of thumbs we just import
+  the panels and u show the zoomed in thing for the 5 panels at a time", at
+  300 mm.
+  - **Why not the thumbnails:** the catalogue's are 200 px pictures of the
+    whole 1200 × 2800 mm panel, about 1 KB each. The weave isn't in them, so
+    zooming them only enlarges the blur.
+  - **What a swatch shows now:** the centre 300 mm of its panel, at 368 px
+    (sharp in the 184 px hover pop at 2×). The thumbnail shows until the
+    close-up is ready, and stays if one can't be made.
+  - **How:** a swatch carries `data-textile-close={key}` and the style
+    `textileSwatchStyle` gives it (`lib/textileClose.js`). One helper,
+    mounted once beside the hover pop (`ui/TextileCloseups.jsx`), watches
+    them:
+    - only swatches on screen ask for their panel (a "View in detail" of
+      275 panels fetches only what is scrolled to);
+    - at most **5 panels** are fetched at once (`CLOSE_AT_ONCE`);
+    - each is decoded shrunk, as the 3D sheets are, so the full 27 megapixels
+      never exist; the centre is cut out and the panel let go;
+    - the close-up goes on as the CSS variable `--textile-close`, so the hover
+      pop, which copies the swatch, shows it too;
+    - a swatch given another fabric in place (the colour-first picker's shade
+      buttons) is followed.
+  - **Kept between visits** in the browser's Cache Storage (about 30 KB
+    each), so a panel (1–22 MB) is fetched once per browser, not per visit.
+  - **Where:** the colour-first Designer Textile picker (baffles, clouds,
+    tiles) — its shades, its fabrics, its "View in detail" — and the Fly's
+    and the Pebble's "View in detail". The Fly's and Pebble's sidebar
+    swatches are plain colours and stay so.
 - **Edit from the hover.** Hover over a placed set and an **Edit** button
   appears on it, and nothing else: "only edit should be seen when hovering
   over model, and make that button a lil bigger". It was a chip: a small
@@ -2160,6 +2190,17 @@ Filenames with spaces and brackets are fine; the path is URL-encoded.
   without the pointer ever leaving the model. Escape, the close button
   or a click on the scrim closes it; it closes by itself if the set is deleted
   or undone away.
+
+  **Not while Shift is held:** "when we are holding shift, the edit button is
+  not visible on hovering, cause then it get accidently clicked while trying
+  to select the panels". Shift-click adds a set to the selection, and the
+  button sits on the set's middle, where that click lands. With Shift down
+  the button isn't there, so the click selects; let go and it's back.
+  `lib/shiftHeld.js` knows whether Shift is down from its keys and from every
+  pointer move and press, so a Shift pressed while another window had focus
+  still counts. It is let go on blur and when the tab is hidden. If the
+  button disappears from under the pointer, it releases the hover it was
+  holding, and the set beneath takes it back as the pointer moves.
 
   **Drag it by its header** to move it anywhere over the workspace, like a
   floating panel in Photoshop. It stays whole on screen: dragged at an edge it
@@ -2329,7 +2370,8 @@ Filenames with spaces and brackets are fine; the path is URL-encoded.
       a click on it selects nothing.
     - Not while a button is down (a drag or an orbit passing over it), nor
       while it is hidden for the plan picture.
-- **The Pan button**, under the paint bucket on the right (a hand): "pan tool
+- **The Pan button**, under Ortho on the right (a hand; under the paint
+  bucket while that was shown): "pan tool
   add to the side as well — so either u can pan by holding right click,
   holding space, or toggling with the button". Click it and pan stays on,
   the button lit and the canvas saying "Pan is on — dragging pans the view
@@ -2560,6 +2602,17 @@ Filenames with spaces and brackets are fine; the path is URL-encoded.
        It keeps the most tiles the count rule allows, keeping X, then Y, as
        near as it can. A block typed bigger than what is left is left as
        typed, and the X × Y says why.
+
+       **And a block the new size does not allow.** Reported: "i choose
+       600x1200 size and chose 20 as quantity ... and then i changed the
+       size to 600x600 but the 20 in tile x 4 remained and then ofc the
+       place option vanished, can u have it change in x y thing too".
+       600 × 1200 goes in fours and 600 × 600 in eights, so the quantity went
+       up to 24 but the 5 × 4 (20) stayed: within the quantity, but not a
+       count 600 × 600 allows. Now a block is fitted when the rule refuses it
+       too: 5 × 4 becomes 6 × 4 (24), and 12 as 3 × 4 becomes 16 as 4 × 4.
+       Going the other way needs nothing, since every count in eights is
+       also in fours.
      - **What counts:** the ceiling's tiles of this size, every range
        together, as the minimum is counted. The brush's own: a placed block
        carries no quantity, and the Fill buttons lay their own blocks
@@ -4481,6 +4534,29 @@ picture has two clouds in it.
         unanswered question), so it moved to the top. Then "the tip is on
         sidebar, very few people could see it, put it somewhere else", so it
         moved out of the sidebar onto the view.
+    - **Direction, on the Fly and the Pebble** ("pebble and fly also needs
+      to have direction buttons"). Vertical or Horizontal, as the baffles
+      have. `ui/DirectionField.jsx`, `lib/direction.js`.
+      - **What it names:** which way the long side runs on the plan, up and
+        down the screen or across it, seen from below and in the opening
+        view. Fixed per product rather than per model, because a Fly 4 is
+        almost square and most Pebble presets are round:
+        - a Fly is drawn long along Z (Fly 8, 1099 × 2366 mm), so unturned
+          it is **Vertical**;
+        - a Pebble is drawn long along X (2207 × 1100 mm, rails across), so
+          unturned it is **Horizontal**.
+      - **It is the set's `rot`.** The brush already carried it (`placeAt`
+        and the placing ghost turn by it), and Rotate turns a placed set by
+        it. Picking the other direction moves a quarter turn; picking back
+        undoes it (0 ↔ 90, 180 ↔ 270), so a Fly is never left upside down and
+        a half turn from Rotate is kept.
+      - **Where:** the Fly asks it right after Size and waits for it; the
+        Pebble asks it first. It is also in a placed one's editor (buttons)
+        and a group's, where the store's `update` and `updateGroup` turn the
+        set and refuse a turn that won't fit.
+      - **Not a question you must answer:** it opens as the product is drawn,
+        as Suspension height opens at its default, so Place doesn't wait on
+        it. The baffles' Direction, by contrast, must be chosen.
     - **How:** a preset Fly is a Statement Solution Fly with each wing's
       texture set, plus `params.preset`. The lock is `reconcileFly`: a Fly
       naming a preset gets the preset's size and textures back every time it
@@ -4907,6 +4983,38 @@ picture has two clouds in it.
     split evenly, edge to edge, so every whole 600 mm module that fits is
     laid. A chequer or a band is counted over the whole ceiling, so it
     carries on across the joins between blocks.
+  - **Ceiling tiles: six designed ceilings, first in the bar.** Asked for:
+    "can u make some good aesthetic preset for ceiling tiles". Chosen from
+    flat mock-ups of the real faces on the default 12 × 11 ceiling (14 tried,
+    the weakest dropped):
+
+    | Preset | What it is | Grid |
+    |---|---|---|
+    | Gallery frame | pale ash (WD-NC-24), walnut (WD-NC-35) round the walls, a line of oak (WD-NC-21) two tiles in | 15 mm Shadow Line, white |
+    | Ornate rug | terracotta Ornate (CT3-NC-02) in the middle, two tiles of Nest Oat round it | 24 mm, white |
+    | Sculpt coffers | white Sculpt (CT6-NC-04), framed in warm-grey Sculpt (CT6-NC-01) | 15 mm Shadow Line, white |
+    | Oak & sage | oak (WD-NC-21) bordered in Nest Gleam | 15 mm, black |
+    | Teal bands | pale ash with rows of Nest Mirage, every fourth from each wall, mirrored | 15 mm, white |
+    | Arabic rings | Arabic slate (CT2-NC-01) and pale blue (CT2-NC-05), ring within ring | 24 mm, white |
+
+    - **Drawn tile by tile** (`tileDesign` in `lib/presets.js`): a design
+      says which face goes on the tile in column c, row r of an N × M
+      ceiling, so a frame stays a frame and the rug stays in the middle on
+      any ceiling.
+    - **Ranges mixed where a design wants:** a block is one range, so the
+      ceiling is cut into rectangles of one range each, then split evenly to
+      at most 16 a side. Faces of one range differ tile by tile through
+      `tileOverrides`.
+    - **One module:** every 600 × 600 range is laid on the same 600 mm
+      module, taken from the tile size as `tileFill` does (not a one-tile
+      block's own 595 mm), so the joins between ranges are joins between
+      tiles. Every block has the design's grid, so it runs unbroken.
+    - **The five before them are hidden** ("just remove the last 5
+      presets"): Wood ceiling, Wood chequer, Perforated ceiling, Aster
+      feature and Nest bands. The same way as the baffles', Fly's and
+      Pebble's: `'tiles'` is in `PRESET_BARS_HIDDEN`, the six are
+      `offered`, and the five are still defined, so a ceiling with one placed
+      still opens. The tiles' bar shows the six and saved layouts.
   - **Fly — hidden for now.** Asked for: "remove all the presets currently
     in the fly", then "just hide them all for now, or save them somewhere in
     the local directory, statement solutions colors should not go". **And then
@@ -5233,6 +5341,19 @@ picture has two clouds in it.
   in the column below the view cube. It lays a finish on placed sets with a
   click (`lib/paint.js`; button `ui/PaintButton.jsx`; options
   `ui/PaintPanel.jsx`; bar `ui/PaintBar.jsx`).
+  - **Hidden for now** ("remove paint functionality"), as the Fill buttons
+    and Isolate are. `PAINT_OFFERED` in `lib/catalog.js` is the switch:
+    - no bucket under Ortho (the Pan button moves up under it) and no Paint
+      in Isolate;
+    - the store won't take the tool up (`setTool('paint')`,
+      `setFocusPaint`), whatever asks;
+    - nothing sends anyone to it: the bucket tip is left out, the Fly's wing
+      tip, the tour's "Move around" and the Fly's and Pebble's fabric notes
+      say only "in the pencil's editor".
+
+    The tool itself, its panel and bar, and the store's paint actions are
+    untouched, so true brings it all back. What follows describes it as it
+    was.
   - **The bucket:** a click picks the tool up and opens its options in a
     panel to its left. With the options open, a click puts the tool down.
     The panel's × hides the options and keeps painting; the bucket brings

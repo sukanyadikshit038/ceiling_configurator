@@ -36,9 +36,19 @@
 //    them, it should automatically zoom into the view". The editor's own Zoom
 //    into view, pressed for you once the editor stands where it will — see
 //    `editZoom` in the store and EditDialog.
+//
+// 6. NOT WHILE SHIFT IS HELD: "when we are holding shift, the edit button is
+//    not visible on hovering, cause then it get accidently clicked while
+//    trying to select the panels". Shift-click adds a set to the selection,
+//    and the button sits on the set's middle, where that click lands. With
+//    Shift down (lib/shiftHeld) it is not there; let go, and it is back. If
+//    it goes from under the pointer, it lets go of the hover it was holding
+//    (2.), so the set beneath takes the hover back as the pointer moves.
 
+import { useEffect } from 'react'
 import { Html } from '@react-three/drei'
 import { useStore } from '../lib/store.js'
+import { useShiftHeld } from '../lib/shiftHeld.js'
 import { itemLabel } from '../lib/itemLabel.js'
 import { PencilIcon } from '../ui/bits.jsx'
 
@@ -57,6 +67,11 @@ export default function EditChip({ item, position }) {
     // and while a piece has the turn handles on it: the chip sits on the
     // set's middle, where the handles are, and would catch their presses
     s.turnPick != null)
+  // and while Shift is held, for a shift-click to select (6.)
+  const shift = useShiftHeld()
+  useEffect(() => {
+    if (shift && useStore.getState().hoverHeld) unhover(item.id, { release: true })
+  }, [shift, item.id, unhover])
   // One of SEVERAL selected: the button edits all of them (see openEditor),
   // and its spoken name says so rather than promising this one set.
   const together = useStore((s) =>
@@ -64,7 +79,7 @@ export default function EditChip({ item, position }) {
   // EVERY HOOK ABOVE THIS LINE. A hook after the early return runs on some
   // renders and not others, and React throws the moment the chip goes from
   // quiet to shown — which is what the first version of `together` did.
-  if (quiet) return null
+  if (quiet || shift) return null
 
   const { name, code } = itemLabel(item)
   const stop = (e) => e.stopPropagation()

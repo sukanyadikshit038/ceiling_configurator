@@ -21,7 +21,7 @@ import {
   modelFinFamilies, MODEL_SIZE_LIMITS, baffleSizeMm, rotStepFor,
   emptyBrushParams, missingFields, depthRangeOf, parseWidth, BAFFLE_SHARED,
   baffleRequired, defaultBaffleHeight, designCode, modelTypeOf,
-  OMBRE_BLENDS, OMBRE_DEFAULT_BLEND, OMBRE_RENAMED, blendLabel, PRODUCT_TYPES, getSwatch, baffleSwatches,
+  OMBRE_BLENDS, OMBRE_DEFAULT_BLEND, OMBRE_RENAMED, blendLabel, PRODUCT_TYPES, getSwatch, baffleSwatches, PAINT_OFFERED,
 } from './catalog.js'
 import { modelFor, modelOfType } from './models.js'
 import {
@@ -391,7 +391,9 @@ function brushable(type, params) {
 }
 
 // A tile brush's block fitted to what is left of its quantity on this
-// ceiling — see tileBlockFit. Unchanged when it fits, or nothing does.
+// ceiling, and to its size's rule (a size change can leave it one the new
+// size does not allow) — see tileBlockFit. Unchanged when it fits, or nothing
+// does.
 function fitTileBrush(params, items) {
   // nothing to fit until both are answered: neither is given (tileBrushRequired)
   if (params?.quantity == null || params?.cols == null || params?.rows == null) return params
@@ -1125,6 +1127,9 @@ export const useStore = create((set, get) => ({
   // ---- editor actions -----------------------------------------------------
   setPresetStrip: (presetStrip) => set({ presetStrip }),
   setTool(tool) {
+    // The paint tool is not offered ("remove paint functionality"): nothing
+    // takes it up, whoever asks — see PAINT_OFFERED.
+    if (tool === 'paint' && !PAINT_OFFERED) return
     // Leaving Place with single flies part-placed asks first — see flyBatch.
     if (tool !== 'place' && get()._batchGuard(() => get().setTool(tool))) return
     // a tool taken up puts the Pan button down: its clicks are the tool's
@@ -1402,7 +1407,7 @@ export const useStore = create((set, get) => ({
   pickAgain: () => set({ paint: null, paintMode: 'pick', paintNote: null }),
   /** Say something in the paint bar's note line, as a click with the paint does. */
   sayPaint: (text, ok) => set((st) => ({ paintNote: { text, ok, n: (st.paintNote?.n ?? 0) + 1, at: Date.now() } })),
-  setFocusPaint: (focusPaint) => set({ focusPaint, paintNote: null }),
+  setFocusPaint: (focusPaint) => set({ focusPaint: focusPaint && PAINT_OFFERED, paintNote: null }),
 
   /**
    * Whether the paint in hand would go on this set — for the cursor, before

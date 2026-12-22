@@ -1625,6 +1625,21 @@ export function finSchedule(p) {
  */
 export const SHOW_FILL = false
 
+/**
+ * THE PAINT TOOL, offered or not — HIDDEN, NOT DELETED: "remove paint
+ * functionality". With it false:
+ *   - no bucket under Ortho (ui/PaintButton, in three/Scene) and no Paint in
+ *     Isolate (ui/FocusModal);
+ *   - the store will not take the tool up (setTool('paint'), setFocusPaint),
+ *     so nothing that still asks for it — a key, an old caller — can;
+ *   - the words that sent people to it are left out: the tips (lib/tips), the
+ *     tour's "Move around" (lib/walkthrough), the Fly's and the Pebble's notes.
+ * The tool itself (lib/paint, the store's paint actions, PaintBar, PaintPanel)
+ * is untouched, so true brings every part of it back. Here for the same
+ * reason as SHOW_FILL: the tips and the tour cannot import a component.
+ */
+export const PAINT_OFFERED = false
+
 /** Label for a baffle set, e.g. "Blade · Tapered". */
 export function baffleLabel(p) {
   if (p.model && !borrowsModel(p)) return p.modelName ?? p.model

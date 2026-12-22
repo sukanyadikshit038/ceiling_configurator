@@ -17,7 +17,7 @@
 // either way (Next or Back) and look the same.
 
 import { create } from 'zustand'
-import { SHOW_FILL } from './catalog.js'
+import { SHOW_FILL, PAINT_OFFERED } from './catalog.js'
 
 /**
  * The example's answers, in the order the form asks them (BaffleFields). The
@@ -280,7 +280,10 @@ export const WALKTHROUGH_STEPS = Object.freeze([
     place: 'left',
     stage: { answers: ALL, items: true },
     title: 'Move around',
-    body: 'Drag to turn, scroll to zoom, Space + drag to pan. The cube jumps to any side, Home resets the view, Ortho flattens perspective, and the bucket copies a finish onto other baffle sets. The person icon shows or hides the person for scale.',
+    // the bucket only while it is there (PAINT_OFFERED)
+    body: PAINT_OFFERED
+      ? 'Drag to turn, scroll to zoom, Space + drag to pan. The cube jumps to any side, Home resets the view, Ortho flattens perspective, and the bucket copies a finish onto other baffle sets. The person icon shows or hides the person for scale.'
+      : 'Drag to turn, scroll to zoom, Space + drag to pan. The cube jumps to any side, Home resets the view, and Ortho flattens perspective. The person icon shows or hides the person for scale.',
   },
   {
     id: 'bom',

@@ -28,6 +28,7 @@ import { registerPlanShot, shootPlan } from '../lib/sheet.js'
 import { registerPlanScene } from '../lib/dxf.js'
 import { registerViewKeeper } from '../lib/viewKeep.js'
 import PaintButton from '../ui/PaintButton.jsx'
+import { PAINT_OFFERED } from '../lib/catalog.js'
 import ProductSwitcher from '../ui/ProductSwitcher.jsx'
 import BuildPreview from '../ui/BuildPreview.jsx'
 import PresetCarousel from '../ui/PresetCarousel.jsx'
@@ -747,8 +748,9 @@ export default function Scene() {
     </button>
     {/* PAINT, under Ortho: a bucket, with its options beside it — asked for
         as "keep the paint button as a bucket icon on the right side under
-        ortho button". See PaintButton. */}
-    <PaintButton />
+        ortho button". See PaintButton. Hidden now ("remove paint
+        functionality"): see PAINT_OFFERED. */}
+    {PAINT_OFFERED && <PaintButton />}
     {/* PAN, under Paint: "pan tool add to the side as well — so either u
         can pan by holding right click, holding space, or toggling with the
         button". Locked on until pressed again or Esc (setPanLock); lit while

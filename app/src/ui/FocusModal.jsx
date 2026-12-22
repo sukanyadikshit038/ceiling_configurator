@@ -22,7 +22,7 @@ import SetEditor from './SetEditor.jsx'
 import TileEditor from './TileEditor.jsx'
 import CloudFields from './CloudFields.jsx'
 import FlyFields from './FlyFields.jsx'
-import { PRODUCT_TYPES } from '../lib/catalog.js'
+import { PRODUCT_TYPES, PAINT_OFFERED } from '../lib/catalog.js'
 import { TILE_SIZES, tileEditCount } from '../lib/tiles.js'
 import { flyName } from '../lib/fly.js'
 import { Button } from './bits.jsx'
@@ -134,8 +134,9 @@ export default function FocusModal() {
               tool paints whole sets, and here — where a tile can be clicked —
               one at a time. With nothing in hand, the first click picks one
               up. Tiles only now: a fin takes no paint of its own ("nothing
-              other than the suspension of a single fin"). */}
-          {isRun && isTile && (
+              other than the suspension of a single fin"). Hidden with the
+              tool: PAINT_OFFERED. */}
+          {isRun && isTile && PAINT_OFFERED && (
             <Button
               variant={focusPaint ? 'solid' : 'outline'}
               className="h-7 px-2.5"

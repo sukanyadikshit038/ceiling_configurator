@@ -2504,14 +2504,21 @@ export const tileCountOf = (p) => (p?.cols ?? TILE_FIELD.default) * (p?.rows ?? 
  * the quantity or the size changes and after each block): the most tiles the
  * rule allows and what is left takes, keeping X, then Y, as near as it can —
  * a 4 x 4 under a quantity of 8 is a 4 x 2.
+ *
+ * And a block the SIZE no longer allows: "i choose 600x1200 size and chose 20
+ * as quantity ... and then i changed the size to 600x600 but the 20 in tile x
+ * 4 remained and then ofc the place option vanished, can u have it change in
+ * x y thing too". 20 of 600 x 1200 (in fours) as 5 x 4; 600 x 600 goes in
+ * eights, so the quantity went up to 24 and the 5 x 4 stayed, fitting the
+ * quantity but not the rule. It is fitted the same way: 6 x 4.
  */
 export function tileBlockFit(p, onCeiling = 0, quantity = null) {
   if (quantity == null || !tileIsField(p)) return null
   const left = tilesLeft(quantity, onCeiling)
   const cols = p?.cols ?? TILE_FIELD.default
   const rows = p?.rows ?? TILE_FIELD.default
-  if (cols * rows <= left) return null
   const rule = tileCountRule(p)
+  if (cols * rows <= left && tileCountAllowed(cols * rows, rule, onCeiling)) return null
   let best = null
   // no further than what is left takes: the limit is the Quantity's now, and
   // walking all of it each way would be millions of blocks

@@ -168,6 +168,8 @@ export default function FinishViewer({ kind, title, subtitle, groups, value, onP
                         className={`relative block aspect-square w-full overflow-hidden rounded-md ring-offset-2 ring-offset-surface transition ${
                           on ? 'ring-2 ring-accent' : 'ring-1 ring-line group-hover:ring-line-strong'}`}
                         style={it.style}
+                        // a Designer Textile: its close-up when ready (TextileCloseups)
+                        data-textile-close={it.textile ?? undefined}
                       >
                         {on && <Tick />}
                       </span>

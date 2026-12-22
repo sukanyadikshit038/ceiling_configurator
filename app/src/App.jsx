@@ -18,6 +18,7 @@ import { useStore } from './lib/store.js'
 import { beginGesture, endGesture } from './lib/gesture.js'
 import SignIn from './ui/SignIn.jsx'
 import SwatchZoom from './ui/SwatchZoom.jsx'
+import TextileCloseups from './ui/TextileCloseups.jsx'
 import Walkthrough from './ui/Walkthrough.jsx'
 import TipPopup from './ui/TipPopup.jsx'
 import { auth, subscribe as subscribeAuth, authVersion } from './lib/auth.js'
@@ -270,6 +271,8 @@ export default function App({ startup = null }) {
         </main>
         {/* A swatch, zoomed in, while it is hovered — every picker's (SwatchZoom). */}
         <SwatchZoom />
+        {/* Designer Textile swatches: the weave close, five panels at a time (TextileCloseups). */}
+        <TextileCloseups />
         {/* No right panel: what it held — the set's editor, the group tools and
             the schedule — is in the editor modal, opened from the pencil on a
             set. Before the fabric manager, which shares its z-20 and so has

@@ -19,6 +19,7 @@ import { create } from 'zustand'
 import { useStore } from './store.js'
 import { useWalkthrough } from './walkthrough.js'
 import { auth } from './auth.js'
+import { PAINT_OFFERED } from './catalog.js'
 
 export const GENERAL_TIPS = Object.freeze([
   { id: 'g-keys', text: 'Select a set, then R turns it a quarter, D duplicates it, and Delete removes it.' },
@@ -39,7 +40,8 @@ export const GENERAL_TIPS = Object.freeze([
   { id: 'g-edges', text: 'Drag the arrows on the ceiling’s edges to make it bigger or smaller.' },
   { id: 'g-swatch', text: 'Hover any colour or print swatch to see it bigger.' },
   { id: 'g-edit', text: 'Hover a set and press Edit to open its editor. Zoom into view there frames it.' },
-  { id: 'g-paint', text: 'The bucket under Ortho paints a finish straight onto whatever you click.' },
+  // only while the bucket is there (PAINT_OFFERED)
+  ...(PAINT_OFFERED ? [{ id: 'g-paint', text: 'The bucket under Ortho paints a finish straight onto whatever you click.' }] : []),
   { id: 'g-reset', text: 'Reset settings clears the form’s answers, and Undo beside it brings them back.' },
   { id: 'g-tour', text: 'Walkthrough, in the top bar, tours the whole app, building a baffle set as it goes.' },
   { id: 'g-background', text: 'The Background swatches change what is behind the ceiling; the setting-out grid follows.' },
@@ -77,7 +79,7 @@ export const PRODUCT_TIPS = Object.freeze({
   fly: Object.freeze([
     { id: 'f-statement', text: 'Statement Solution designs dress a Fly in textures. View in detail shows each from below.' },
     { id: 'f-shades', text: 'Fly comes in ten Designer Textile shades, in the same FB3 fabric as our baffles and clouds.' },
-    { id: 'f-wings', text: 'Once placed, any wing can have its own fabric: in the Fly’s editor, or with the paint bucket.' },
+    { id: 'f-wings', text: PAINT_OFFERED ? 'Once placed, any wing can have its own fabric: in the Fly’s editor, or with the paint bucket.' : 'Once placed, any wing can have its own fabric, in the Fly’s editor.' },
     { id: 'f-felt', text: 'A Fly’s wings overlap, so it holds more felt than the rectangle it sits in.' },
     { id: 'f-keep', text: 'A placed Statement Solution design keeps its textures. Move it, turn it, or swap it for another design.' },
   ]),

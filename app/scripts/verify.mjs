@@ -11414,7 +11414,7 @@ section('A PENCIL ON HOVER — and the editor is a modal, not the right panel')
     return tail.match(/\buse[A-Z]\w*\(/g)?.join(', ') ?? null
   }
   for (const [file, from, ret] of [
-    ['src/three/EditChip.jsx', 'export default function EditChip', 'if (quiet) return null'],
+    ['src/three/EditChip.jsx', 'export default function EditChip', 'if (quiet || shift) return null'],
     ['src/ui/EditModal.jsx', 'export default function EditModal', 'return item ? <EditDialog'],
     ['src/ui/GroupPanel.jsx', 'export default function GroupPanel', 'if (items.length < 2) return null'],
     ['src/ui/BomTiles.jsx', 'export default function BomTiles', 'if (hidden) {'],
@@ -11426,7 +11426,17 @@ section('A PENCIL ON HOVER — and the editor is a modal, not the right panel')
   ok('and sits under the modals and their scrim', !!zr && +zr[1] < 20 && +zr[2] < 20, zr?.[0])
   ok('and keeps out of the way of a drag, the mask tool and an open editor',
     /s\.dragFrom != null/.test(chip) && /s\.tool === 'obstruct'/.test(chip) && /s\.editId != null/.test(chip)
-    && /if \(quiet\) return null/.test(chip))
+    && /if \(quiet \|\| shift\) return null/.test(chip))
+  // "when we are holding shift, the edit button is not visible on hovering,
+  // cause then it get accidently clicked while trying to select the panels"
+  ok('and away while Shift is held, so a shift-click lands on the set, not the button; the hover it held let go',
+    /const shift = useShiftHeld\(\)/.test(chip) && /import \{ useShiftHeld \} from '\.\.\/lib\/shiftHeld\.js'/.test(chip)
+    && /if \(shift && useStore\.getState\(\)\.hoverHeld\) unhover\(item\.id, \{ release: true \}\)/.test(chip))
+  const sh = codeOf(fs.readFileSync('src/lib/shiftHeld.js', 'utf8'))
+  ok('  Shift known from its keys and from every pointer move and press (a press begun in another window), let go on blur and a hidden tab',
+    /e\.key === 'Shift'\) set\(true\)/.test(sh) && /e\.key === 'Shift'\) set\(false\)/.test(sh)
+    && /'pointermove', \(e\) => set\(!!e\.shiftKey\)/.test(sh) && /'pointerdown', \(e\) => set\(!!e\.shiftKey\)/.test(sh)
+    && /'blur', \(\) => set\(false\)/.test(sh) && /document\.hidden\) set\(false\)/.test(sh))
 
   const modal = codeOf(fs.readFileSync('src/ui/EditModal.jsx', 'utf8'))
   ok('the modal holds every product\'s fields',
@@ -15358,8 +15368,17 @@ section('PAINT — PICK A FINISH OFF ONE SET, OR CHOOSE ONE, AND LAY IT ON OTHER
   const c1 = S().placeAt(1500, 1500)
   S().setBrush({ colour: 'CL-01_Red' })
   const c2 = S().placeAt(4500, 1500)
-  S().setTool('paint')
-  ok('the paint tool clears the selection, like every tool but Select', S().tool === 'paint' && S().selectedIds.length === 0)
+  // The tool is hidden ("remove paint functionality", PAINT_OFFERED): the
+  // store will not take it up, so its logic below is driven directly, as the
+  // day it comes back it will be.
+  {
+    const { PAINT_OFFERED } = await import('../src/lib/catalog.js')
+    const was = S().tool
+    S().setTool('paint')
+    ok(PAINT_OFFERED ? 'the paint tool clears the selection, like every tool but Select' : 'the paint tool is hidden: asking for it leaves the tool as it was',
+      PAINT_OFFERED ? S().tool === 'paint' && S().selectedIds.length === 0 : S().tool === was && S().tool !== 'paint', S().tool)
+    if (!PAINT_OFFERED) useStore.setState({ tool: 'paint', selectedIds: [] })
+  }
   ok('with no paint in hand, the cursor over a set says the click will pick', S().paintVerdict(c1) === 'pick')
   let r = S().paintClick(c1)
   ok('a click with no paint picks the set\'s finish — and changes nothing on it',
@@ -15617,7 +15636,7 @@ section('PAINT — THE TOOL, ITS PANEL, ITS BAR, AND ONE PART IN ISOLATE')
   // A block only now: one fin takes no paint ("nothing other than the
   // suspension of a single fin"), so a run has no use for the toggle.
   ok('Isolate has a Paint toggle for a block (not a run — a fin takes no paint), and the paint over the view while it is on',
-    /\{isRun && isTile && \(\s*<Button[\s\S]*?data-focus-paint[\s\S]*?onClick=\{\(\) => setFocusPaint\(!focusPaint\)\}/.test(modal)
+    /\{isRun && isTile && PAINT_OFFERED && \(\s*<Button[\s\S]*?data-focus-paint[\s\S]*?onClick=\{\(\) => setFocusPaint\(!focusPaint\)\}/.test(modal)
     && /\{isRun && isTile && focusPaint && \([\s\S]*?<PaintStatus part=\{partName\} onDone=\{\(\) => setFocusPaint\(false\)\} \/>/.test(modal)
     && /focusPaint\s*\? `Click a \$\{partName\} to paint it · `/.test(modal))
   // A tile block only: a baffle run in Isolate picks no fin since "remove
@@ -19740,7 +19759,8 @@ section('PRESETS FOR CEILING TILES, FLY AND PEBBLE')
   if (!PB.PEBBLE_MODELS.length) PB.applyPebbleManifest([{ id: 'pebble', name: 'Pebble', file: 'pebble/simplified/Pebble.glb', pebbles: 8, plan: { x: 2.207, z: 1.1 }, heightMm: 370 }])
   const WANT = {
     // (HeraBoard is Nest now: "Change heraboard name to nest in ceiling tiles")
-    tiles: ['Wood ceiling', 'Wood chequer', 'Perforated ceiling', 'Aster feature', 'Nest bands'],
+    // the six designed ceilings first ("some good aesthetic preset for ceiling tiles")
+    tiles: ['Gallery frame', 'Ornate rug', 'Sculpt coffers', 'Oak & sage', 'Teal bands', 'Arabic rings', 'Wood ceiling', 'Wood chequer', 'Perforated ceiling', 'Aster feature', 'Nest bands'],
     // Then the four Fly designs (FLY DESIGNS, at the end).
     fly: ['Fly field', 'Fly flock', 'Fly row', 'Centre cluster', 'Perimeter ring',
       'Flower · Pale Blue', 'Flower · Mid Blue', '2 Formation · Olive Stripe', '3 Formation · Sea Mist', 'Random · Sage Mosaic',
@@ -19759,8 +19779,8 @@ section('PRESETS FOR CEILING TILES, FLY AND PEBBLE')
     ok(`${type}: its presets, by name`, JSON.stringify(PR.presetsFor(type).map((p) => p.label)) === JSON.stringify(labels),
       PR.presetsFor(type).map((p) => p.label).join(', '))
   }
-  ok('every product has presets now — the baffles eight (five kept, three shown), the tiles five, the clouds thirteen (from pictures), the Fly twenty-one (its five, its thirteen designs and its three of single flies), the Pebble four (its three and Sea Glass)',
-    PR.presetsFor('baffles').length === 8 && PR.presetsFor('tiles').length === 5 && PR.presetsFor('clouds').length === 13
+  ok('every product has presets now — the baffles eight (five kept, three shown), the tiles eleven (six designed ceilings and the five), the clouds thirteen (from pictures), the Fly twenty-one (its five, its thirteen designs and its three of single flies), the Pebble four (its three and Sea Glass)',
+    PR.presetsFor('baffles').length === 8 && PR.presetsFor('tiles').length === 11 && PR.presetsFor('clouds').length === 13
     && PR.presetsFor('fly').length === 21
     && PR.presetsFor('pebble').length === 4)
 
@@ -25037,9 +25057,9 @@ section('THE FLY\'S LAYOUT PRESETS, HIDDEN FOR NOW')
     (reset(), PR.buildPreset('fly-field', S().room(), S().grid()).length > 0))
   // (the baffles' bar hidden too since — see THE BAFFLES' PRESETS, HIDDEN)
   // (the Pebble's bar hidden too since)
-  ok('every other product\'s bar is as it was: tiles 5, clouds 13 (from pictures; the five plain ones went)',
-    ['tiles', 'clouds'].every((t) => JSON.stringify(PR.presetsShownFor(t)) === JSON.stringify(PR.presetsFor(t)))
-    && PR.presetsShownFor('tiles').length === 5
+  ok('every other product\'s bar is as it was: tiles the six designed ceilings (the five before them hidden), clouds 13 (from pictures; the five plain ones went)',
+    JSON.stringify(PR.presetsShownFor('clouds')) === JSON.stringify(PR.presetsFor('clouds'))
+    && PR.presetsShownFor('tiles').length === 6 && PR.presetsShownFor('tiles').every((p) => p.offered)
     && PR.presetsShownFor('clouds').length === 13 && PR.presetsShownFor('pebble').length === 0)
   const ffSrc = codeOf(fs.readFileSync('src/ui/FlyFields.jsx', 'utf8'))
   ok('the Statement Solution colours stay: all fourteen, still offered in the Fly\'s sidebar',
@@ -26059,6 +26079,301 @@ section('CEILING TILES: THE BLOCK FITTED TO WHAT IS LEFT OF THE QUANTITY, SO PLA
     && /set\(\(s\) => landAsGroup\(s, tiles, \{ name: tileGroupName\(fields\.params\), tiles: true \}\)\)\s*\/\/[^\n]*\n[^\n]*\n\s*set\(\(s\) => \(s\.brush\.type === 'tiles' \? \{ brush: \{ \.\.\.s\.brush, params: fitTileBrush\(s\.brush\.params, s\.items\) \} \} : \{\}\)\)/.test(st.replace(/\r/g, '')))
 }
 
+section('CEILING TILES: A NEW SIZE FITS THE X × Y TO ITS OWN RULE')
+{
+  // "i choose 600x1200 size and chose 20 as quantity ... and then i changed
+  // the size to 600x600 but the 20 in tile x 4 remained and then ofc the place
+  // option vanished, can u have it change in x y thing too". 600 × 1200 goes
+  // in fours, 600 × 600 in eights: the quantity went up to 24, and the 5 × 4
+  // (20) stayed, within the quantity but not a count 600 × 600 allows.
+  const T = await import('../src/lib/tiles.js')
+  const St = await import('../src/lib/store.js')
+  const full = { grid: 24, gridColour: 'black', size: '1200x600', thickness: 25, ttype: 'wood-classic', wood: 'WD-NC-05' }
+  const b = (cols, rows, extra = {}) => T.reconcileTile({ ...full, cols, rows, ...extra })
+  // (its third argument is the ceiling's total with the quantity on it, as
+  // the store passes it: 8 up and 16 more is 24)
+  ok('a block the size does not allow is fitted though it is within the quantity: 5 × 4 of 600 × 600 under 24 is 6 × 4, 3 × 4 under 16 is 4 × 4, with 8 up too',
+    JSON.stringify(T.tileBlockFit(b(5, 4, { size: '600x600' }), 0, 24)) === '{"cols":6,"rows":4}'
+    && JSON.stringify(T.tileBlockFit(b(3, 4, { size: '600x600' }), 0, 16)) === '{"cols":4,"rows":4}'
+    && JSON.stringify(T.tileBlockFit(b(3, 4, { size: '600x600' }), 8, 24)) === '{"cols":4,"rows":4}',
+    JSON.stringify([T.tileBlockFit(b(5, 4, { size: '600x600' }), 0, 24), T.tileBlockFit(b(3, 4, { size: '600x600' }), 0, 16), T.tileBlockFit(b(3, 4, { size: '600x600' }), 8, 24)]))
+  ok('  counted with the tiles of its size up: with 7 up (one deleted), a 4 × 2 under 9 is 3 × 3 (16 in all); with 4 up, a 2 × 2 is left alone (8 in all)',
+    JSON.stringify(T.tileBlockFit(b(4, 2, { size: '600x600' }), 7, 16)) === '{"cols":3,"rows":3}'
+    && T.tileBlockFit(b(2, 2, { size: '600x600' }), 4, 12) == null,
+    JSON.stringify([T.tileBlockFit(b(4, 2, { size: '600x600' }), 7, 16), T.tileBlockFit(b(2, 2, { size: '600x600' }), 4, 12)]))
+  ok('  one it allows is left alone: 5 × 4 of 600 × 1200 under 20, 4 × 2 of 600 × 600 under 24',
+    T.tileBlockFit(b(5, 4), 0, 20) == null && T.tileBlockFit(b(4, 2, { size: '600x600' }), 0, 24) == null)
+
+  // through the store, as the sidebar does it
+  reset()
+  S().setProduct('tiles')
+  askTiles()
+  S().setBrush({ ...full })
+  S().setBrush({ quantity: 20 })
+  S().setBrush({ cols: 5, rows: 4 })
+  const was = { q: S().brush.params.quantity, n: S().brush.params.cols * S().brush.params.rows, ready: St.productReady(S().brush, S().items) }
+  S().setBrush({ size: '600x600' })
+  const q = S().brush.params
+  ok('as reported: 20 of 600 × 1200 as 5 × 4, then 600 × 600 — the quantity 24, the X × Y 6 × 4, and Place ready',
+    was.q === 20 && was.n === 20 && was.ready && q.quantity === 24 && q.cols === 6 && q.rows === 4
+    && St.productReady(S().brush, S().items) && !St.productMissing(S().brush, { items: S().items }).length,
+    JSON.stringify({ was, q: [q.quantity, q.cols, q.rows], missing: St.productMissing(S().brush, { items: S().items }) }))
+  const id = S().placeAt(...at(30, 30))
+  ok('  and it goes down: 24 tiles of 600 × 600', !!id && T.tilesOnCeiling(S().items, '600x600') === 24)
+  S().setBrush({ size: '1200x600' })
+  ok('  back to 600 × 1200: 24 and 6 × 4 are allowed there, so both stay',
+    S().brush.params.quantity === 24 && S().brush.params.cols === 6 && S().brush.params.rows === 4 && St.productReady(S().brush, S().items))
+  reset()
+}
+
+section('FLY AND PEBBLE: DIRECTION, VERTICAL OR HORIZONTAL, AS THE BAFFLES HAVE')
+{
+  // "pebble and fly also needs to have direction buttons". Which way the long
+  // side runs on the plan; the set's own rot (lib/direction.js).
+  const D = await import('../src/lib/direction.js')
+  const FLm = await import('../src/lib/fly.js')
+  const PBm = await import('../src/lib/pebble.js')
+  const Sm = await import('../src/lib/store.js')
+  const table = (type) => [0, 90, 180, 270].map((r) => D.directionOf(type, r)).join('')
+  ok('a Fly runs up and down unturned (drawn long along Z), a Pebble across (its rails along X); a quarter turn is the other way, a half the same',
+    table('fly') === 'vhvh' && table('pebble') === 'hvhv' && JSON.stringify(D.UNTURNED) === '{"fly":"v","pebble":"h"}', `${table('fly')} ${table('pebble')}`)
+  const pairs = ['fly', 'pebble'].flatMap((t) => [0, 90, 180, 270].map((r) => {
+    const other = D.directionOf(t, r) === 'v' ? 'h' : 'v'
+    const to = D.turnFor(t, r, other)
+    return { t, r, to, back: D.turnFor(t, to, D.directionOf(t, r)), same: D.turnFor(t, r, D.directionOf(t, r)) }
+  }))
+  ok('  the other direction is a quarter away and picking back undoes it (0 and 90, 180 and 270); the same one changes nothing',
+    pairs.every((x) => x.back === x.r && x.same === x.r && Math.abs(x.to - x.r) === 90 && D.directionOf(x.t, x.to) !== D.directionOf(x.t, x.r)),
+    JSON.stringify(pairs.filter((x) => !(x.back === x.r && x.same === x.r && Math.abs(x.to - x.r) === 90))))
+  ok('  not a question to answer: both brushes open unturned, and neither product lists it as required',
+    FLm.emptyFlyParams().rot === 0 && PBm.emptyPebbleParams().rot === 0
+    && !FLm.flyRequired({}).some(([k]) => k === 'rot') && !PBm.pebbleRequired({}).some(([k]) => k === 'rot'))
+
+  const fly = codeOf(fs.readFileSync('src/ui/FlyFields.jsx', 'utf8'))
+  const peb = codeOf(fs.readFileSync('src/ui/PebbleFields.jsx', 'utf8'))
+  const field = codeOf(fs.readFileSync('src/ui/DirectionField.jsx', 'utf8'))
+  const at0 = (src, s) => src.indexOf(s)
+  ok('the Fly asks it after the Size (waiting on it), the Pebble first; in an editor or a group, free',
+    at0(fly, '<Field label="Size"') > 0 && at0(fly, '<DirectionField type="fly" params={p} onChange={onChange} locked={placed ? null : lock(\'rot\')} />') > at0(fly, '<Field label="Size"')
+    && at0(fly, '<DirectionField type="fly"') < at0(fly, '<Field label="Series"')
+    && /rot: gate\('size'\)/.test(fly) && /\['rot', 'colour', 'drop'\]/.test(fly)
+    && at0(peb, '<DirectionField type="pebble" params={p} onChange={onChange} locked={placed ? null : lock(\'rot\')} />') > 0
+    && at0(peb, '<DirectionField type="pebble"') < at0(peb, '<Field label="Series"')
+    && /rot: gate\('model'\)/.test(peb) && /\['rot', 'colour', 'drop'\]/.test(peb))
+  ok('  two buttons, Vertical and Horizontal, writing the turn (turnFor) and only on a change',
+    /options=\{DIRECTIONS\}/.test(field) && /label="Direction"/.test(field)
+    && /onChange=\{\(d\) => \{ if \(d !== lies\) onChange\(\{ rot: turnFor\(type, p\.rot, d\) \}\) \}\}/.test(field)
+    && D.DIRECTIONS.map((x) => x.label).join() === 'Vertical,Horizontal')
+
+  // through the store, as the sidebar does it
+  if (FLm.FLY_MODELS.length && PBm.PEBBLE_MODELS.length) {
+    reset()
+    S().setProduct('fly')
+    S().setBrush({ size: 8, colour: 'FB3_Rust_4' })
+    const ready0 = Sm.productReady(S().brush, S().items)
+    S().setBrush({ rot: D.turnFor('fly', S().brush.params.rot, 'h') })
+    const fId = S().placeAt(...at(30, 30))
+    const fIt = S().items.find((i) => i.id === fId)
+    const ffp = fIt && footprint(fIt, S().grid())
+    ok('a Fly 8 placeable without touching it; Horizontal places it at 90, its footprint wider than deep',
+      ready0 && !!fId && fIt.rot === 90 && ffp.ci > ffp.cj, JSON.stringify({ ready0, rot: fIt?.rot, ffp }))
+    S().setProduct('pebble')
+    S().resetBrush()
+    S().setBrush({ colour: 'FB3_Rust_4' })
+    S().setBrush({ rot: D.turnFor('pebble', S().brush.params.rot, 'v') })
+    const pId = S().placeAt(...at(70, 30))
+    const pIt = S().items.find((i) => i.id === pId)
+    const pfp = pIt && footprint(pIt, S().grid())
+    ok('  a Pebble Vertical places at 90, its footprint deeper than wide',
+      !!pId && pIt.rot === 90 && pfp.cj > pfp.ci, JSON.stringify({ rot: pIt?.rot, pfp }))
+    // the editor's onChange: update(id, { params: patch })
+    S().update(fId, { params: { rot: D.turnFor('fly', fIt.rot, 'v') } })
+    const fBack = S().items.find((i) => i.id === fId)
+    ok('  in the editor, Vertical turns the placed Fly back to 0, item and params agreeing',
+      fBack.rot === 0 && fBack.params.rot === 0 && D.directionOf('fly', fBack.rot) === 'v', JSON.stringify([fBack.rot, fBack.params.rot]))
+    reset()
+  } else {
+    ok('the Fly and Pebble models are loaded for the store checks', false)
+  }
+}
+
+section('DESIGNER TEXTILE CLOSE-UPS: THE WEAVE, 300 MM, FIVE PANELS AT A TIME')
+{
+  // "can wee have designer textile textures thumbnails a bit more zoomed in,
+  // same for when we hover over them" — then "instead of thumbs we just
+  // import the panels and u show the zoomed in thing for the 5 panels at a
+  // time", at 300 mm. The catalogue's thumbnails are 200 px of the whole
+  // panel: no weave to zoom into.
+  const TC = await import('../src/lib/textileClose.js')
+  ok('300 mm of fabric, 368 px (sharp in the 184 px pop at 2x), five panels at a time',
+    TC.CLOSE_MM === 300 && TC.CLOSE_PX === 368 && TC.CLOSE_AT_ONCE === 5)
+  const pn = TEXTILE_PANELS[0]
+  const st = TC.textileSwatchStyle(pn)
+  ok('  a swatch wears its close-up when there is one, its thumbnail until then, its colour under both',
+    st.backgroundImage === `var(--textile-close, url("${pn.thumbnailUrl}"))` && st.backgroundColor === pn.hex
+    && st.backgroundSize === 'cover' && st.backgroundPosition === 'center', JSON.stringify(st))
+
+  // the queue, with a fetch that never answers: what is asked for, how many at once
+  const realFetch = globalThis.fetch
+  const asked = []
+  globalThis.fetch = (url) => { asked.push(String(url)); return new Promise(() => {}) }
+  try {
+    const keys = TEXTILE_PANELS.slice(10, 18).map((x) => x.key)
+    keys.forEach((k) => TC.wantCloseup(k))
+    TC.wantCloseup(keys[0])  // a second swatch of one fabric asks nothing more
+    await new Promise((r) => setTimeout(r, 30))
+    const atOnce = TC.closeupsRunning()
+    const fetched = asked.length
+    // the last three are still waiting; two of them leave the screen
+    TC.unwantCloseup(keys[6]); TC.unwantCloseup(keys[7])
+    ok('eight swatches on screen: five panels fetched at once, the rest waiting their turn; the same fabric twice is one fetch',
+      atOnce === 5 && fetched === 5 && asked.every((u) => /\/designer_textile\/panels\//.test(u)) && !asked.some((u) => /_thumbcache/.test(u))
+      && TC.closeupPending(keys[5]) && !TC.closeupPending(keys[6]) && !TC.closeupPending(keys[7]),
+      JSON.stringify({ atOnce, fetched, asked: asked.map((u) => u.split('/').pop()) }))
+    ok('  the full panel, not the thumbnail, is what is fetched', asked[0] === TEXTILE_PANELS[10].panelUrl, asked[0])
+  } finally {
+    globalThis.fetch = realFetch
+  }
+
+  const files = {
+    picker: codeOf(fs.readFileSync('src/ui/TextileColourPicker.jsx', 'utf8')),
+    old: codeOf(fs.readFileSync('src/ui/TextilePicker.jsx', 'utf8')),
+    fly: codeOf(fs.readFileSync('src/ui/FlyFields.jsx', 'utf8')),
+    peb: codeOf(fs.readFileSync('src/ui/PebbleFields.jsx', 'utf8')),
+    viewer: codeOf(fs.readFileSync('src/ui/FinishViewer.jsx', 'utf8')),
+    app: codeOf(fs.readFileSync('src/App.jsx', 'utf8')),
+  }
+  ok('every Designer Textile swatch is dressed so: the colour-first picker\'s shades and fabrics and its View in detail, the old picker, the Fly\'s and the Pebble\'s View in detail',
+    (files.picker.match(/data-textile-close=\{p\.key\}\s*style=\{textileSwatchStyle\(p\)\}/g) ?? []).length === 2
+    && /style: textileSwatchStyle\(pn\),\s*textile: pn\.key,/.test(files.picker)
+    && /data-textile-close=\{p\.key\}\s*style=\{textileSwatchStyle\(p\)\}/.test(files.old)
+    && /style: pn \? textileSwatchStyle\(pn\) : \{ background: '#888' \}, textile: pn \? key : undefined/.test(files.fly)
+    && /style: pn \? textileSwatchStyle\(pn\) : \{ background: sw\.hex \}, textile: pn \? sw\.code : undefined/.test(files.peb)
+    && /style=\{it\.style\}\s*(\{\}\s*)?data-textile-close=\{it\.textile \?\? undefined\}/.test(files.viewer))
+  const left = ['src/ui', 'src/lib'].flatMap((d) => fs.readdirSync(d).map((f) => `${d}/${f}`))
+    .filter((f) => /\.(jsx|js)$/.test(f) && /thumbnailUrl\}\) center\/cover/.test(codeOf(fs.readFileSync(f, 'utf8'))))
+  ok('  no swatch left on the bare thumbnail', left.length === 0, JSON.stringify(left))
+  ok('  the close-ups put on by one helper, mounted once beside the hover pop', /<SwatchZoom \/>\s*(\{\}\s*)?<TextileCloseups \/>/.test(files.app))
+  const helper = codeOf(fs.readFileSync('src/ui/TextileCloseups.jsx', 'utf8'))
+  ok('  which asks only for what is on screen, follows a swatch given another fabric, and lets go of what leaves',
+    /new IntersectionObserver/.test(helper) && /attributeFilter: \[ATTR\]/.test(helper) && /unwantCloseup\(key\)/.test(helper)
+    && /el\.style\.setProperty\('--textile-close'/.test(helper))
+}
+
+section('CEILING TILES: SIX DESIGNED CEILINGS — "some good aesthetic preset for ceiling tiles"')
+{
+  const PRm = await import('../src/lib/presets.js')
+  const T = await import('../src/lib/tiles.js')
+  const NEW = ['tile-gallery', 'tile-ornate-rug', 'tile-sculpt-coffers', 'tile-oak-sage', 'tile-teal-bands', 'tile-arabic-rings']
+  const shown = PRm.presetsShownFor('tiles').map((x) => x.key)
+  ok('the tiles\' bar shows the six alone — "just remove the last 5 presets"', shown.join() === NEW.join(), shown.join(','))
+  const FIVE = ['tile-wood', 'tile-chequer', 'tile-perforated', 'tile-floral', 'tile-heraboard']
+  ok('  the five hidden, not gone: still defined, and one saved on a ceiling still builds',
+    FIVE.every((k) => PRm.getPreset(k) && !PRm.getPreset(k).offered && PRm.buildPreset(k, null, { cols: 7500, rows: 7000, pitch: 0.001 }).length > 0)
+    && PRm.PRESET_BARS_HIDDEN.includes('tiles'))
+
+  // The ceiling as laid: every tile's face by its column and row, from the blocks.
+  const ceilingOf = (key, g) => {
+    const blocks = PRm.buildPreset(key, null, g)
+    const unit = { ci: Math.round(0.6 / g.pitch), cj: Math.round(0.6 / g.pitch) }
+    const i0 = Math.min(...blocks.map((b) => b.cell[0])), j0 = Math.min(...blocks.map((b) => b.cell[1]))
+    const at = new Map()
+    let overlap = 0
+    for (const b of blocks) {
+      const p = T.reconcileTile(b.params)
+      for (let k = 0; k < p.cols * p.rows; k++) {
+        const c = Math.round((b.cell[0] - i0) / unit.ci) + (k % p.cols)
+        const r = Math.round((b.cell[1] - j0) / unit.cj) + Math.floor(k / p.cols)
+        const f = T.tileFinishOf(p, k)
+        if (at.has(`${c},${r}`)) overlap++
+        at.set(`${c},${r}`, { t: p.ttype, face: f.pattern ?? f.wood, grid: `${p.grid}/${p.gridColour}` })
+      }
+    }
+    const N = Math.floor(g.cols / unit.ci), M = Math.floor(g.rows / unit.cj)
+    // centred: what is left over split between the two walls
+    const centred = i0 === Math.floor((g.cols - N * unit.ci) / 2) && j0 === Math.floor((g.rows - M * unit.cj) / 2)
+    return { blocks, at, N, M, overlap, centred, get: (c, r) => at.get(`${c},${r}`) }
+  }
+  const ring = (c, r, N, M) => Math.min(c, r, N - 1 - c, M - 1 - r)
+  const want = {
+    'tile-gallery': (c, r, N, M) => ({ 0: 'WD-NC-35', 2: 'WD-NC-21' })[ring(c, r, N, M)] ?? 'WD-NC-24',
+    'tile-ornate-rug': (c, r, N, M) => (ring(c, r, N, M) >= 2 ? 'CT3-NC-02' : 'CT7-Oat'),
+    'tile-sculpt-coffers': (c, r, N, M) => (ring(c, r, N, M) === 0 ? 'CT6-NC-01' : 'CT6-NC-04'),
+    'tile-oak-sage': (c, r, N, M) => (ring(c, r, N, M) === 0 ? 'CT7-Gleam' : 'WD-NC-21'),
+    'tile-teal-bands': (c, r, N, M) => (Math.min(r, M - 1 - r) % 4 === 1 ? 'CT7-Mirage' : 'WD-NC-24'),
+    'tile-arabic-rings': (c, r, N, M) => (ring(c, r, N, M) % 2 ? 'CT2-NC-05' : 'CT2-NC-01'),
+  }
+  const grids = { 'tile-gallery': 'silhouette/white', 'tile-ornate-rug': '24/white', 'tile-sculpt-coffers': 'silhouette/white', 'tile-oak-sage': '15/black', 'tile-teal-bands': '15/white', 'tile-arabic-rings': '24/white' }
+  for (const [label, g] of [['the default 7.5 x 7 m', { cols: 7500, rows: 7000, pitch: 0.001 }], ['a 20 x 9 m hall', { cols: 20000, rows: 9000, pitch: 0.001 }], ['a 2.4 m square', { cols: 2400, rows: 2400, pitch: 0.001 }]]) {
+    const bad = []
+    for (const key of NEW) {
+      const L = ceilingOf(key, g)
+      const wrong = []
+      for (let r = 0; r < L.M; r++) for (let c = 0; c < L.N; c++) {
+        const t = L.get(c, r)
+        if (!t || t.face !== want[key](c, r, L.N, L.M) || t.grid !== grids[key]) wrong.push(`${c},${r}:${t?.face}`)
+      }
+      const sides = Math.max(...L.blocks.map((b) => Math.max(b.params.cols, b.params.rows)))
+      if (wrong.length || L.overlap || L.at.size !== L.N * L.M || sides > T.TILE_FILL_MAX || !L.centred) bad.push(`${key}: ${wrong.slice(0, 3).join(' ')} overlap ${L.overlap} laid ${L.at.size}/${L.N * L.M} side ${sides} centred ${L.centred}`)
+    }
+    ok(`${label}: each design tile for tile as drawn — every whole module laid once, centred, one grid throughout, blocks of at most ${T.TILE_FILL_MAX} a side`, bad.length === 0, bad.join(' | '))
+  }
+  const ranges = (key) => [...new Set(PRm.buildPreset(key, null, { cols: 7500, rows: 7000, pitch: 0.001 }).map((b) => b.params.ttype))].sort().join('+')
+  ok('  ranges mixed where the design wants: an Ornate rug on Nest, oak bordered in Nest, ash banded in Nest; one range for the rest',
+    ranges('tile-ornate-rug') === 'CT3+CT7' && ranges('tile-oak-sage') === 'CT7+wood-classic' && ranges('tile-teal-bands') === 'CT7+wood-classic'
+    && ranges('tile-gallery') === 'wood-classic' && ranges('tile-sculpt-coffers') === 'CT6' && ranges('tile-arabic-rings') === 'CT2',
+    NEW.map(ranges).join(' '))
+  reset()
+  S().setProduct('tiles')
+  const placed = NEW.map((key) => { S().clear(); S().applyPreset(key); return { key, n: S().items.length, tiles: S().items.reduce((a, i) => a + i.params.cols * i.params.rows, 0) } })
+  ok('  each applied to the test ceiling through the store: every block placed, the ceiling tiled', placed.every((x) => x.n > 0 && x.tiles > 100), JSON.stringify(placed))
+  reset()
+}
+
+section('THE PAINT TOOL, HIDDEN: "remove paint functionality"')
+{
+  // Hidden, not deleted, as the Fill buttons and Isolate were: one switch,
+  // PAINT_OFFERED, and the tool itself kept.
+  const C = await import('../src/lib/catalog.js')
+  ok('PAINT_OFFERED is false', C.PAINT_OFFERED === false)
+  const sc = codeOf(fs.readFileSync('src/three/Scene.jsx', 'utf8'))
+  const fm = codeOf(fs.readFileSync('src/ui/FocusModal.jsx', 'utf8'))
+  const mounts = ['src/ui', 'src/three'].flatMap((d) => fs.readdirSync(d).filter((f) => f.endsWith('.jsx')).map((f) => `${d}/${f}`))
+    .filter((f) => f !== 'src/three/Scene.jsx' && /<PaintButton\b/.test(codeOf(fs.readFileSync(f, 'utf8'))))
+  ok('no bucket under Ortho, and no Paint in Isolate: both behind the switch, and nowhere else',
+    /\{PAINT_OFFERED && <PaintButton \/>\}/.test(sc) && (sc.match(/<PaintButton/g) ?? []).length === 1
+    && /\{isRun && isTile && PAINT_OFFERED && \(/.test(fm) && (fm.match(/data-focus-paint/g) ?? []).length === 1
+    && mounts.length === 0, JSON.stringify(mounts))
+  reset()
+  S().setTool('select')
+  S().setTool('paint')
+  const t1 = S().tool
+  S().setTool('place')
+  S().setTool('paint')
+  const t2 = S().tool
+  S().setFocusPaint(true)
+  ok('  the store will not take it up, from Select or from Place, nor Isolate\'s paint',
+    t1 === 'select' && t2 === 'place' && S().focusPaint === false, JSON.stringify({ t1, t2, focus: S().focusPaint }))
+  reset()
+  const T = await import('../src/lib/tips.js')
+  const allTips = [...T.GENERAL_TIPS, ...Object.values(T.PRODUCT_TIPS).flat()]
+  const WT = await import('../src/lib/walkthrough.js')
+  const said = [...allTips.map((t) => t.text), ...WT.WALKTHROUGH_STEPS.flatMap((x) => [x.title, x.body])].filter((t) => /paint|bucket/i.test(t))
+  ok('nothing sends anyone to it: no tip and no step of the tour says paint or bucket', said.length === 0, JSON.stringify(said))
+  ok('  the tour\'s "Move around" without it; the Fly\'s wing tip without it',
+    WT.WALKTHROUGH_STEPS.find((x) => x.id === 'view-controls')?.body === 'Drag to turn, scroll to zoom, Space + drag to pan. The cube jumps to any side, Home resets the view, and Ortho flattens perspective. The person icon shows or hides the person for scale.'
+    && allTips.find((t) => t.id === 'f-wings')?.text === 'Once placed, any wing can have its own fabric, in the Fly’s editor.' && !allTips.some((t) => t.id === 'g-paint'))
+  const fly = fs.readFileSync('src/ui/FlyFields.jsx', 'utf8')
+  const peb = fs.readFileSync('src/ui/PebbleFields.jsx', 'utf8')
+  ok('  nor the Fly\'s and the Pebble\'s notes: "in the pencil\'s editor", the paint tool only with the switch',
+    [fly, peb].every((s) => /in the pencil&apos;s editor\{PAINT_OFFERED \? ', or with the paint tool' : ''\}\./.test(s)
+      // said once on screen (a comment may still name it)
+      && (s.split('\n').filter((l) => !/^\s*(\/\/|\*)/.test(l)).join('\n').match(/paint tool/g) ?? []).length === 1))
+  ok('the tool itself is kept, for the day it comes back: lib/paint, its button, bar and panel, the store\'s actions',
+    ['src/lib/paint.js', 'src/ui/PaintButton.jsx', 'src/ui/PaintBar.jsx', 'src/ui/PaintPanel.jsx', 'src/three/paintPointer.js'].every((f) => fs.existsSync(f))
+    && typeof S().paintClick === 'function' && typeof S().paintVerdict === 'function')
+}
+
 section('CEILING TILES: ONE TILE IN ANOTHER RANGE, FROM THE EDITOR')
 {
   // "in ceiling editing modal, we should be able to change the range too not
@@ -26689,9 +27004,9 @@ section('THE EDIT BUTTON ZOOMS IN; ISOLATE HIDDEN; NEST; THE BAFFLES\' PRESETS, 
   ok('  and a ceiling with one placed still builds it',
     PRI.buildPreset('vmt-field', S().room(), S().grid()).length > 0)
   // (and the Fly's and the Pebble's none at all since)
-  ok('  the other bars: tiles 5, clouds 13; the Fly and the Pebble none',
-    ['tiles', 'clouds'].every((t) => JSON.stringify(PRI.presetsShownFor(t)) === JSON.stringify(PRI.presetsFor(t)))
-    && PRI.presetsShownFor('tiles').length === 5 && PRI.presetsShownFor('clouds').length === 13
+  ok('  the other bars: tiles the six designed ceilings, clouds 13; the Fly and the Pebble none',
+    JSON.stringify(PRI.presetsShownFor('clouds')) === JSON.stringify(PRI.presetsFor('clouds'))
+    && PRI.presetsShownFor('tiles').length === 6 && PRI.presetsShownFor('clouds').length === 13
     && PRI.presetsShownFor('pebble').length === 0 && PRI.presetsShownFor('fly').length === 0)
   reset()
 }
@@ -26968,7 +27283,8 @@ section('VMT PRINT SERIES AND TILE THICKNESS; THE TILE EDITOR: THE PRINT ALONE; 
   // ---- 6. no presets on the Fly's or the Pebble's bar -------------------------------
   ok('the Fly\'s and the Pebble\'s bars offer no presets — their custom ones neither; still defined, a saved one still builds',
     PR.presetsShownFor('fly').length === 0 && PR.presetsShownFor('pebble').length === 0
-    && PR.PRESET_BARS_HIDDEN.join() === 'fly,baffles,pebble' && PR.presetsFor('pebble').length > 0 && PR.presetsFor('fly').length > 0
+    // (the tiles' joined them: "just remove the last 5 presets")
+    && PR.PRESET_BARS_HIDDEN.join() === 'fly,baffles,pebble,tiles' && PR.presetsFor('pebble').length > 0 && PR.presetsFor('fly').length > 0
     && PR.buildPreset('pebble-field', S().room(), S().grid()).length > 0)
 
   // ---- 7. no PET on a Pebble ------------------------------------------------------
@@ -28022,7 +28338,7 @@ section('A PAN BUTTON BESIDE ORTHO AND PAINT; A VENEER\'S GRAIN VARIED FIN TO FI
   const ap = codeOf(fs.readFileSync('src/App.jsx', 'utf8'))
   const pn = codeOf(fs.readFileSync('src/ui/PickNotice.jsx', 'utf8'))
   ok('  the button under Paint, lit while on; Esc turns it off first; the canvas says so, with Turn off',
-    /<PaintButton \/>\s*(\{\}\s*)?<button\s*type="button"\s*data-view-pan\s*onClick=\{\(\) => setPanLock\(!panLock\)\}\s*aria-pressed=\{panLock\}/.test(sc)
+    /\{PAINT_OFFERED && <PaintButton \/>\}\s*(\{\}\s*)?<button\s*type="button"\s*data-view-pan\s*onClick=\{\(\) => setPanLock\(!panLock\)\}\s*aria-pressed=\{panLock\}/.test(sc)
     && /if \(e\.key === 'Escape'\) \{\s*(\/\/[^\n]*\s*)?if \(s\.panLock\) return s\.setPanLock\(false\)/.test(ap)
     && /: panLock\s*\? \['space', 'Pan is on — dragging pans the view, and sets can\\'t be selected\.', 'Turn off', \(\) => setPanLock\(false\)\]/.test(pn))
 

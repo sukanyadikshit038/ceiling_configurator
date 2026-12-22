@@ -29405,6 +29405,366 @@ baffles are considered").
 - **Break test:** 5 faults (fin back in Direction, Baffle length, the
   Schedule step, Size and layout, and in a title), all caught.
 
+---
+
+## Ceiling tiles: a new size left the X × Y on a count it doesn't allow
+
+Reported: "in ceiling tiles, i choose 600x1200 size and chose 20 as
+quanitity(which is available for that size) and then i changed the size to
+600x600 but the 20 in tile x 4 remained and then ofc the place option
+vanished, can u have it change in x y thing too".
+
+**Cause:** 600 × 1200 goes in fours, 600 × 600 in eights. On the size change
+the store took the quantity up to the new size's rule (20 → 24) and refitted
+the block (`tileBlockFit`), but only refitted a block *bigger* than the
+quantity. The 5 × 4 (20) was within 24, so it stayed, and the X × Y said "20
+tiles can't be placed".
+
+**Fix** (`lib/tiles.js`): `tileBlockFit` also fits a block the size's rule
+refuses (with the tiles of that size already up counted), the same way:
+
+- the most tiles allowed, within the quantity;
+- X kept nearest, then Y.
+
+So:
+
+| Was | Now |
+|---|---|
+| 20 as 5 × 4 | 24 as 6 × 4 |
+| 12 as 3 × 4 | 16 as 4 × 4 |
+| 12 as 3 × 4, with 8 of 600 × 600 up | 16 as 4 × 4 (24 up with it) |
+
+600 × 600 → 600 × 1200 changes nothing, since every count in eights is in
+fours too. A block the user types in is still left as typed, with the reason
+shown. A placed block's editor is unchanged: there a size change that would
+break the rule is refused with a note, as before.
+
+**Checked:**
+- **`verify.mjs`:** a new section, 6 checks:
+  - the fit on its own (both cases, and with 8 up);
+  - counted with the tiles of the size already up (7 up: a 4 × 2 under 9 is
+    3 × 3; 4 up: a 2 × 2 is left alone);
+  - a block the size allows is left alone;
+  - through the store as reported (20 of 600 × 1200 as 5 × 4, then
+    600 × 600: 24, 6 × 4, Place ready);
+  - it goes down as 24 tiles;
+  - back to 600 × 1200, both stay.
+
+  6474 passed, 9 failed, the 9 known.
+- **Browser** (`tileSizeRefit.mjs`, clicking the size in the sidebar):
+  - the reported case: 6 × 4, no warning;
+  - 12 as 3 × 4: 4 × 4;
+  - 600 × 600 → 600 × 1200: 16 as 4 × 4 kept, and Place lays 16;
+  - with 8 of 600 × 600 up: 16 as 4 × 4;
+  - no page errors.
+
+  Before the fix, the first two failed with "20 (12) tiles can't be placed".
+- **Break test:** 4 faults, all caught:
+  - only a block past the quantity is fitted (the old test);
+  - the rule checked without the tiles already up (missed at first, caught
+    once the 7-up and 4-up cases were added);
+  - a size change no longer refits;
+  - the fit judged on the old size.
+
+---
+
+## Fly and Pebble: Direction buttons
+
+Asked for: "pebble and fly also needs to have direction buttons".
+
+**Done:** a Direction field, Vertical or Horizontal, as the baffles have
+(`ui/DirectionField.jsx`, `lib/direction.js`).
+
+- **On the brush:** the Fly asks it right after Size (and waits for it); the
+  Pebble asks it first. In the sidebar it is a dropdown, as the baffles' is.
+- **In a placed one's editor,** as buttons, and in a group's.
+- **Meaning:** which way the long side runs on the plan. Measured from below
+  (the angle cube's Bottom) before choosing: an unturned Fly 8 runs up and
+  down, an unturned Pebble across, and a baffle set's "Vertical" has its fins
+  across (it names the way the set runs). So a Fly opens **Vertical** and a
+  Pebble **Horizontal**. Fixed per product, not per model, because a Fly 4 is
+  almost square and most Pebble presets are round.
+- **The turn:** the set's own `rot`. The other direction is a quarter turn
+  and picking back undoes it (0 ↔ 90, 180 ↔ 270): Horizontal then Vertical
+  never leaves a Fly upside down, and a half turn from Rotate is kept.
+
+**Decided here, open to change:** it is **not** a question you must answer.
+It opens as the product is drawn, as Suspension height opens at its default,
+so Place doesn't wait on it and nothing else about placing a Fly or Pebble
+changes. Making it required, as the baffles' is, would mean a brush that opens
+unturned-but-unanswered and every place that builds a Fly or Pebble brush
+answering it.
+
+**Checked:**
+- **`verify.mjs`:** a new section, 8 checks:
+  - the table of which way each runs at 0/90/180/270;
+  - picking the other way and back is reversible;
+  - not required, both brushes open at 0;
+  - where each form asks it, and what it waits on;
+  - two buttons writing `turnFor`, only on a change;
+  - a Fly 8 placeable untouched, and placed Horizontal at 90, wider than
+    deep;
+  - a Pebble placed Vertical at 90, deeper than wide;
+  - the editor turning a placed Fly back to 0, item and params agreeing.
+
+  6482 passed, 9 failed, the 9 known.
+- **Browser** (`flyPebbleDir.mjs`, all passed):
+  - Fly: Direction right after Size; opens Vertical; Place doesn't wait on
+    it; Horizontal turns the brush to 90 and Vertical back to 0; placed
+    Horizontal at 90, wider than deep.
+  - Pebble: Direction first; opens Horizontal; Vertical turns it to 90;
+    placed at 90, deeper than wide.
+  - From below: the Fly runs across and the Pebble up and down.
+  - The Fly's editor: Vertical and Horizontal buttons; Vertical turns the
+    placed Fly to 0; rotated twice (180) it reads Vertical, and Horizontal
+    from there gives 270.
+  - No page errors.
+- **Break test:** 5 faults, all caught:
+  - the Fly named the wrong way round;
+  - the toggle always a quarter more (Vertical after Horizontal leaves a Fly
+    upside down);
+  - the field writing a fixed turn, not one from the set's own;
+  - no Direction on the Pebble;
+  - the Fly's Direction not waiting for the Size.
+
+---
+
+## The paint tool removed (hidden)
+
+Asked for: "remove paint functionality".
+
+**Done:** hidden, not deleted, as the Fill buttons and Isolate were. One
+switch, `PAINT_OFFERED = false` in `lib/catalog.js` (beside `SHOW_FILL`, so
+the tips and the tour can read it without importing a component):
+
+- **The bucket** under Ortho is gone (`three/Scene.jsx`); the Pan button
+  moves up under Ortho.
+- **Isolate's Paint** toggle is gone too (`ui/FocusModal.jsx`; Isolate is
+  hidden anyway).
+- **The store won't take the tool up:** `setTool('paint')` changes nothing
+  and `setFocusPaint` stays off, so nothing left that asks for it can.
+- **Nothing sends anyone to it:**
+  - the tip "The bucket under Ortho paints a finish…" is left out;
+  - the Fly's wing tip ends "in the Fly's editor";
+  - the tour's "Move around" no longer mentions the bucket;
+  - the Fly's and Pebble's fabric notes say "in the pencil's editor".
+
+**Kept:** `lib/paint.js`, `PaintButton`, `PaintPanel`, `PaintBar`, the paint
+pointer and the store's paint actions. `true` brings every part back, the
+words included.
+
+**Not changed:** the Excel lists of tips and on-screen text in the project
+folder still have the paint lines.
+
+**Checked:**
+- **`verify.mjs`:**
+  - The paint section drives the tool's logic directly now, and checks
+    that asking for the tool changes nothing.
+  - The Isolate and Pan-button checks read the switch.
+  - A new section, 7 checks: the switch is off; the bucket and Isolate's
+    Paint are behind it and mounted nowhere else; the store refuses the tool
+    from Select and from Place, and Isolate's paint; no tip or tour step says
+    paint or bucket; "Move around" and the Fly's wing tip as written; the
+    two notes; the tool's files and actions kept.
+
+  6489 passed, 9 failed, the 9 known.
+- **Browser** (`paintGone.mjs`, all passed):
+  - no bucket, the Pan button right under Ortho;
+  - asking for the tool changes nothing and shows no paint bar;
+  - the Fly's editor says "in the pencil's editor." and nothing about paint;
+  - nothing on the page says paint or bucket;
+  - no page errors.
+- **Break test:** 6 faults, all caught:
+  - the switch back on;
+  - the bucket shown regardless;
+  - Isolate's Paint shown regardless;
+  - the store taking the tool up;
+  - the bucket tip left in;
+  - the tour still naming the bucket.
+
+---
+
+## Designer Textile swatches: the weave, close
+
+Asked for: "can wee have designer textile textures thumbnails a bit more
+zoomed in, same for when we hover over them".
+
+**What was found:** the catalogue's thumbnails are 200 × 200 px pictures of
+the whole 1200 × 2800 mm panel, about 1 KB each. Zooming them with CSS (2×,
+3×, 4×, compared side by side) showed no weave, only bigger blur. Close-ups
+cut from a full panel show it clearly. Only the Fly's 10 panels are on this
+PC; the other 265 are on the UniVicoustic image server, about 1 GB in all.
+
+**Decided with the user:** "instead of thumbs we just import the panels and u
+show the zoomed in thing for the 5 panels at a time", showing 300 mm of
+fabric.
+
+**Done** (`lib/textileClose.js`, `ui/TextileCloseups.jsx`):
+
+- A swatch on screen asks for its panel; at most 5 are fetched at once;
+  off-screen swatches ask for nothing.
+- Each panel is decoded shrunk, its centre 300 mm cut out at 368 px, and the
+  panel let go.
+- The close-up goes on the swatch as a CSS variable, so the hover pop shows
+  it too; until then, the thumbnail.
+- Close-ups are kept in the browser's Cache Storage, so the next visit
+  fetches no panels for them.
+- Used by the colour-first Designer Textile picker (baffles, clouds, tiles:
+  shades, fabrics, View in detail), the older fabric picker, and the Fly's
+  and Pebble's View in detail.
+
+**The cost:** the first look at a row of 8 shades fetches 8 panels, about
+25 MB (the median panel is 3.2 MB; the largest 22 MB). After that, nothing,
+in that browser.
+
+**Checked:**
+- **`verify.mjs`:** a new section, 8 checks:
+  - 300 mm, 368 px, 5 at once;
+  - the swatch style (close-up, else thumbnail, colour under);
+  - the queue with a fetch that never answers: 8 asked, 5 fetched, the rest
+    waiting, one fabric asked twice fetched once, two that left the screen
+    dropped;
+  - the panel fetched, not the thumbnail;
+  - every swatch site dressed;
+  - no bare-thumbnail swatch left;
+  - the helper mounted once;
+  - the helper watching visibility and fabric changes.
+
+  6497 passed, 9 failed, the 9 known.
+- **Browser** (`textileSuite.mjs`, all passed):
+  - the 8 shade swatches on screen get close-ups in about 1 s, never more
+    than 5 panels at once;
+  - picking another fabric gives each shade button its new close-up, never
+    the old one;
+  - the hover pop shows the close-up;
+  - View in detail lists 275 panels but fetches only those on screen, 5 at a
+    time;
+  - a reload fetches no panels for close-ups already made;
+  - no page errors.
+- **Break test:** 8 faults, all caught:
+  - six at a time;
+  - no limit at all;
+  - a swatch that left the screen still fetched;
+  - the thumbnail fetched, not the panel;
+  - the swatch never wearing the close-up;
+  - the helper not mounted;
+  - View in detail not marked;
+  - a swatch given another fabric not followed.
+
+---
+
+## Ceiling tiles: six designed ceilings
+
+Asked for: "can u make some good aesthetic preset for ceiling tiles".
+
+**How they were chosen:** a contact sheet of every face (8 veneers, 12
+perforations, Paisley, Arabic, Ornate, Ornamental, Aster, Sculpt, Nest), then
+14 flat mock-ups on the default 12 × 11 ceiling. The six kept: Gallery frame,
+Ornate rug, Sculpt coffers, Oak & sage, Teal bands, Arabic rings (see the
+README for each). Dropped: the taupe rug on Latte (Latte too orange), an
+Ornamental island on walnut (heavy), sunset bands, a plain Arabic chequer,
+Ornamental on oat (too like the rug), and a frame-only "Aster" with no Aster
+in it.
+
+**Done** (`lib/presets.js`): `tileDesign` and `tileComposition`. A design is a
+rule for the face of tile (c, r) on an N × M ceiling. The ceiling is cut into
+one-range rectangles, split to at most 16 a side, laid edge to edge from a
+centred origin.
+
+**Then "just remove the last 5 presets":** the five older ones (Wood ceiling,
+Wood chequer, Perforated ceiling, Aster feature, Nest bands) are hidden, as
+the baffles', Fly's and Pebble's were: `'tiles'` joined `PRESET_BARS_HIDDEN`
+and the six are `offered`. Still defined, so a ceiling saved with one opens.
+The bar shows the six alone.
+
+**Found on the way:** the first version measured the module from a
+one-tile block. That is the panel, 595 mm, not the 600 mm module, so in the
+suite's 9 × 7 m room every block was 5 mm per tile off and ran off the
+ceiling (the app's own 7.5 × 7 m room happened to give 600). It now takes
+the module from the tile size, as `tileFill` does. The suite's general
+preset checks caught it: 0 placed, 1 dropped.
+
+**Left as it is:** a wall-to-wall ceiling of 132 tiles (12 × 11) shows the
+reminder "place 4 more to continue (in multiples of 8)", as the five older
+tile presets already did.
+
+**Checked:**
+- **`verify.mjs`:** a new section, 6 checks:
+  - the bar shows the six alone, and the five are hidden, not gone (still
+    defined and still build);
+  - on the default 7.5 × 7 m, a 20 × 9 m hall and a 2.4 m square, each design
+    is tile for tile as drawn: every whole module laid once, centred, one
+    grid, blocks of at most 16 a side;
+  - ranges mixed where meant;
+  - each applied through the store to the test ceiling.
+
+  The names list gained the six; three checks of what the bars show now
+  expect the six for tiles and `fly,baffles,pebble,tiles` hidden. The general checks (every preset places in the default
+  room with none dropped; every preset drawn inside the ceiling) cover the
+  six too. 6654 passed, 9 failed, the 9 known.
+- **Browser** (`tilePresets.mjs`, all passed): the bar shows the six alone;
+  each applied from below, laid wall to wall with every block placed;
+  screenshots of all six; no page errors.
+- **Break test:** 7 faults, all caught:
+  - the module from a one-tile block (595 mm);
+  - blocks not split at 16;
+  - a tile's own face lost;
+  - ranges not kept apart;
+  - the rug's border three wide;
+  - not centred (missed at first; caught once the check compared the
+    corner with the centred one);
+  - the new ones not first in the bar.
+
+  And for hiding the five, 2 faults, both caught: the five shown again;
+  the six not offered (an empty bar).
+
+---
+
+## The Edit button away while Shift is held
+
+Asked for: "can u make it like when we are holding shift, the edit button is
+not visible on hovering, cause then it get accidently clicked while trying to
+select the panels".
+
+**Why it happened:** shift-click adds a set to the selection. The Edit
+button sits on the middle of the hovered set, exactly where that click
+lands, so it caught the click and opened the editor.
+
+**Done:**
+- `lib/shiftHeld.js`: one answer, for the whole app, to "is Shift down?":
+  - from its key-down and key-up;
+  - from every pointer move and press (`shiftKey`), so a Shift pressed or
+    let go while another window had focus is still right;
+  - let go on blur and when the tab is hidden.
+- `three/EditChip.jsx`: not shown while Shift is down (`if (quiet || shift)`).
+  If it goes from under the pointer, it releases the hover it held, so the
+  set beneath takes the hover back.
+
+**Checked:**
+- **`verify.mjs`:** the two chip checks read `quiet || shift`; 2 new checks:
+  the chip away under Shift and its hover released; Shift known from keys,
+  pointer moves and presses, and let go on blur and a hidden tab. 6656
+  passed, 9 failed, the 9 known.
+- **Browser** (`shiftEdit.mjs`, all passed), with two tile blocks, the first
+  selected:
+  - hovering the second shows its Edit button;
+  - with the pointer on the button, Shift down: the button goes;
+  - the shift-click there adds the second block to the selection, and no
+    editor opens;
+  - still away while Shift stays down; back once it is let go;
+  - without Shift the button opens the editor, as before;
+  - no page errors.
+
+  (First tried with two Fly 8s: a Fly is picked by its wings, and its middle
+  can be a gap between them, so a click there selects nothing. That was not
+  a test of the button.)
+- **Break test:** 5 faults, all caught:
+  - the button shown with Shift held;
+  - the hover hold kept when it goes;
+  - Shift's key-down not heard;
+  - a Shift begun in another window missed;
+  - Shift stuck down after the window loses focus.
+
 ## Process notes
 
 **`app/src` is not in version control.** Thirty-odd source files with no history

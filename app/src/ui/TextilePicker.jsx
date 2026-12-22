@@ -11,6 +11,7 @@
 
 import { useEffect, useState, useSyncExternalStore } from 'react'
 import { Field, Choice, Note } from './bits.jsx'
+import { textileSwatchStyle } from '../lib/textileClose.js'
 import {
   TEXTILE_GROUPS, fabricIds, groupsFor, shadesFor, panelOf, splitKey,
   textileReady, subscribeTextile, textileVersion, panelFor,
@@ -114,9 +115,8 @@ export default function TextilePicker({ colour, onChange, field = 'colour' }) {
                 type="button"
                 title={`${fabric} · ${s.id}`}
                 onClick={() => pick(s.id)}
-                style={{
-                  background: `${p.hex} url(${p.thumbnailUrl}) center/cover no-repeat`,
-                }}
+                data-textile-close={p.key}
+                style={textileSwatchStyle(p)}
                 className={`h-7 w-7 rounded-md ring-offset-2 ring-offset-surface transition ${
                   colour === p.key ? 'ring-2 ring-accent' : 'ring-1 ring-line'
                 }`}

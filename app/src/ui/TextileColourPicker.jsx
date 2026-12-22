@@ -32,6 +32,8 @@
 import { useEffect, useState, useSyncExternalStore } from 'react'
 import { Field, Note, Select, SWATCHES, SWATCH } from './bits.jsx'
 import FinishViewer, { DetailButton } from './FinishViewer.jsx'
+// the weave, close: "a bit more zoomed in" — see lib/textileClose
+import { textileSwatchStyle } from '../lib/textileClose.js'
 import {
   shadeGroups, fabricsForShade, panelOf, splitKey,
   textileReady, subscribeTextile, textileVersion, panelFor,
@@ -150,9 +152,8 @@ export default function TextileColourPicker({ colour, onChange, field = 'colour'
                       type="button"
                       title={id}
                       onClick={() => pickShade(id)}
-                      style={{
-                        background: `${p.hex} url(${p.thumbnailUrl}) center/cover no-repeat`,
-                      }}
+                      data-textile-close={p.key}
+                      style={textileSwatchStyle(p)}
                       className={`${SWATCH} ${
                         shadeId === id ? 'ring-2 ring-accent' : 'ring-1 ring-line'
                       }`}
@@ -182,7 +183,8 @@ export default function TextileColourPicker({ colour, onChange, field = 'colour'
               code: pn.key,
               name: pn.shadeId.replace(/_/g, ' '),
               sub: pn.fabricId,
-              style: { background: `${pn.hex} url(${pn.thumbnailUrl}) center/cover no-repeat` },
+              style: textileSwatchStyle(pn),
+              textile: pn.key,
             }))),
           }))}
           value={colour}
@@ -220,9 +222,8 @@ export default function TextileColourPicker({ colour, onChange, field = 'colour'
                       zoomed popup" — the weave, bigger, under its name */}
                   <span
                     data-zoom-label={`${f} · ${shadeId}`}
-                    style={{
-                      background: `${p.hex} url(${p.thumbnailUrl}) center/cover no-repeat`,
-                    }}
+                    data-textile-close={p.key}
+                    style={textileSwatchStyle(p)}
                     className={`swatch-zoom block aspect-square w-full rounded ring-offset-2 ring-offset-surface transition ${
                       chosen?.fabricId === f ? 'ring-2 ring-accent' : 'ring-1 ring-line'
                     }`}

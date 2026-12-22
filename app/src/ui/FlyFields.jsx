@@ -40,12 +40,14 @@ import {
 } from '../lib/fly.js'
 import { useStore } from '../lib/store.js'
 import { flyPresetFor, FLY_PRESETS } from '../lib/flyPresets.js'
-import { COLOUR_FAMILIES } from '../lib/catalog.js'
+import { COLOUR_FAMILIES, PAINT_OFFERED } from '../lib/catalog.js'
 import { gateOf } from '../lib/gate.js'
 import { panelFor, textileReady } from '../lib/textiles.js'
 import FlyPresetPicker from './FlyPresetPicker.jsx'
 import StatementViewer, { StatementDetailButton } from './StatementViewer.jsx'
 import FinishViewer, { DetailButton } from './FinishViewer.jsx'
+import DirectionField from './DirectionField.jsx'
+import { textileSwatchStyle } from '../lib/textileClose.js'
 
 /**
  * The Series choice's value for Statement Solution, which is the presets —
@@ -113,8 +115,10 @@ export default function FlyFields({ params: p, onChange, placed = false }) {
   // One question at a time — see lib/gate.js. Two fields deep, so the whole
   // staircase is Size, then Fabric, then the height it hangs at.
   const gate = gateOf(p, flyRequired(p))
-  const waits = { colour: gate.before('colour'), drop: gate('colour') }
-  const first = ['colour', 'drop'].find((k) => waits[k])
+  // Direction after the Size (lib/direction.js): not a question to answer —
+  // it opens as the Fly is drawn — so nothing below waits on it.
+  const waits = { rot: gate('size'), colour: gate.before('colour'), drop: gate('colour') }
+  const first = ['rot', 'colour', 'drop'].find((k) => waits[k])
   const lock = (k) => (waits[k] ? (k === first ? waits[k] : true) : null)
 
   // Every series but Statement Solution is a colour family; leaving it says
@@ -223,6 +227,10 @@ export default function FlyFields({ params: p, onChange, placed = false }) {
         </Field>
       )}
 
+      {/* DIRECTION: "pebble and fly also needs to have direction buttons" —
+          Vertical or Horizontal, as the baffles' (DirectionField). */}
+      <DirectionField type="fly" params={p} onChange={onChange} locked={placed ? null : lock('rot')} />
+
       {/* Its own row, so changing it is plain: a colour of the other series
           does not carry over unless that series has it too. Not shown with
           one series to choose from — a placed single fly. */}
@@ -300,7 +308,8 @@ export default function FlyFields({ params: p, onChange, placed = false }) {
             subtitle="The ten shades a Fly comes in, all FB3. Click one to choose it."
             groups={[{ id: 'fb3', label: 'Designer Textiles', items: FLY_FABRICS.map((key) => {
               const pn = panelFor(key)
-              return { code: key, name: key.replace(/^FB3_/, '').replace(/_/g, ' '), sub: key, style: { background: `${pn?.hex ?? '#888'}${pn?.thumbnailUrl ? ` url(${pn.thumbnailUrl}) center/cover no-repeat` : ''}` } }
+              // the weave, close (lib/textileClose); its colour until the map has loaded
+              return { code: key, name: key.replace(/^FB3_/, '').replace(/_/g, ' '), sub: key, style: pn ? textileSwatchStyle(pn) : { background: '#888' }, textile: pn ? key : undefined }
             }) }]}
             value={!isPreset && shownSeries === family ? p.colour : null}
             onPick={(key) => pickFabric(key)}
@@ -310,7 +319,7 @@ export default function FlyFields({ params: p, onChange, placed = false }) {
         <Note>
           Ten Designer Textile shades, all FB3. The same cloth the baffles and clouds are offered in, so a Fly
           and a baffle in one shade match. The fabric of the whole Fly; once placed, any wing can have its
-          own — in the pencil&apos;s editor, or with the paint tool.
+          own — in the pencil&apos;s editor{PAINT_OFFERED ? ', or with the paint tool' : ''}.
         </Note>
       </Field>
       )}
