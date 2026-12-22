@@ -1161,12 +1161,12 @@ Their points 5 to 10, as they raised them:
     `/wall/<path>?…` (a 301), the query kept as it came.
   - **Why it works:** a redirect keeps the visitor's original referrer, so
     `utm_*`, `?dl=1…` and the source all arrive at the wall app as before.
-  - **Fallback:** if a query does reach the chooser, its Wall card carries it
-    on.
+  - **Fallback:** if a query does reach the chooser, its wall marker (the
+    Wall card until 22 December) carries it on.
 - **6. Visitors through the chooser counted as direct.**
   - **Campaign and deep-link traffic** never passes through it (see 5).
   - **A visitor who comes to the bare `/` from another site** (search
-    results, for one) gets a Wall card carrying `?uv_ref=<that site's host>`,
+    results, for one) gets a wall marker carrying `?uv_ref=<that site's host>`,
     for example `/wall/?uv_ref=www.google.com`.
   - **Their side:** when `uv_ref` is there, the wall app treats it as the
     referrer.

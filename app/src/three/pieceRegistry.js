@@ -16,6 +16,9 @@ import { clashTest } from './turnClash.js'
 
 const sets = new Map()
 
+/** A set's pieces as registered (its scene, model and pivots), or null — for the checks. */
+export const piecesOf = (id) => sets.get(id) ?? null
+
 /** Register a set's pieces; returns the unregister. */
 export function registerPieces(id, entry) {
   sets.set(id, entry)

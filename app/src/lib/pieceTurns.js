@@ -139,14 +139,18 @@ export function turnedOutlines(outlines, pieceTurns) {
 // ---------------------------------------------------------------------------
 
 /**
- * The three angles, in the order the handles are offered: tip front to back,
- * tip side to side, spin. `axis` is the letter Fusion would give it; `colour`
- * is that axis's, as Fusion, three.js and every CAD package draw them.
+ * The three angles, in the order the boxes list them: spin, tip front to back,
+ * tip side to side. `axis` is the letter Fusion would give it; `colour` is that
+ * axis's, as Fusion, three.js and every CAD package draw them.
+ *
+ * SPIN FIRST — the green one on top: "for the tilt rotation in pebble and fly,
+ * could we reorder them to be green in top first". The boxes, the editor's
+ * summary ("Spin 30°, Tilt X 10°") and the handles all read this one list.
  */
 export const TURN_KEYS = [
+  { key: 'spin', axis: 'Y', label: 'Spin', colour: '#2fa36b', limit: null },
   { key: 'tilt', axis: 'X', label: 'Tilt X', colour: '#e5484d', limit: PIECE_TILT_MAX },
   { key: 'roll', axis: 'Z', label: 'Tilt Z', colour: '#3e7bfa', limit: PIECE_TILT_MAX },
-  { key: 'spin', axis: 'Y', label: 'Spin', colour: '#2fa36b', limit: null },
 ]
 
 /**

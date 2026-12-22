@@ -3,32 +3,48 @@
 // configurator at /ceiling/. Asked for as "a small chooser page would be
 // great", when the wall app was to move to /wall (DEPLOY-CEILING.md, 14).
 //
-// Generated rather than written by hand because the two pictures are drawn:
-// one room in one-point perspective, with panels on its back wall in one and
-// hexagonal clouds hung from its ceiling in the other. Their corners, the
-// floorboards and the clouds are worked out here. No photographs: there are
-// none of the wall panels in this repository, and none of the ceiling would
-// match a drawing. One file, about 14 KB, with one small script: the hand-off
-// below.
+// THE ROOM, CHANGING: "put those images on the landing page, those images will
+// keep changing, and then make two interactable elements each sitting on their
+// respective products, either ceiling or on the wall, and on clicking them we
+// will navigate to either wall or ceiling configurator". The two drawn cards
+// gave way to one room photographed fifteen ways — the same room, its light
+// and furniture untouched, only the wall and the ceiling changed to our own
+// products (landing-room-options/, made by compositing; never redrawn). They
+// take turns, fading one into the next every few seconds. On each, two
+// markers: one on the wall, one on the ceiling product, each a link — the
+// wall's to /wall/, the ceiling's to /ceiling/. The ceiling's product moves
+// from picture to picture (the clouds, a baffle field, three Flys...), so its
+// marker glides to where the product is in the one showing (SLIDES: its
+// centre, as a share of the picture, measured for each).
+//
+// The pictures are served by the ceiling app, at /ceiling/rooms/ (its public
+// folder, published with it): the root of the domain carries only this page
+// and its few root files (site-root, DEPLOY-CEILING.md 14). Two sizes each,
+// 2000 and 1000 px wide WebP; the first loads with the page, each next one
+// just before its turn.
+//
+// The turns stop while the pointer is over the room or a marker has the
+// keyboard, so a marker is never moving under the hand about to click it, and
+// while the tab is hidden. Reduced motion: no fade, no glide.
 //
 // THE HAND-OFF TO THE WALL APP, asked for by its side: its sign-up tracking
 // reads where a visitor came from, and a visitor who reaches /wall/ through
 // this page would otherwise come from HERE, counted as direct. So when this
-// page was reached from another site, the Wall card carries that site's host
+// page was reached from another site, the wall marker carries that site's host
 // as ?uv_ref=, and any query this page was opened with (a campaign's utm_*,
 // a ?dl=). CloudFront normally sends a query on / straight to /wall/ (the
 // site-root function), so that half is the fallback. Only the host is passed:
-// it is all a browser sends another site anyway. The Ceiling card is left
+// it is all a browser sends another site anyway. The ceiling marker is left
 // alone; the ceiling app has no such tracking.
 //
 // FITTED TO THE SCREEN: "dont have it scroll either horizontally or
 // vertically, scale the contents according to the screen". Everything under
-// the header (the heading, the two cards, the footer line) is laid out at a
-// fixed size, two cards side by side or one above the other, and scaled to the
-// space under the header: whichever arrangement comes out larger, side by side
-// unless stacking is clearly larger (a phone held upright). Up to 1.6×, so a
-// big screen gets a bigger page, not a small one in the middle. The second
-// script does it; without it (html without .fit) it is an ordinary page.
+// the header (the heading, the room, the footer line) is laid out at a fixed
+// size, wide or narrow, and scaled to the space under the header: whichever
+// comes out larger, wide unless narrow is clearly larger (a phone held
+// upright). Up to 1.6×, so a big screen gets a bigger page, not a small one in
+// the middle. The second script does it; without it (html without .fit) it is
+// an ordinary page.
 //
 // Look at it with: node home/preview.mjs (http://localhost:4291/).
 import fs from 'node:fs'
@@ -36,103 +52,35 @@ import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 
 const OUT = path.join(path.dirname(fileURLToPath(import.meta.url)), 'index.html')
-const r = (n) => Math.round(n * 10) / 10
 
-// ---- the room: one-point perspective, 480 × 300 ------------------------------
-const B = { x0: 150, x1: 330, y0: 92, y1: 212 } // the back wall
-const W = 480, H = 300
-function room(p, { ceilingGrid = false } = {}) {
-  const lines = []
-  // floor boards, converging on the back wall
-  for (let i = 1; i < 6; i++) {
-    const xb = B.x0 + (i * (B.x1 - B.x0)) / 6, xf = (i * W) / 6
-    lines.push(`<line x1="${r(xb)}" y1="${B.y1}" x2="${r(xf)}" y2="${H}" />`)
-  }
-  let grid = ''
-  if (ceilingGrid) {
-    const g = []
-    for (let i = 1; i < 6; i++) {
-      const xb = B.x0 + (i * (B.x1 - B.x0)) / 6, xf = (i * W) / 6
-      g.push(`<line x1="${r(xb)}" y1="${B.y0}" x2="${r(xf)}" y2="0" />`)
-    }
-    // depth lines, closer together as they recede
-    for (const y of [26, 50, 68, 81]) {
-      const xl = (B.x0 * y) / B.y0, xr = W - (W - B.x1) * y / B.y0
-      g.push(`<line x1="${r(xl)}" y1="${y}" x2="${r(xr)}" y2="${y}" />`)
-    }
-    grid = `<g stroke="#D3DAE3" stroke-width="1">${g.join('')}</g>`
-  }
-  return `
-    <polygon points="0,0 ${W},0 ${B.x1},${B.y0} ${B.x0},${B.y0}" fill="#EDF1F5"/>
-    ${grid}
-    <polygon points="0,0 ${B.x0},${B.y0} ${B.x0},${B.y1} 0,${H}" fill="#F4F6F9"/>
-    <polygon points="${W},0 ${B.x1},${B.y0} ${B.x1},${B.y1} ${W},${H}" fill="#EFF2F6"/>
-    <rect x="${B.x0}" y="${B.y0}" width="${B.x1 - B.x0}" height="${B.y1 - B.y0}" fill="#F9FAFC"/>
-    <polygon points="0,${H} ${W},${H} ${B.x1},${B.y1} ${B.x0},${B.y1}" fill="#E6EBF0"/>
-    <g stroke="#DAE0E7" stroke-width="1">${lines.join('')}</g>
-    <g stroke="#D5DBE3" stroke-width="1" fill="none">
-      <line x1="0" y1="0" x2="${B.x0}" y2="${B.y0}"/><line x1="${W}" y1="0" x2="${B.x1}" y2="${B.y0}"/>
-      <line x1="0" y1="${H}" x2="${B.x0}" y2="${B.y1}"/><line x1="${W}" y1="${H}" x2="${B.x1}" y2="${B.y1}"/>
-      <rect x="${B.x0}" y="${B.y0}" width="${B.x1 - B.x0}" height="${B.y1 - B.y0}"/>
-    </g>`
-}
-
-// a bench and a plant, the same in both rooms
-const furniture = `
-    <ellipse cx="240" cy="209" rx="62" ry="4" fill="#344256" opacity=".08"/>
-    <rect x="186" y="190" width="108" height="8" rx="2.5" fill="#5B6B82"/>
-    <rect x="192" y="198" width="4" height="10" rx="1" fill="#46546A"/>
-    <rect x="284" y="198" width="4" height="10" rx="1" fill="#46546A"/>
-    <ellipse cx="312" cy="210" rx="11" ry="2.5" fill="#344256" opacity=".08"/>
-    <path d="M304 196h16l-2 14h-12z" fill="#C9D2DD"/>
-    <g fill="#8FB09A"><ellipse cx="306" cy="186" rx="6" ry="11" transform="rotate(-24 306 186)"/>
-    <ellipse cx="318" cy="185" rx="6" ry="11" transform="rotate(22 318 185)"/>
-    <ellipse cx="312" cy="181" rx="5.5" ry="13"/></g>`
-
-// ---- the wall: acoustic panels on the back wall ------------------------------
-const PANEL = [['#344256', '#D65757', '#F08A8A', '#5B6B82'], ['#F08A8A', '#344256', '#8996A9', '#D65757']]
-function wallPanels() {
-  const out = []
-  const w = 36, h = 38, gap = 6, x0 = B.x0 + 9, y0 = 101
-  PANEL.forEach((row, j) => row.forEach((fill, i) => {
-    const x = x0 + i * (w + gap), y = y0 + j * (h + gap)
-    out.push(`<rect x="${x}" y="${y}" width="${w}" height="${h}" rx="2" fill="${fill}"/>`)
-    out.push(`<rect x="${x}" y="${y}" width="${w}" height="${h}" rx="2" fill="url(#w-emb)"/>`)
-  }))
-  // a soft shadow under the panels, so they sit proud of the wall
-  return `<g filter="url(#w-lift)">${out.join('')}</g>`
-}
-
-// ---- the ceiling: hexagonal clouds, hung on wires ----------------------------
-const DARK = { '#D65757': '#B84848', '#F08A8A': '#D46F6F', '#344256': '#25324A', '#8996A9': '#6E7C92', '#5B6B82': '#46546A' }
-const hex = (cx, cy, rx, ry) => Array.from({ length: 6 }, (_, k) => {
-  const a = (Math.PI / 3) * k
-  return `${r(cx + rx * Math.cos(a))},${r(cy + ry * Math.sin(a))}`
-}).join(' ')
-function cloud(cx, cy, rx, fill) {
-  const ry = rx * 0.3, t = Math.max(1.8, rx * 0.1), drop = rx * 0.75
-  const wx = rx * 0.5
-  return `
-    <g stroke="#8996A9" stroke-width=".8"><line x1="${r(cx - wx)}" y1="${r(cy - t)}" x2="${r(cx - wx)}" y2="${r(cy - t - drop)}"/>
-    <line x1="${r(cx + wx)}" y1="${r(cy - t)}" x2="${r(cx + wx)}" y2="${r(cy - t - drop)}"/></g>
-    <polygon points="${hex(cx, cy - t, rx, ry)}" fill="${DARK[fill]}"/>
-    <polygon points="${hex(cx, cy, rx, ry)}" fill="${fill}"/>`
-}
-// back to front: the far ones first, so the near ones cover them
-const CLOUDS = [
-  [205, 106, 15, '#F08A8A'], [275, 106, 15, '#8996A9'],
-  [158, 82, 25, '#344256'], [240, 86, 25, '#D65757'], [322, 82, 25, '#F08A8A'],
-  [92, 50, 40, '#D65757'], [388, 50, 40, '#344256'], [240, 40, 34, '#8996A9'],
+// The pictures, in the order they take turns (the newer five spread among the
+// clouds), and where the ceiling product is in each: its centre, as % across
+// and down the picture. Measured: the clouds' middle cloud, and for the rest
+// the product's middle from the room's own geometry (landing-room-options/
+// tools/roomframe.py). The wall marker is in one place on all of them: clear
+// wall above the sofa, beside the lamp.
+const SLIDES = [
+  { k: '11', c: [51.0, 29.1] },
+  { k: '01', c: [63.2, 22.2] },
+  { k: '02', c: [63.2, 22.2] },
+  { k: '12', c: [52.4, 28.3] },
+  { k: '03', c: [63.2, 22.2] },
+  { k: '04', c: [63.2, 22.2] },
+  { k: '13', c: [52.2, 35.8] },
+  { k: '05', c: [63.2, 22.2] },
+  { k: '06', c: [63.2, 22.2] },
+  { k: '14', c: [58.6, 30.2] },
+  { k: '07', c: [63.2, 22.2] },
+  { k: '08', c: [63.2, 22.2] },
+  { k: '15', c: [56.9, 25.4] },
+  { k: '09', c: [63.2, 22.2] },
+  { k: '10', c: [63.2, 22.2] },
 ]
-
-const svg = (id, label, inner, defs = '') => `<svg viewBox="0 0 ${W} ${H}" role="img" aria-label="${label}" xmlns="http://www.w3.org/2000/svg">${defs ? `<defs>${defs}</defs>` : ''}${inner}</svg>`
-
-const wallSvg = svg('w', 'A room with acoustic panels on its back wall',
-  `${room()}${wallPanels()}${furniture}`,
-  `<pattern id="w-emb" width="5" height="5" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><rect width="1.6" height="5" fill="#fff" fill-opacity=".16"/></pattern>
-   <filter id="w-lift" x="-10%" y="-10%" width="120%" height="130%"><feDropShadow dx="0" dy="1.5" stdDeviation="1.5" flood-color="#344256" flood-opacity=".18"/></filter>`)
-const ceilingSvg = svg('c', 'A room with hexagonal acoustic clouds hanging from its ceiling',
-  `${room({ ceilingGrid: true })}${furniture}${CLOUDS.map((c) => cloud(...c)).join('')}`)
+const WALL_SPOT = [28, 49.8]
+const ROOMS = '/ceiling/rooms/'
+const img = (k) => `${ROOMS}room-${k}.webp`
+const imgSmall = (k) => `${ROOMS}room-${k}-1000.webp`
+const ALT = 'A living room with acoustic panels on its wall and an acoustic ceiling'
 
 const html = `<!doctype html>
 <html lang="en">
@@ -182,27 +130,33 @@ main.stage.tall { width: 460px; }
 h1 { margin: 0; text-align: center; font-family: Manrope, Inter, sans-serif; font-weight: 600; font-size: 30px; letter-spacing: -.01em; }
 .tall h1 { font-size: 25px; }
 .lead { margin: 10px auto 0; max-width: 520px; text-align: center; font-size: 14px; line-height: 1.55; color: var(--txt-2); }
-.cards { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 24px; margin-top: 36px; }
-.tall .cards { grid-template-columns: 1fr; gap: 18px; margin-top: 26px; }
-@media (max-width: 720px) { html:not(.fit) .cards { grid-template-columns: 1fr; gap: 18px; margin-top: 28px; } }
-.card { display: flex; flex-direction: column; overflow: hidden; border: 1px solid var(--line); border-radius: 14px;
-  background: #fff; color: inherit; text-decoration: none;
-  transition: transform .3s ease, box-shadow .3s ease, border-color .3s ease; }
-.card:hover, .card:focus-visible { transform: translateY(-6px); border-color: rgba(214, 87, 87, .55);
-  box-shadow: 0 22px 44px -22px rgba(52, 66, 86, .38); outline: none; }
-.card:focus-visible { box-shadow: 0 0 0 3px rgba(214, 87, 87, .3), 0 22px 44px -22px rgba(52, 66, 86, .38); }
-.pic { aspect-ratio: 16 / 10; background: #F8FAFC; overflow: hidden; }
-.pic svg { display: block; width: 100%; height: 100%; transition: transform .5s ease; }
-.card:hover .pic svg, .card:focus-visible .pic svg { transform: scale(1.03); }
-.body { display: flex; align-items: flex-end; justify-content: space-between; gap: 14px; padding: 16px 18px 18px; border-top: 1px solid var(--line); }
-.body h2 { margin: 0; font-family: Manrope, Inter, sans-serif; font-size: 17px; font-weight: 600; }
-.body p { margin: 4px 0 0; font-size: 12.5px; line-height: 1.5; color: var(--txt-2); }
-.go { flex-shrink: 0; font-size: 12px; font-weight: 600; color: var(--accent); white-space: nowrap; }
-.go i { display: inline-block; font-style: normal; transition: transform .3s ease; }
-.card:hover .go, .card:focus-visible .go { color: var(--accent-hover); }
-.card:hover .go i, .card:focus-visible .go i { transform: translateX(3px); }
+.room { position: relative; margin-top: 30px; aspect-ratio: 16 / 9; overflow: hidden; border-radius: 14px;
+  background: #EDF1F5; border: 1px solid var(--line); box-shadow: 0 22px 44px -26px rgba(52, 66, 86, .45); }
+.tall .room { margin-top: 22px; border-radius: 12px; }
+.shot { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; display: block;
+  opacity: 0; transition: opacity 1.4s ease; }
+.shot.on { opacity: 1; }
+/* A marker: a dot on the product, its name under it. The dot's middle is the spot. */
+.spot { position: absolute; display: flex; flex-direction: column; align-items: center; gap: 7px;
+  transform: translate(-50%, -11px); color: var(--txt); text-decoration: none; z-index: 2;
+  transition: left 1.1s ease, top 1.1s ease; }
+.dot { position: relative; width: 22px; height: 22px; border-radius: 50%; background: var(--accent);
+  border: 4px solid #fff; box-shadow: 0 2px 10px rgba(52, 66, 86, .45); transition: transform .25s ease; }
+.dot::after { content: ''; position: absolute; inset: -9px; border-radius: 50%; border: 2px solid #fff;
+  opacity: 0; animation: ping 2.4s ease-out infinite; }
+@keyframes ping { 0% { transform: scale(.6); opacity: .9; } 80%, 100% { transform: scale(1.5); opacity: 0; } }
+.tag { white-space: nowrap; padding: 7px 12px; border-radius: 999px; background: rgba(255, 255, 255, .94);
+  font-size: 12.5px; font-weight: 600; letter-spacing: .01em; box-shadow: 0 6px 18px -6px rgba(52, 66, 86, .5);
+  transition: background .25s ease, color .25s ease; }
+.tall .tag { font-size: 11px; padding: 5px 10px; }
+.tag i { display: inline-block; font-style: normal; color: var(--accent); transition: transform .25s ease, color .25s ease; }
+.spot:hover .dot, .spot:focus-visible .dot { transform: scale(1.18); }
+.spot:hover .tag, .spot:focus-visible .tag { background: var(--accent); color: #fff; }
+.spot:hover .tag i, .spot:focus-visible .tag i { color: #fff; transform: translateX(3px); }
+.spot:focus-visible { outline: none; }
+.spot:focus-visible .tag { box-shadow: 0 0 0 3px rgba(214, 87, 87, .35), 0 6px 18px -6px rgba(52, 66, 86, .5); }
 footer { padding: 26px 0 22px; text-align: center; font-size: 11px; color: var(--txt-3); }
-@media (prefers-reduced-motion: reduce) { .card, .pic svg, .go i { transition: none; } }
+@media (prefers-reduced-motion: reduce) { .shot, .spot, .dot, .tag, .tag i { transition: none; } .dot::after { animation: none; } }
 </style>
 </head>
 <body>
@@ -215,27 +169,14 @@ footer { padding: 26px 0 22px; text-align: center; font-size: 11px; color: var(-
 <div class="fit-box">
 <main class="stage">
   <h1>What are you designing today?</h1>
-  <p class="lead">Acoustic panels for walls and ceilings, designed in 3D, right in your browser.</p>
-  <div class="cards">
-    <a class="card" href="/wall/" data-choose="wall">
-      <div class="pic">${wallSvg}</div>
-      <div class="body">
-        <div>
-          <h2>Wall Configurator</h2>
-          <p>Acoustic wall panels: finishes, embossing, colours and sizes, previewed in a room.</p>
-        </div>
-        <span class="go">Design a wall <i>&rarr;</i></span>
-      </div>
+  <p class="lead">Acoustic panels for walls and ceilings, designed in 3D, right in your browser. Pick the wall or the ceiling to start.</p>
+  <div class="room" data-room>
+    <img class="shot on" src="${img(SLIDES[0].k)}" srcset="${imgSmall(SLIDES[0].k)} 1000w, ${img(SLIDES[0].k)} 2000w" sizes="(max-width: 700px) 100vw, 1060px" alt="${ALT}" width="2000" height="1125" fetchpriority="high">
+    <a class="spot" href="/wall/" data-choose="wall" style="left:${WALL_SPOT[0]}%;top:${WALL_SPOT[1]}%">
+      <span class="dot" aria-hidden="true"></span><span class="tag">Wall Configurator <i>&rarr;</i></span>
     </a>
-    <a class="card" href="/ceiling/" data-choose="ceiling">
-      <div class="pic">${ceilingSvg}</div>
-      <div class="body">
-        <div>
-          <h2>Ceiling Configurator</h2>
-          <p>Clouds, Baffles, Ceiling Tiles, Fly and Pebble, laid out on your ceiling in 3D.</p>
-        </div>
-        <span class="go">Design a ceiling <i>&rarr;</i></span>
-      </div>
+    <a class="spot" href="/ceiling/" data-choose="ceiling" style="left:${SLIDES[0].c[0]}%;top:${SLIDES[0].c[1]}%">
+      <span class="dot" aria-hidden="true"></span><span class="tag">Ceiling Configurator <i>&rarr;</i></span>
     </a>
   </div>
   <footer>UniVicoustic &middot; The Science of Sound, The Art of Experience.</footer>
@@ -272,6 +213,49 @@ footer { padding: 26px 0 22px; text-align: center; font-size: 11px; color: var(-
   fit();
   window.addEventListener('resize', fit);
   if (document.fonts && document.fonts.ready) document.fonts.ready.then(fit);
+})();
+</script>
+<script>
+// The room, changing (see home/build.mjs): the next picture every few seconds,
+// loaded before its turn; the ceiling marker glides to its product. Paused
+// while the pointer is over the room, a marker has the keyboard, or the tab is
+// hidden.
+(function () {
+  var SLIDES = ${JSON.stringify(SLIDES)};
+  var room = document.querySelector('[data-room]'), spot = room && room.querySelector('[data-choose="ceiling"]');
+  if (!room || !spot || SLIDES.length < 2) return;
+  // the 1000 px copy while the room is drawn at most that many pixels wide
+  var src = function (k) {
+    var px = room.getBoundingClientRect().width * (window.devicePixelRatio || 1);
+    return '${ROOMS}room-' + k + (px <= 1000 ? '-1000' : '') + '.webp';
+  };
+  var shown = room.querySelector('.shot'), at = 0, held = 0, busy = false;
+  function hold(on) { held += on ? 1 : -1; }
+  room.addEventListener('mouseenter', function () { hold(true); });
+  room.addEventListener('mouseleave', function () { hold(false); });
+  room.addEventListener('focusin', function () { hold(true); });
+  room.addEventListener('focusout', function () { hold(false); });
+  function next() {
+    if (busy || held > 0 || document.hidden) return;
+    busy = true;
+    var n = (at + 1) % SLIDES.length, s = SLIDES[n], pic = new Image();
+    pic.className = 'shot';
+    pic.alt = shown.alt;
+    pic.width = 2000; pic.height = 1125;
+    pic.src = src(s.k);
+    (pic.decode ? pic.decode() : Promise.resolve()).catch(function () {}).then(function () {
+      room.insertBefore(pic, shown.nextSibling);
+      requestAnimationFrame(function () { requestAnimationFrame(function () {
+        pic.classList.add('on');
+        spot.style.left = s.c[0] + '%';
+        spot.style.top = s.c[1] + '%';
+        var old = shown;
+        shown = pic; at = n; busy = false;
+        setTimeout(function () { if (old !== shown && old.parentNode) old.parentNode.removeChild(old); }, 1600);
+      }); });
+    });
+  }
+  setInterval(next, 5000);
 })();
 </script>
 </body>

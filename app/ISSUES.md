@@ -29765,6 +29765,151 @@ lands, so it caught the click and opened the editor.
   - a Shift begun in another window missed;
   - Shift stuck down after the window loses focus.
 
+---
+
+## The landing page: the room, changing, with a marker on each product
+
+Asked for: "put those images on the landing page, those images will keep
+chaning, and then make two interactable elements each sitting on their
+respective products, either ceiling or on the wall, and on clicking them we
+will navigate to either wall or ceiling configurator".
+
+**Done:**
+- `home/build.mjs` (and the `home/index.html` it writes): the two cards with
+  drawn rooms gave way to one photographed room, fifteen ways. The same
+  living room throughout, its furniture and light untouched; only the wall
+  and the ceiling change, to our own products (`landing-room-options/`, made
+  by compositing onto the one photograph).
+  - They fade one into the next every 5 seconds, each loaded before its turn.
+  - **Two markers:** a dot on the wall, "Wall Configurator", linking to
+    `/wall/`; a dot on the ceiling product, "Ceiling Configurator", linking
+    to `/ceiling/`. The ceiling product is somewhere else in each picture,
+    so its marker glides to it (`SLIDES`: the product's middle in each,
+    measured: the clouds' middle cloud, and the rest from the room's own
+    geometry). The wall's stays on clear wall above the sofa.
+  - **Held still** while the pointer is over the room, a marker has the
+    keyboard, or the tab is hidden. Reduced motion: no fade, glide or pulse.
+  - The hand-off to the wall app (the visitor's source, `?uv_ref=`) now rides
+    on the wall marker; the fitting to the screen is as it was.
+- **Where the pictures live:** the domain's root serves only the page and its
+  root files (`site-root`); anything else there is sent to `/wall/`. So the
+  pictures are the ceiling app's (`app/public/rooms/`, published with it) at
+  `/ceiling/rooms/`: 2000 and 1000 px WebP, about 100 KB and 32 KB each,
+  2.5 MB for all thirty. The 1000 px copies wherever the room is drawn no
+  wider than that.
+- `home/preview.mjs` serves them as the live site does.
+
+**Checked:**
+- **`verify.mjs`:** the chooser's checks read the room now: two markers, to
+  `/wall/` and `/ceiling/`; one file with three scripts of its own, nothing
+  loaded but the pictures; all fifteen pictures there in both sizes, the
+  first in the page; every ceiling marker inside its picture, the page
+  starting it where the first slide says; turns every 5 s, held under the
+  pointer, the keyboard and a hidden tab; reduced motion; 16:9, wide or
+  narrow; without its scripts an ordinary page. The hand-off and fitting
+  checks pass unchanged.
+- **Every marker drawn on every picture** (a contact sheet): on the
+  product, and the wall's on clear wall, in all fifteen.
+- **In the browser** (`home/preview.mjs`): the pictures change and the
+  ceiling marker follows the product; held while the pointer is over the
+  room, and on again once it leaves; old pictures taken out of the page as
+  the new one is in; fitted, without scrolling, on a desktop and a 375 × 812
+  phone; no console errors.
+- **Break test:** 5 faults, all caught (the ceiling marker to the wall app, a
+  picture not there, not held under the pointer, the marker left behind,
+  the first marker off its picture).
+
+---
+
+## Fly / Pebble turn boxes: Spin (green) first; + / − kept out of the hardware a step at a time
+
+Asked for: "for the tile rotation in pebble and fly, could we reorder them to
+be green in top first. also can u make sure they dont go into the hardware the
+non handle input cause i once saw a glitch where , with handles it wasnt going
+through the hardware(good) but with the input fields , i could have them
+clash with the hardware to some extent".
+
+**Spin first:** the three angle boxes for one pebble or wing now read Spin
+(green), Tilt X (red), Tilt Z (blue). They, the editor's summary ("Spin 30°,
+Tilt X 10°") and the handles all read one list, `TURN_KEYS` in
+`lib/pieceTurns.js`, which now starts with Spin.
+
+**The hardware — measured first:**
+- The boxes have run the handles' clash test since 18 December. In the
+  real app (`clashProbe.mjs`): every angle the boxes accept, from level, for
+  all 16 pieces of a Pebble and a Fly 8 (Tilt X and Z from −30 to 30, Spin
+  all the way round, 5° apart), was put through an exact test: every
+  triangle of the piece against every triangle near it as drawn. None cut
+  into anything.
+- 120 random + / − presses on each of four Pebble pieces (`clashWalk2.mjs`),
+  each step tested as the boxes test it: none ended in anything. (The Fly's
+  run was stopped, too slow to wait for.)
+- **The gap that was still there:** each turn left out whatever the piece
+  already touched where it started (so a piece built touching something
+  could still be moved). A drag is one turn. A + / − press is a 5° turn from
+  where the last one left it. So a press that ended within the 3 mm margin
+  of a rail left the rail out of the next press, which could go in. Most
+  likely it was seen before 18 December, when typed angles were not tested
+  at all; this closes what was left.
+
+**Done:** `lib/turnClash.js` (`makeClash`, `turnRefused`), for the hardware's
+points, the other pieces and the rails and rods as boxes, each by how it
+stood when the turn began:
+- **Clear:** must stay clear, as before.
+- **Near** (within the margin, not in it): may stay near or come away,
+  never go in.
+- **In it:** only a design saved before 18 December can be. Left out, as
+  before, so the piece can be turned free; the first turn that finds it out
+  holds it out.
+
+Steps now add up to no more than one drag would, and a drag follows the
+same rule. Spinning under a rail it is near stays free, as before.
+
+(Tried first and dropped: holding what is in it to "no deeper". Depth to
+the nearest face is not steady when a thin panel and a thin rail cross, and
+partly coming out could read as deeper.)
+
+**Checked:**
+- **`verify.mjs`:** the order checks read Spin, Tilt X, Tilt Z (and their
+  colours, and the summary "Spin 30°, Tilt X 10°"). 4 new: + / − a degree at a
+  time toward a rail it starts 2 mm under, every step refused, and away all
+  ten taken; a rail 10 mm clear, a turn that leaves it 6 mm clear taken, one
+  bringing it within the margin refused; spinning under a rail it is near
+  still free; a piece already in a rail turned free of it, and once out, back
+  in refused. The check that a drag from touching is not red for ever passes
+  unchanged.
+- **In the browser** (`bladeSpin.mjs`): a placed Pebble's turn panel reads
+  Spin, Tilt X, Tilt Z, the first dot green; no page errors.
+- **Break test:** 5 faults, all caught: the old order; near allowed in (the
+  walk-in); clear allowed into the margin (missed at first: no check came
+  from clear to near; one added); what it is in never freed (missed at
+  first: the loops skipped it before the rule was asked, so that branch of
+  the rule never ran; the skips went); a box's depth taken wrong.
+
+---
+
+## "PET Blade" is "Blade"
+
+Asked for: "change the name pet blade to blade".
+
+**Done:** the Blade's name (`label`) and its button's (`short`) in
+`lib/catalog.js`: "Blade" for both. They were "Coloured PET Blade" (the
+collection sheet's name) and "PET Blade". It shows wherever the type is named:
+the type buttons, the editor, the materials list and order lines, and "… isn't
+offered on Blade baffles". The tour and the tips say "the Blade in 44 solid
+PET colours", and three presets' descriptions say "Blades in solid PET" and
+"Blades in coloured PET". The material is still named where the colours are
+(Coloured HD PET, Solid Coloured PET).
+
+**Checked:**
+- **`verify.mjs`:** the collections' names check reads "Blade" for both
+  name and button; the refusal messages read "isn't offered on Blade
+  baffles"; the type buttons check expects "VMT", "Blade". 6664 passed, 9
+  failed, the 9 known (all three changes together).
+- **In the browser** (`bladeSpin.mjs`): the baffle type buttons read VMT and
+  Blade, the Blade's title "Blade"; no "PET Blade".
+- **Break test:** 1 fault, caught (the old names back: 4 checks).
+
 ## Process notes
 
 **`app/src` is not in version control.** Thirty-odd source files with no history

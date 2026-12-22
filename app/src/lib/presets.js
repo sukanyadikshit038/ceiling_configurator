@@ -1041,7 +1041,7 @@ export const PRESETS = [
     key: 'blade-field',
     type: 'baffles',
     label: 'Blade field',
-    hint: 'Solid PET blades, alternating two colours',
+    hint: 'Blades in solid PET, alternating two colours',
     product(g) {
       const base = {
         ...defaultBaffleParams(),
@@ -1093,7 +1093,7 @@ export const PRESETS = [
     key: 'ombre-run',
     type: 'baffles',
     label: 'Flow baffle set',
-    hint: 'Coloured PET Flow blades, alternate mirrored so the wave reverses',
+    hint: 'Flow blades in coloured PET, alternate mirrored so the wave reverses',
     product(g) {
       const base = {
         ...defaultBaffleParams(),
@@ -1116,7 +1116,7 @@ export const PRESETS = [
     type: 'baffles',
     offered: true,
     label: 'Ripple canopy',
-    hint: 'Coloured PET blades rising and falling in a slow wave, each row a beat behind the last',
+    hint: 'Blades in coloured PET rising and falling in a slow wave, each row a beat behind the last',
     product(g) {
       const base = {
         ...defaultBaffleParams(),

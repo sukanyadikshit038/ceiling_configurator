@@ -89,7 +89,7 @@ export const WALKTHROUGH_STEPS = Object.freeze([
     place: 'right',
     stage: { answers: 1, field: 'Baffle type' },
     title: 'Baffle type',
-    body: 'VMT is available in edge band and wood finishes. PET Blade comes in 44 solid colours. Changing type restarts the questions.',
+    body: 'VMT is available in edge band and wood finishes. Blade comes in 44 solid PET colours. Changing type restarts the questions.',
   },
   {
     id: 'shape',

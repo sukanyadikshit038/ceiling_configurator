@@ -623,9 +623,12 @@ manifest the API serves as `/api/catalog/pebble-statement`:
   and fly's set's individual pebble and fly rotatable - both horizontally and
   vertically"), then in more than one direction with handles like Fusion's
   Move/Copy ("for the tilting functionality, can u use fusion as a reference").
-  Three angles: **Tilt X** tips it front to back, **Tilt Z** side to side
-  (each ±30°), and **Spin** turns it about where it hangs, all the way round
-  (0–359°).
+  Three angles: **Spin** turns it about where it hangs, all the way round
+  (0–359°), **Tilt X** tips it front to back and **Tilt Z** side to side
+  (each ±30°). Listed in that order, the green one first ("for the tilt
+  rotation in pebble and fly, could we reorder them to be green in top
+  first"): the boxes, the editor's summary ("Spin 30°, Tilt X 10°") and the
+  handles all read one list, `TURN_KEYS` in `lib/pieceTurns.js`.
   - **The tilt limit** was ±45°. Then: "blue and red line can only tilt 30
     degrees, green can 360". Dragging a handle, typing in a box, or loading
     a saved design all hold Tilt X and Tilt Z at ±30°; an older design
@@ -648,8 +651,8 @@ manifest the API serves as `/api/catalog/pebble-statement`:
       outline; `lib/pieceBase.js`).
     - Spin never changes the slope; it stays free all the way round.
   - **On the ceiling: double-click a pebble or wing.** Fusion's handles come
-    up on it: a short arc for each angle in its colour (Tilt X red, Tilt Z
-    blue, Spin green) with a round handle in the middle, on the side facing
+    up on it: a short arc for each angle in its colour (Spin green, Tilt X
+    red, Tilt Z blue) with a round handle in the middle, on the side facing
     the camera, always the same size on screen. Drag a handle (or anywhere on
     its arc) round: the piece turns about that axis. While dragging, the
     whole circle shows faintly, the angle swept is filled in, and a box by the
@@ -681,6 +684,20 @@ manifest the API serves as `/api/catalog/pebble-statement`:
       each Fly and Pebble set registers its model and pieces for them
       (`three/pieceRegistry.js`, `turnTouches`). (Typed angles were not
       tested before.)
+    - **Near never goes in, a step at a time.** "with handles it wasnt going
+      through the hardware (good) but with the input fields, i could have
+      them clash with the hardware to some extent". A drag is one turn from
+      where it was pressed; + and − are 5° turns, each from where the last
+      one left the piece. Anything a turn started out touching (within the
+      3 mm margin) was left out of that turn. So once a step brought a piece
+      within 3 mm of a rail, the next step ignored the rail and could go a
+      little in, and the next further. Now anything the piece is NEAR at the
+      start of a turn (within the margin, not in it) may stay near or come
+      away, never go in (`lib/turnClash.js`, `turnRefused`). Steps now
+      add up to no more than one drag would; a drag follows the same rule.
+      Something a piece is already IN at the start, which only a design
+      saved before 18 December can be, is still left out, so the piece can
+      be turned free of it; the first turn that finds it out holds it out.
     - **The piece is tested as its real shape:** its convex hull in 3D, the
       wing or pebble itself. Before, it was its outline seen from above,
       stretched from its lowest point to its highest. That wrongly reported
@@ -1161,38 +1178,56 @@ section 14 of `DEPLOY-CEILING.md`. It moves the live wall app, so its owner
 does that half; this side's half is done.
 
 **`home/index.html`** is the page at `configurator.univicoustic.com/`:
-- **Two cards:** Wall Configurator (`/wall/`) and Ceiling Configurator
-  (`/ceiling/`). They lift on hover, as the product screen's cards do.
+- **One room, changing, with a marker on each product** ("put those images on
+  the landing page, those images will keep changing, and then make two
+  interactable elements each sitting on their respective products, either
+  ceiling or on the wall, and on clicking them we will navigate to either
+  wall or ceiling configurator"). It was two cards with drawn rooms.
+  - **The pictures:** one living room shown fifteen ways. The furniture and
+    light are the same throughout; only the wall and the ceiling change, to
+    our own products. Made in `landing-room-options/` by compositing onto
+    the one photograph, never redrawing it. They fade one into the next
+    every 5 seconds.
+  - **The markers:** a dot on the wall marked "Wall Configurator", linking to
+    `/wall/`, and a dot on the ceiling product marked "Ceiling
+    Configurator", linking to `/ceiling/`. The ceiling product is in a
+    different place in each picture (the clouds, a baffle field, three
+    Flys…), so its marker glides to it as the picture changes (`SLIDES` in
+    `home/build.mjs`: the product's middle in each). The wall's stays on
+    clear wall above the sofa.
+  - **Held still** while the pointer is over the room, while a marker has the
+    keyboard, and while the tab is hidden, so a marker never moves away from
+    a hand about to click it. With reduced motion asked for: no fade, no
+    glide.
+  - **Served by the ceiling app** at `/ceiling/rooms/` (its `public/rooms/`):
+    the domain's root serves only this page and its root files (the
+    `site-root` function). 2000 and 1000 px WebP, about 100 KB and 32 KB
+    each. The first loads with the page and each next one just before its
+    turn; the 1000 px copies wherever the room is drawn no wider than that.
 - **Fitted to the screen, never scrolling** ("dont have it scroll either
   horizontally or vertically, scale the contents according to the screen").
-  - **How:** everything under the header (the heading, the cards, the footer
+  - **How:** everything under the header (the heading, the room, the footer
     line) is laid out at a fixed size and scaled into the space that is left.
-  - **Side by side or stacked:** whichever comes out larger. It stays side by
-    side unless stacking is clearly larger, as on a phone held upright.
-  - **Scaling up too,** to 1.6×, so a big screen gets a bigger page. On the
-    smallest screens (a 360 × 640 phone, a phone on its side) the card text
-    comes out at 7–8 px: the price of never scrolling.
-  - **Without JavaScript** it is an ordinary page that scrolls, one card a
-    row on a narrow screen.
-- **One file, about 15 KB.** The pictures are drawn in SVG: one room, with
-  panels on its back wall in one card and hexagonal clouds hung from its
-  ceiling in the other, in the ceiling app's colours. There are no
-  photographs of the wall panels in this repository, and a photograph beside
-  a drawing would not match.
+  - **Wide or narrow:** whichever comes out larger. It stays wide unless
+    narrow is clearly larger, as on a phone held upright.
+  - **Scaling up too,** to 1.6×, so a big screen gets a bigger page.
+  - **Without JavaScript** it is an ordinary page that scrolls, showing the
+    first picture with both markers.
+- **One file, about 11 KB,** and the pictures beside the app.
 - **A second small script, the hand-off to the wall app**, which the wall
   side asked for. Its sign-up tracking reads where a visitor came from, and
   arriving through the chooser would make every visitor come from the
   chooser.
-  - **A visitor who reached the page from another site:** the Wall card
+  - **A visitor who reached the page from another site:** the wall marker
     carries that site's host as `?uv_ref=`.
   - **A query on the page** (a campaign's `utm_*`, a `?dl=`) is carried on as
     well. CloudFront normally sends such links straight to `/wall/`, so this
     is the fallback.
-  - **The Ceiling card is never touched.**
-- **Generated:** edit `home/build.mjs` and run `node home/build.mjs`, which
-  works out the room's perspective and the clouds. To look at it, use
-  `node home/preview.mjs` (http://localhost:4291/), which also serves the
-  wordmark from `/ceiling/brand/` as the live site does.
+  - **The ceiling marker is never touched.**
+- **Generated:** edit `home/build.mjs` and run `node home/build.mjs`. To look
+  at it, use `node home/preview.mjs` (http://localhost:4291/), which also
+  serves the wordmark and the pictures from `/ceiling/` as the live site
+  does.
 - **Beside it,** the root's `robots.txt`, a sitemap listing `/`, `/wall/` and
   `/ceiling/`, and the Google verification file, carried over from the wall
   app's root.
@@ -1460,9 +1495,9 @@ baffles option. also the colored blade will have only colored pet panels and
 vmt will only have the wood finished in the series like in the excel" — so
 the two types on the sheet are the only ones, in its finishes alone.
 
-| | VMT Baffles (with edge band) | Coloured PET Blade |
+| | VMT Baffles (with edge band) | Blade |
 |---|---|---|
-| **Button** | VMT | PET Blade |
+| **Button** | VMT | Blade |
 | **Thickness** | 20 mm HD, 40 mm PET Wool | 12, 25 mm |
 | **Standard** | 20 mm: 100, 150, 200; 40 mm: 150, 200, 250 | 100, 150, 200, 250 |
 | **Tapered** | 100-200, 125-225, 150-300 | 100-200, 125-225, 150-300 |
@@ -1470,10 +1505,11 @@ the two types on the sheet are the only ones, in its finishes alone.
 | **Length** | 1200, 2400, 2780 | 1200, 2400, 2780 |
 | **Finish** | Wood Classic alone: WD-NC-07, 12, 13, 21, 22, 33, 34, 36 | Coloured HD PET alone (Solid Coloured PET) |
 
-- **Names:** the two types are called by the sheet's names. Their buttons
-  use a short one (`short`), since the first word of "Coloured PET Blade"
-  named no product; the whole name is in the button's title and the closed
-  field. VMT's thicknesses are shown by their material, "20 mm HD" and
+- **Names:** VMT by the sheet's name, its button "VMT" (`short`). The Blade
+  is plain "Blade", button and all ("change the name pet blade to blade"):
+  it was the sheet's "Coloured PET Blade", "PET Blade" on its button. Its
+  material is still named where its colours are (Coloured HD PET). The whole
+  name is in the button's title and the closed field. VMT's thicknesses are shown by their material, "20 mm HD" and
   "40 mm PET Wool" (`thicknessLabels`, `baffleThicknessLabel`).
 - **VMT's HD is 20 mm** ("in vmt baffles , the thickness would be 20mm
   instead of 25mm"; it was 25), with the same heights, 100, 150 and 200.

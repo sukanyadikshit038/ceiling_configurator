@@ -579,9 +579,12 @@ export const BAFFLE_TYPES = {
     defaults: { shape: 'standard', thickness: 20, width: 150, length: 2400, family: 'wood-classic', colour: 'WD-NC-13' },
   },
   blade: {
-    // "Coloured PET Blade", as the baffle collection sheet names it
-    label: 'Coloured PET Blade',
-    short: 'PET Blade',
+    // "Blade": "change the name pet blade to blade". It was "Coloured PET
+    // Blade", as the baffle collection sheet names it, "PET Blade" on its
+    // button. The material is still said where the colours are (Coloured HD
+    // PET, Solid Coloured PET).
+    label: 'Blade',
+    short: 'Blade',
     // THE WHITE TOP EDGE: the colour of the fin's top edge, the narrow face
     // along its length that meets the clamps. "The ones with white on top are
     // normal ones" — Blade. On its model files and on a fin built from the

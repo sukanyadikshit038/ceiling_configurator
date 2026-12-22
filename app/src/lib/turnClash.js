@@ -32,9 +32,19 @@
 //     thin rod between two of its vertices, still counts.
 //
 // Points and boxes are in the set's model frame, metres. "Touching" is within
-// CLASH_MARGIN_M. Whatever the piece already touches where the drag starts is
-// left out of that drag: it is the piece's own business (typed there, or
-// built so), and counting it would leave every drag red with no way out.
+// CLASH_MARGIN_M. What the piece is NEAR where a turn starts (within the
+// margin, not in it) may stay near, or come away — never go in. It was left
+// out of the turn altogether (the piece's own business, and counting it would
+// leave every drag red with no way out), until "with handles it wasnt going
+// through the hardware (good) but with the input fields, i could have them
+// clash with the hardware to some extent". A drag is one turn from where it
+// was pressed; + and − are turns of 5° each from where the last one left it.
+// So a step that ended within the margin of a rail left the rail out of the
+// next, which could go in. Now near is held at the surface (turnRefused), so
+// steps add up to no more than one turn does. What a piece is already IN at
+// the start — only a design saved before the boxes were tested — is still
+// left out, so it can be turned free; the first turn that finds it out holds
+// it out.
 // Pure — no three.js.
 
 import { turnPoint, PIECE_TILT_MAX } from './pieceTurns.js'
@@ -113,11 +123,50 @@ function inSolid(solid, p, margin) {
   return true
 }
 
+/**
+ * How far p is outside a solid, as it is turned: the most any of its faces
+ * says (≤ 0 inside — then how deep). Infinity when it is well clear of the
+ * solid's bounds, which is all a caller needs: clear.
+ */
+function depthIn(solid, p, margin) {
+  const [px, py, pz] = solid.pivot
+  const [x, y, z] = unturnPoint([p[0] - px, p[1] - py, p[2] - pz], solid.turn)
+  const lx = x + px
+  const ly = y + py
+  const lz = z + pz
+  const b = solid.bounds
+  if (lx < b[0] - margin || ly < b[1] - margin || lz < b[2] - margin || lx > b[3] + margin || ly > b[4] + margin || lz > b[5] + margin) return Infinity
+  const P = solid.planes
+  let d = -Infinity
+  for (let i = 0; i < P.length; i += 4) d = Math.max(d, P[i] * lx + P[i + 1] * ly + P[i + 2] * lz - P[i + 3])
+  return d
+}
+
+/** How far p is outside a box (≤ 0 inside). */
+const boxDepth = (b, p) => Math.max(b.min[0] - p[0], p[0] - b.max[0], b.min[1] - p[1], p[1] - b.max[1], b.min[2] - p[2], p[2] - b.max[2])
+
+/** Rounding, and no more: what is near at the start may not go this far into it. */
+const INTO_M = 0.0001
+
+/**
+ * Whether a turn is refused, by how close one thing came at its start (`d0`)
+ * and comes at its end (`d1`), in metres (≤ 0: in it):
+ *   clear at the start    it must stay clear, outside the margin;
+ *   near at the start     (within the margin, not in) it may stay near or come
+ *                         away, never go in;
+ *   in it at the start    (only a design saved before the boxes were tested,
+ *                         18 December) — left out, as everything touched at
+ *                         the start was: free to come out, and held as above
+ *                         from the first turn that finds it out.
+ */
+function turnRefused(d0, d1, margin) {
+  if (d0 > margin) return d1 <= margin
+  if (d0 >= 0) return d1 < -INTO_M
+  return false
+}
+
 /** Whether p touches a solid (or slab), turned as it says — for the checks. */
 export const touchesSolid = (solid, p, margin = CLASH_MARGIN_M) => inSolid(solidOf({ turn: {}, ...solid }), p, margin)
-
-const inBox = (b, p, m) => p[0] >= b.min[0] - m && p[0] <= b.max[0] + m && p[1] >= b.min[1] - m
-  && p[1] <= b.max[1] + m && p[2] >= b.min[2] - m && p[2] <= b.max[2] + m
 
 /**
  * The clash test for one drag.
@@ -147,28 +196,32 @@ export function makeClash({ piece, own, points = new Float32Array(0), slabs = []
     }
     return out
   }
-  // What it touches where the drag starts: left out of this drag.
+  // How each thing stands where the turn starts — see the top of this file.
+  // A point of the hardware: its own depth in the piece. Another piece or a
+  // box: the closest the piece's own points come to it.
   const atStart = turned(start)
-  const skipPoint = new Uint8Array(points.length / 3)
-  for (let i = 0; i < points.length; i += 3) if (inSolid(me, P(points, i), margin)) skipPoint[i / 3] = 1
-  const live = (list, test) => list.filter((o) => {
-    for (let i = 0; i < atStart.length; i += 3) if (test(o, P(atStart, i))) return false
-    return true
-  })
-  const liveSlabs = live(others, (s, p) => inSolid(s, p, margin))
-  const liveBoxes = live(boxes, (b, p) => inBox(b, p, margin))
+  const pointStart = new Float32Array(points.length / 3)
+  for (let i = 0; i < points.length; i += 3) pointStart[i / 3] = depthIn(me, P(points, i), margin)
+  const closest = (pts, depth) => {
+    let d = Infinity
+    for (let i = 0; i < pts.length; i += 3) d = Math.min(d, depth(P(pts, i)))
+    return d
+  }
+  const slabStart = others.map((s) => closest(atStart, (q) => depthIn(s, q, margin)))
+  const boxStart = boxes.map((b) => closest(atStart, (q) => boxDepth(b, q)))
 
   return (turn) => {
     const slab = { ...me, turn }
     for (let i = 0; i < points.length; i += 3) {
-      if (!skipPoint[i / 3] && inSolid(slab, P(points, i), margin)) return true
+      if (turnRefused(pointStart[i / 3], depthIn(slab, P(points, i), margin), margin)) return true
     }
-    if (!liveSlabs.length && !liveBoxes.length) return false
+    if (!others.length && !boxes.length) return false
     const mine = turned(turn)
-    for (let i = 0; i < mine.length; i += 3) {
-      const p = P(mine, i)
-      for (const s of liveSlabs) if (inSolid(s, p, margin)) return true
-      for (const b of liveBoxes) if (inBox(b, p, margin)) return true
+    for (let j = 0; j < others.length; j++) {
+      if (turnRefused(slabStart[j], closest(mine, (q) => depthIn(others[j], q, margin)), margin)) return true
+    }
+    for (let j = 0; j < boxes.length; j++) {
+      if (turnRefused(boxStart[j], closest(mine, (q) => boxDepth(boxes[j], q)), margin)) return true
     }
     return false
   }

@@ -49,7 +49,7 @@ export const GENERAL_TIPS = Object.freeze([
 
 export const PRODUCT_TIPS = Object.freeze({
   baffles: Object.freeze([
-    { id: 'b-types', text: 'VMT baffles come in Wood Classic veneers; the PET Blade in 44 solid PET colours.' },
+    { id: 'b-types', text: 'VMT baffles come in Wood Classic veneers; the Blade in 44 solid PET colours.' },
     { id: 'b-pattern', text: 'Tapered and Flow baffles can alternate, every other fin mirrored: that is the Pattern question.' },
     { id: 'b-height', text: 'The baffle height is picked for you from the length. Change it any time.' },
     { id: 'b-fill', text: 'Fill rest of the ceiling lays baffle sets a fin’s spacing apart, so every gap stays the same.' },

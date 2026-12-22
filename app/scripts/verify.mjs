@@ -15444,13 +15444,13 @@ section('PAINT — PICK A FINISH OFF ONE SET, OR CHOOSE ONE, AND LAY IT ON OTHER
   custom({ family: 'designer-textiles', colour: 'FB3_Rust_4' })
   r = S().paintClick(b2)
   ok('a finish the baffle type does not offer is refused, by its name: Designer Textiles on a Blade',
-    !r.ok && r.why === `${COLOUR_FAMILIES['designer-textiles'].label} isn't offered on Coloured PET Blade baffles.` && item(b2).params.colour === 'StarGaze', r.why)
+    !r.ok && r.why === `${COLOUR_FAMILIES['designer-textiles'].label} isn't offered on Blade baffles.` && item(b2).params.colour === 'StarGaze', r.why)
   // A colour its family does not publish: only the product's own reconcile
   // knows that — the dry run is what refuses it.
   custom({ family: 'pet-solid', colour: 'Not-A-Colour' })
   r = S().paintClick(b2)
   ok('a colour its family does not publish is refused by the product\'s own rules (the dry run)',
-    !r.ok && /Not-A-Colour isn't offered on Coloured PET Blade baffles/.test(r.why) && item(b2).params.colour === 'StarGaze', r.why)
+    !r.ok && /Not-A-Colour isn't offered on Blade baffles/.test(r.why) && item(b2).params.colour === 'StarGaze', r.why)
   custom({ family: 'pet-solid', colour: 'Emerald' })
   r = S().paintClick(b2)
   ok('custom PET Solid on a Blade', r.ok && item(b2).params.colour === 'Emerald')
@@ -17217,8 +17217,8 @@ section('BAFFLES MAPPED TO THE COLLECTION SHEET')
   const PR = await import('../src/lib/presets.js')
   const vmt = C.BAFFLE_TYPES.vmt
   const blade = C.BAFFLE_TYPES.blade
-  ok('the two collections by the sheet\'s names: "VMT Baffles (with edge band)" and "Coloured PET Blade"',
-    vmt.label === 'VMT Baffles (with edge band)' && blade.label === 'Coloured PET Blade')
+  ok('the two collections by name: "VMT Baffles (with edge band)" and "Blade" ("change the name pet blade to blade"; it was the sheet\'s "Coloured PET Blade", "PET Blade" on its button)',
+    vmt.label === 'VMT Baffles (with edge band)' && blade.label === 'Blade' && blade.short === 'Blade')
   ok('VMT: 20 mm HD at 100/150/200, 40 mm PET Wool at 150/200/250 (Standard); Tapered and Flow Blade\'s profiles at either',
     JSON.stringify(vmt.thicknesses) === '[20,40]'
     && C.baffleThicknessLabel('vmt', 20) === '20 mm HD' && C.baffleThicknessLabel('vmt', 40) === '40 mm PET Wool'
@@ -17303,8 +17303,8 @@ section('BAFFLES MAPPED TO THE COLLECTION SHEET')
     && /const nameOf = \(f\) => \(btype \? baffleFamilyLabel\(btype, f\) : COLOUR_FAMILIES\[f\]\?\.label \?\? f\)/.test(bf)
     && /btype=\{p\.btype\}/.test(bf)
     && /custom=\{depthRange \? 'Other — typed below' : undefined\}/.test(bf))
-  ok('  the type buttons by a short name — "VMT", "PET Blade" — the whole one in their title and the closed field',
-    vmt.short === 'VMT' && blade.short === 'PET Blade' && /\{t\.short \?\? t\.label\.split\(' '\)\[0\]\}/.test(bf)
+  ok('  the type buttons by a short name — "VMT", "Blade" — the whole one in their title and the closed field',
+    vmt.short === 'VMT' && blade.short === 'Blade' && /\{t\.short \?\? t\.label\.split\(' '\)\[0\]\}/.test(bf)
     && /title=\{ready \? t\.label : t\.label \+ ' — no model yet'\}/.test(bf))
 }
 
@@ -22983,9 +22983,9 @@ section('TURN HANDLES — Fusion\'s Move/Copy for one pebble or wing: two tilts 
   const same = (a, b) => JSON.stringify(a) === JSON.stringify(b)
   const near = (a, b, e = 1e-9) => a.length === b.length && a.every((x, i) => Math.abs(x - b[i]) < e)
 
-  ok('three angles, as Fusion offers them: Tilt X (red), Tilt Z (blue) — each held to ±30 — and Spin (green), free all the way round',
-    same(PT.TURN_KEYS.map((k) => [k.key, k.axis, k.label, k.limit]), [['tilt', 'X', 'Tilt X', 30], ['roll', 'Z', 'Tilt Z', 30], ['spin', 'Y', 'Spin', null]])
-    && same(PT.TURN_KEYS.map((k) => k.colour), ['#e5484d', '#3e7bfa', '#2fa36b']))
+  ok('three angles, as Fusion offers them, the green one first: Spin (green), free all the way round, then Tilt X (red) and Tilt Z (blue), each held to ±30',
+    same(PT.TURN_KEYS.map((k) => [k.key, k.axis, k.label, k.limit]), [['spin', 'Y', 'Spin', null], ['tilt', 'X', 'Tilt X', 30], ['roll', 'Z', 'Tilt Z', 30]])
+    && same(PT.TURN_KEYS.map((k) => k.colour), ['#2fa36b', '#e5484d', '#3e7bfa']))
   ok('  the new tilt is tidied like the old: whole degrees, held to ±30; a roll of 0 is not written, so a turn saved before it comes back exactly',
     same(PT.cleanPieceTurns({ 0: { spin: 10, tilt: 5, roll: 60.4 }, 1: { roll: -12.6 }, 2: { spin: 20, tilt: 3, roll: 0 }, 3: { roll: 0 } }),
       { 0: { spin: 10, tilt: 5, roll: 30 }, 1: { spin: 0, tilt: 0, roll: -13 }, 2: { spin: 20, tilt: 3 } })
@@ -23070,8 +23070,8 @@ section('TURN HANDLES — Fusion\'s Move/Copy for one pebble or wing: two tilts 
       && /flyModel\(flyModelFor\(item\.params\)\?\.id\)/.test(pbSrc) && /pebbleModel\(item\.params\?\.model\)/.test(pbSrc)
       && /return model\?\.outlines\?\.\[index\]\?\.normal \?\? null/.test(pbSrc))
   }
-  ok('  said in words: "Tilt X 10°, Spin 30°", or level',
-    PT.turnSaid({ spin: 30, tilt: 10 }) === 'Tilt X 10°, Spin 30°' && PT.turnSaid({}) === 'level')
+  ok('  said in words, spin first as the boxes are: "Spin 30°, Tilt X 10°", or level',
+    PT.turnSaid({ spin: 30, tilt: 10 }) === 'Spin 30°, Tilt X 10°' && PT.turnSaid({}) === 'level')
 
   // Wired.
   const h = codeOf(fs.readFileSync('src/three/TurnHandles.jsx', 'utf8'))
@@ -23252,6 +23252,53 @@ section('TURNING INTO SOMETHING — red while a dragged piece touches anything; 
   const clash4 = TC.makeClash({ piece, own: new Float32Array(own), points: new Float32Array(rail), start: { tilt: -20 } })
   ok('what it already touches where the drag starts is left out of that drag, so a drag from there is not red for ever',
     !clash4({ tilt: -20 }) && !clash4({ tilt: -22 }))
+
+  // NEAR NEVER GOES IN, A STEP AT A TIME: "with handles it wasnt going through
+  // the hardware (good) but with the input fields, i could have them clash
+  // with the hardware to some extent". + and − turn 5° at a time, each from
+  // where the last left it, and whatever a step started out touching was left
+  // out of that step: a piece that ended a step within the margin of a rail
+  // could walk into it. A rail as a box 2 mm over the piece's top (inside the
+  // 3 mm margin), over its +x half; the piece turned about its middle a degree
+  // at a time, each step tested from where the last left it.
+  const ownTB = []
+  for (let x = -0.2; x <= 0.2001; x += 0.025) for (let z = -0.2; z <= 0.2001; z += 0.025) for (const y of [-0.09, -0.07]) ownTB.push(x, y, z)
+  const railBox = { min: [0.1, -0.068, -0.3], max: [0.3, -0.058, 0.3] }
+  const up = PT.turnPoint([0.2, 0.01, 0], { roll: 1 })[1] > 0.01 ? 1 : -1
+  const at = (t) => { const out = []; for (let i = 0; i < ownTB.length; i += 3) { const q = PT.turnPoint([ownTB[i], ownTB[i + 1] + 0.08, ownTB[i + 2]], t); out.push([q[0], q[1] - 0.08, q[2]]) } return out }
+  const intoBox = (t) => Math.min(...at(t).map((p) => Math.max(railBox.min[0] - p[0], p[0] - railBox.max[0], railBox.min[1] - p[1], p[1] - railBox.max[1], railBox.min[2] - p[2], p[2] - railBox.max[2])))
+  const railClash = (start) => TC.makeClash({ piece: flat, own: new Float32Array(ownTB), boxes: [railBox], start })
+  const walk = (dir) => {
+    let t = { spin: 0, tilt: 0, roll: 0 }
+    let refused = 0
+    for (let n = 0; n < 10; n++) {
+      const next = { ...t, roll: t.roll + dir }
+      if (railClash(t)(next)) refused++
+      else t = next
+    }
+    return { t, refused }
+  }
+  const into = walk(up)
+  const away = walk(-up)
+  const level0 = { spin: 0, tilt: 0, roll: 0 }
+  ok('  + / − a degree at a time toward a rail it starts 2 mm under: every step refused, so it never goes in; away from it, all ten taken',
+    intoBox(level0) > 0 && intoBox(level0) < TC.CLASH_MARGIN_M && into.refused === 10 && intoBox(into.t) > 0
+    && away.refused === 0 && away.t.roll === -10 * up,
+    JSON.stringify({ into, away }))
+  // clear of a rail at the start: it must stay clear, not even come within the margin
+  const railHigh = { min: [0.1, -0.060, -0.3], max: [0.3, -0.050, 0.3] }
+  const highClash = TC.makeClash({ piece: flat, own: new Float32Array(ownTB), boxes: [railHigh], start: level0 })
+  const gapAt = (t) => Math.min(...at(t).map((p) => Math.max(railHigh.min[0] - p[0], p[0] - railHigh.max[0], railHigh.min[1] - p[1], p[1] - railHigh.max[1], railHigh.min[2] - p[2], p[2] - railHigh.max[2])))
+  ok('  a rail 10 mm clear: a turn that leaves it 6 mm clear is taken; one that brings it within the 3 mm margin, though not into it, is not',
+    gapAt(level0) > 0.009 && !highClash({ ...level0, roll: up }) && gapAt({ ...level0, roll: up }) > TC.CLASH_MARGIN_M
+    && highClash({ ...level0, roll: 2.3 * up }) && gapAt({ ...level0, roll: 2.3 * up }) > 0 && gapAt({ ...level0, roll: 2.3 * up }) < TC.CLASH_MARGIN_M,
+    JSON.stringify([gapAt(level0), gapAt({ ...level0, roll: up }), gapAt({ ...level0, roll: 2.3 * up })]))
+  ok('  near a rail it may still spin under it, as before: near is held at the surface, not left red',
+    [10, 45, 90, 180].every((s) => !railClash(level0)({ ...level0, spin: s })))
+  // in it at the start (only a design saved before the boxes were tested): free to come out; out, held
+  const inside = { spin: 0, tilt: 0, roll: 4 * up }
+  ok('  a piece already in the rail (a design saved before the boxes were tested) is turned free of it; once out, the next turn back in is refused',
+    intoBox(inside) < 0 && !railClash(inside)(level0) && intoBox(level0) > 0 && railClash(level0)({ ...level0, roll: up }))
 
   // THE PIECE IS ITS SOLID, not a slab: "even tho it can rotate, its very
   // limited, even tho the fly/pebble is not touching any hardware it says its
@@ -24943,20 +24990,44 @@ section('THE CHOOSER AT THE ROOT — THE WALL AT /wall, THE CEILING AT /ceiling'
   // Asked for: "can we have the wall configurator route be /wall and ceiling
   // be the usual /ceiling", and at the root "a small chooser page".
   const home = fs.readFileSync('../home/index.html', 'utf8')
-  const cards = [...home.matchAll(/<a class="card" href="([^"]+)"/g)].map((m) => m[1])
-  ok('two cards: the wall configurator at /wall/, the ceiling at /ceiling/', JSON.stringify(cards) === '["/wall/","/ceiling/"]', cards.join(' '))
-  ok('  one file — the pictures are SVG, drawn by home/build.mjs — and two small scripts of its own (the hand-off, the fit), nothing loaded',
-    (home.match(/<script/gi) ?? []).length === 2 && !/<script[^>]+src=/i.test(home)
-    && (home.match(/<svg /g) ?? []).length === 2 && /edit and run\s+home\/build\.mjs/.test(home)
+  // "put those images on the landing page, those images will keep changing,
+  // and then make two interactable elements each sitting on their respective
+  // products, either ceiling or on the wall, and on clicking them we will
+  // navigate to either wall or ceiling configurator" — it was two cards
+  const spots = [...home.matchAll(/<a class="spot" href="([^"]+)" data-choose="([a-z]+)"/g)].map((m) => `${m[2]} ${m[1]}`)
+  ok('two markers on the room: the wall\'s to the wall configurator at /wall/, the ceiling product\'s to the ceiling at /ceiling/',
+    JSON.stringify(spots) === '["wall /wall/","ceiling /ceiling/"]' && !/class="card"/.test(home), spots.join(' | '))
+  ok('  one file, built by home/build.mjs, with three small scripts of its own (the hand-off, the fit, the turns), nothing loaded but the pictures',
+    (home.match(/<script/gi) ?? []).length === 3 && !/<script[^>]+src=/i.test(home)
+    && /edit and run\s+home\/build\.mjs/.test(home)
     && Buffer.byteLength(home) < 20 * 1024 && fs.existsSync('../home/build.mjs'), `${Buffer.byteLength(home)} bytes`)
+  // the turns: the third script
+  const turnsJs = [...home.matchAll(/<script>([\s\S]*?)<\/script>/g)][2]?.[1] ?? ''
+  const slides = JSON.parse(/var SLIDES = (\[[^;]*\]);/.exec(turnsJs)?.[1] ?? '[]')
+  const roomFile = (k, small) => `public/rooms/room-${k}${small ? '-1000' : ''}.webp`
+  ok('  the room, fifteen ways: each picture there in both sizes (2000 and 1000 px), served by the ceiling app at /ceiling/rooms/, the first in the page itself',
+    slides.length === 15 && new Set(slides.map((s) => s.k)).size === 15
+    && slides.every((s) => fs.existsSync(roomFile(s.k)) && fs.existsSync(roomFile(s.k, true)))
+    && new RegExp(`<img class="shot on" src="/ceiling/rooms/room-${slides[0]?.k}\\.webp"`).test(home),
+    JSON.stringify(slides.map((s) => s.k)))
+  ok('  the ceiling marker on each picture\'s product: a place inside the picture for every one, where the page starts it on the first',
+    slides.every((s) => s.c.length === 2 && s.c.every((v) => v > 0 && v < 100))
+    && home.includes(`data-choose="ceiling" style="left:${slides[0]?.c[0]}%;top:${slides[0]?.c[1]}%"`))
+  ok('  the next picture every 5 seconds, loaded before its turn, the marker moved with it; held while the pointer is over the room, a marker has the keyboard, or the tab is hidden',
+    /setInterval\(next, 5000\)/.test(turnsJs) && /pic\.decode \?/.test(turnsJs)
+    && /spot\.style\.left = s\.c\[0\] \+ '%'/.test(turnsJs) && /spot\.style\.top = s\.c\[1\] \+ '%'/.test(turnsJs)
+    && ['mouseenter', 'mouseleave', 'focusin', 'focusout'].every((e) => turnsJs.includes(`'${e}'`))
+    && /if \(busy \|\| held > 0 \|\| document\.hidden\) return/.test(turnsJs))
+  ok('  reduced motion: no fade, no glide, no pulse',
+    /@media \(prefers-reduced-motion: reduce\) \{ \.shot, \.spot, \.dot, \.tag, \.tag i \{ transition: none; \} \.dot::after \{ animation: none; \} \}/.test(home))
   ok('  the wordmark and favicon are the ceiling app\'s own, where it serves them',
     /src="\/ceiling\/brand\/wordmark\.png"/.test(home) && /href="\/ceiling\/favicon\.png"/.test(home)
     && fs.existsSync('public/brand/wordmark.png') && fs.existsSync('public/favicon.png'))
   ok('  the domain\'s own page: canonical at the root, with a title and a description',
     /<link rel="canonical" href="https:\/\/configurator\.univicoustic\.com\/">/.test(home)
     && /<title>UniVicoustic Configurators/.test(home) && /<meta name="description"/.test(home))
-  ok('  two to a row, or one above the other', /grid-template-columns: repeat\(2, minmax\(0, 1fr\)\)/.test(home)
-    && /\.tall \.cards \{ grid-template-columns: 1fr;/.test(home))
+  ok('  the room at 16:9, wide or (a phone held upright) narrow', /\.room \{ position: relative; margin-top: 30px; aspect-ratio: 16 \/ 9;/.test(home)
+    && /main\.stage\.tall \{ width: 460px; \}/.test(home))
   // "dont have it scroll either horizontally or vertically, scale the
   // contents according to the screen" (sizes checked in a browser: chooserFit.mjs)
   const fitJs = [...home.matchAll(/<script>([\s\S]*?)<\/script>/g)][1]?.[1] ?? ''
@@ -24967,8 +25038,8 @@ section('THE CHOOSER AT THE ROOT — THE WALL AT /wall, THE CEILING AT /ceiling'
     && /classList\.add\('fit'\)/.test(fitJs) && /Math\.min\(box\.clientWidth \/ stage\.offsetWidth, box\.clientHeight \/ stage\.offsetHeight\)/.test(fitJs)
     && /tall > wide \* 1\.15/.test(fitJs) && /Math\.min\(stacked \? tall : wide, 1\.6\)/.test(fitJs)
     && /addEventListener\('resize', fit\)/.test(fitJs) && /document\.fonts\.ready\.then\(fit\)/.test(fitJs))
-  ok('  and without its script an ordinary page: the fitting is all under html.fit, one card a row on a narrow screen',
-    !/^body \{[^}]*overflow/m.test(home) && /@media \(max-width: 720px\) \{ html:not\(\.fit\) \.cards \{ grid-template-columns: 1fr;/.test(home))
+  ok('  and without its scripts an ordinary page: the fitting is all under html.fit, and the first picture and both markers are in the page itself',
+    !/^body \{[^}]*overflow/m.test(home) && /<img class="shot on" src=/.test(home) && spots.length === 2)
   // Taken over from the wall app's root, which the chooser now is.
   const robots = fs.readFileSync('../home/robots.txt', 'utf8')
   const sitemap = fs.readFileSync('../home/sitemap.xml', 'utf8')
