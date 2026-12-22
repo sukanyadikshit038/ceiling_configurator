@@ -1190,29 +1190,33 @@ does that half; this side's half is done.
     every 5 seconds.
   - **The markers:** a dot on the wall marked "Wall Configurator", linking to
     `/wall/`, and a dot on the ceiling product marked "Ceiling
-    Configurator", linking to `/ceiling/`. The ceiling product is in a
-    different place in each picture (the clouds, a baffle field, three
-    Flys…), so its marker glides to it as the picture changes (`SLIDES` in
-    `home/build.mjs`: the product's middle in each). The wall's stays on
-    clear wall above the sofa.
-  - **Held still** while the pointer is over the room, while a marker has the
-    keyboard, and while the tab is hidden, so a marker never moves away from
-    a hand about to click it. With reduced motion asked for: no fade, no
-    glide.
+    Configurator", linking to `/ceiling/`.
+  - **They never move** ("place the buttons in a position where they wont
+    move"). The wall's is on clear wall above the sofa. The ceiling's is on
+    the one spot that the ceiling product covers in all fifteen pictures: the
+    fifteen products laid over each other, the point deepest in what they
+    share (`CEILING_SPOT` in `home/build.mjs`). It lands on a cloud, the
+    baffles, a Fly, a Pebble, the Blade fins and the tile block. Until then
+    the ceiling marker glided to each picture's product.
+  - **The pictures hold still** while the pointer is over the room, while a
+    marker has the keyboard, and while the tab is hidden. With reduced motion
+    asked for: no fade, no pulse.
   - **Served by the ceiling app** at `/ceiling/rooms/` (its `public/rooms/`):
     the domain's root serves only this page and its root files (the
     `site-root` function). 2000 and 1000 px WebP, about 100 KB and 32 KB
     each. The first loads with the page and each next one just before its
     turn; the 1000 px copies wherever the room is drawn no wider than that.
-- **Fitted to the screen, never scrolling** ("dont have it scroll either
-  horizontally or vertically, scale the contents according to the screen").
-  - **How:** everything under the header (the heading, the room, the footer
-    line) is laid out at a fixed size and scaled into the space that is left.
-  - **Wide or narrow:** whichever comes out larger. It stays wide unless
-    narrow is clearly larger, as on a phone held upright.
-  - **Scaling up too,** to 1.6×, so a big screen gets a bigger page.
-  - **Without JavaScript** it is an ordinary page that scrolls, showing the
-    first picture with both markers.
+- **Full screen, never scrolling** ("we need to make it full screen"). The
+  room is the whole window; the logo (top left) and the question (bottom
+  left) float over it on frosted panels.
+  - **How it fills the window:** the picture covers it, centred as composed,
+    moved only as far as keeps both markers and their labels in view
+    (`KEEP`, the part that must show). A 16:9 window shows it all; a 4:3
+    one its middle three quarters.
+  - **A phone held upright** is too narrow for that: the picture is drawn as
+    large as keeps `KEEP` whole, and a blurred copy of it fills the rest.
+  - **Without JavaScript** the plain cover crop (CSS), the first picture
+    with both markers.
 - **One file, about 11 KB,** and the pictures beside the app.
 - **A second small script, the hand-off to the wall app**, which the wall
   side asked for. Its sign-up tracking reads where a visitor came from, and

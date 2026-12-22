@@ -6,16 +6,28 @@
 // THE ROOM, CHANGING: "put those images on the landing page, those images will
 // keep changing, and then make two interactable elements each sitting on their
 // respective products, either ceiling or on the wall, and on clicking them we
-// will navigate to either wall or ceiling configurator". The two drawn cards
-// gave way to one room photographed fifteen ways — the same room, its light
-// and furniture untouched, only the wall and the ceiling changed to our own
-// products (landing-room-options/, made by compositing; never redrawn). They
-// take turns, fading one into the next every few seconds. On each, two
-// markers: one on the wall, one on the ceiling product, each a link — the
-// wall's to /wall/, the ceiling's to /ceiling/. The ceiling's product moves
-// from picture to picture (the clouds, a baffle field, three Flys...), so its
-// marker glides to where the product is in the one showing (SLIDES: its
-// centre, as a share of the picture, measured for each).
+// will navigate to either wall or ceiling configurator". One room photographed
+// fifteen ways — the same room, its light and furniture untouched, only the
+// wall and the ceiling changed to our own products (landing-room-options/, made
+// by compositing; never redrawn). They take turns, fading one into the next
+// every few seconds. On them, two markers, each a link: one on the wall, to
+// /wall/; one on the ceiling product, to /ceiling/.
+//
+// FULL SCREEN, THE MARKERS STILL: "we need to make it full screen, also place
+// the buttons in a position where they wont move". The room fills the window;
+// the logo and the question float over it. The markers never move: the wall's
+// on clear wall above the sofa, the ceiling's on the one spot that is on the
+// ceiling product in all fifteen pictures (found by laying the fifteen
+// products over each other: a cloud, the baffles, a Fly, a Pebble, the Blade
+// fins, the tile block). Until then the ceiling marker glided to each
+// picture's product.
+//
+// How it fills the window: the picture covers it, centred as composed and moved
+// only as far as keeps both markers in view (KEEP: the part of the picture
+// that must show). On a
+// window too narrow for that — a phone held upright — it is drawn as large as
+// keeps KEEP whole, and a blurred copy of it fills the rest. Without the
+// script, the plain cover crop (CSS).
 //
 // The pictures are served by the ceiling app, at /ceiling/rooms/ (its public
 // folder, published with it): the root of the domain carries only this page
@@ -24,8 +36,7 @@
 // just before its turn.
 //
 // The turns stop while the pointer is over the room or a marker has the
-// keyboard, so a marker is never moving under the hand about to click it, and
-// while the tab is hidden. Reduced motion: no fade, no glide.
+// keyboard, and while the tab is hidden. Reduced motion: no fade, no pulse.
 //
 // THE HAND-OFF TO THE WALL APP, asked for by its side: its sign-up tracking
 // reads where a visitor came from, and a visitor who reaches /wall/ through
@@ -37,15 +48,6 @@
 // it is all a browser sends another site anyway. The ceiling marker is left
 // alone; the ceiling app has no such tracking.
 //
-// FITTED TO THE SCREEN: "dont have it scroll either horizontally or
-// vertically, scale the contents according to the screen". Everything under
-// the header (the heading, the room, the footer line) is laid out at a fixed
-// size, wide or narrow, and scaled to the space under the header: whichever
-// comes out larger, wide unless narrow is clearly larger (a phone held
-// upright). Up to 1.6×, so a big screen gets a bigger page, not a small one in
-// the middle. The second script does it; without it (html without .fit) it is
-// an ordinary page.
-//
 // Look at it with: node home/preview.mjs (http://localhost:4291/).
 import fs from 'node:fs'
 import path from 'node:path'
@@ -54,29 +56,17 @@ import { fileURLToPath } from 'node:url'
 const OUT = path.join(path.dirname(fileURLToPath(import.meta.url)), 'index.html')
 
 // The pictures, in the order they take turns (the newer five spread among the
-// clouds), and where the ceiling product is in each: its centre, as % across
-// and down the picture. Measured: the clouds' middle cloud, and for the rest
-// the product's middle from the room's own geometry (landing-room-options/
-// tools/roomframe.py). The wall marker is in one place on all of them: clear
-// wall above the sofa, beside the lamp.
-const SLIDES = [
-  { k: '11', c: [51.0, 29.1] },
-  { k: '01', c: [63.2, 22.2] },
-  { k: '02', c: [63.2, 22.2] },
-  { k: '12', c: [52.4, 28.3] },
-  { k: '03', c: [63.2, 22.2] },
-  { k: '04', c: [63.2, 22.2] },
-  { k: '13', c: [52.2, 35.8] },
-  { k: '05', c: [63.2, 22.2] },
-  { k: '06', c: [63.2, 22.2] },
-  { k: '14', c: [58.6, 30.2] },
-  { k: '07', c: [63.2, 22.2] },
-  { k: '08', c: [63.2, 22.2] },
-  { k: '15', c: [56.9, 25.4] },
-  { k: '09', c: [63.2, 22.2] },
-  { k: '10', c: [63.2, 22.2] },
-]
+// clouds).
+const SLIDES = ['11', '01', '02', '12', '03', '04', '13', '05', '06', '14', '07', '08', '15', '09', '10']
+// The two markers, as % across and down the picture, the same on every one:
+// the wall's on clear wall above the sofa, beside the lamp; the ceiling's on
+// the spot that is on the ceiling product in all fifteen (the products laid
+// over each other, the point deepest in what they share).
 const WALL_SPOT = [28, 49.8]
+const CEILING_SPOT = [47, 24.4]
+// What must show however the window is shaped: both markers and their labels,
+// as fractions of the picture [left, top, right, bottom].
+const KEEP = [0.17, 0.17, 0.6, 0.6]
 const ROOMS = '/ceiling/rooms/'
 const img = (k) => `${ROOMS}room-${k}.webp`
 const imgSmall = (k) => `${ROOMS}room-${k}-1000.webp`
@@ -101,87 +91,91 @@ const html = `<!doctype html>
 <!--
   The chooser at configurator.univicoustic.com/ — the wall configurator at
   /wall/, the ceiling configurator at /ceiling/. Generated: edit and run
-  home/build.mjs, not this file. One file: the pictures are drawn in SVG, in
-  the ceiling app's colours. The first script hands the visitor's source on
-  to the wall app; the second fits the page to the screen, no scrolling.
-  See DEPLOY-CEILING.md, section 14.
+  home/build.mjs, not this file. The room fills the window, fifteen pictures
+  taking turns, a marker on the wall and one on the ceiling product. The first
+  script hands the visitor's source on to the wall app; the second fits the
+  room to the window; the third turns the pictures. See DEPLOY-CEILING.md, 14.
 -->
 <style>
-:root { --txt: #344256; --txt-2: #65758B; --txt-3: #8996A9; --line: #E2E8F0; --line-soft: #D9DDE3;
+:root { --txt: #344256; --txt-2: #65758B; --txt-3: #8996A9; --line: #E2E8F0;
   --accent: #D65757; --accent-hover: #BE4B4B; }
 * { box-sizing: border-box; }
-html, body { margin: 0; background: #fff; }
+html, body { margin: 0; height: 100%; overflow: hidden; background: #2A2F36; }
 body { font-family: Inter, 'Segoe UI', system-ui, sans-serif; color: var(--txt); -webkit-font-smoothing: antialiased;
-  min-height: 100vh; display: flex; flex-direction: column; }
-header { flex-shrink: 0; height: 56px; display: flex; align-items: center; padding: 0 16px; border-bottom: 1px solid var(--line-soft); }
-@media (max-height: 480px) { header { height: 44px; } }
-/* Fitted: no scrolling; .stage is scaled into .fit-box (the second script). */
-.fit-box { flex: 1; min-height: 0; position: relative; }
-html.fit, html.fit body { height: 100%; overflow: hidden; }
-html.fit body { height: 100vh; height: 100dvh; min-height: 0; }
-html.fit .fit-box { overflow: hidden; }
-html.fit .stage { position: absolute; left: 50%; top: 50%; max-width: none; margin: 0;
-  transform: translate(-50%, -50%) scale(var(--s, 1)); }
-.lockup { display: flex; flex-direction: column; gap: 3px; }
-.lockup img { height: 16px; width: auto; align-self: flex-start; }
-.lockup span { font-size: 10px; font-weight: 500; letter-spacing: .15em; text-transform: uppercase; color: var(--txt-3); white-space: nowrap; }
-main.stage { width: 1060px; max-width: 100%; margin: 0 auto; padding: 36px 24px 0; }
-main.stage.tall { width: 460px; }
-h1 { margin: 0; text-align: center; font-family: Manrope, Inter, sans-serif; font-weight: 600; font-size: 30px; letter-spacing: -.01em; }
-.tall h1 { font-size: 25px; }
-.lead { margin: 10px auto 0; max-width: 520px; text-align: center; font-size: 14px; line-height: 1.55; color: var(--txt-2); }
-.room { position: relative; margin-top: 30px; aspect-ratio: 16 / 9; overflow: hidden; border-radius: 14px;
-  background: #EDF1F5; border: 1px solid var(--line); box-shadow: 0 22px 44px -26px rgba(52, 66, 86, .45); }
-.tall .room { margin-top: 22px; border-radius: 12px; }
-.shot { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; display: block;
+  height: 100vh; height: 100dvh; }
+/* The room: the window, all of it. The frame is the picture's own shape (16:9),
+   covering the window (CSS); the second script crops it round the markers. */
+.room { position: fixed; inset: 0; overflow: hidden; }
+.blur { position: absolute; inset: -40px; width: calc(100% + 80px); height: calc(100% + 80px); object-fit: cover;
+  filter: blur(28px) brightness(.8) saturate(1.05); }
+.frame { position: absolute; left: 50%; top: 50%; width: max(100vw, 177.78vh); height: max(100vh, 56.25vw);
+  transform: translate(-50%, -50%); }
+.fitted .frame { transform: none; }
+.shot { position: absolute; inset: 0; width: 100%; height: 100%; display: block;
   opacity: 0; transition: opacity 1.4s ease; }
 .shot.on { opacity: 1; }
 /* A marker: a dot on the product, its name under it. The dot's middle is the spot. */
 .spot { position: absolute; display: flex; flex-direction: column; align-items: center; gap: 7px;
-  transform: translate(-50%, -11px); color: var(--txt); text-decoration: none; z-index: 2;
-  transition: left 1.1s ease, top 1.1s ease; }
+  transform: translate(-50%, -11px); color: var(--txt); text-decoration: none; z-index: 2; }
 .dot { position: relative; width: 22px; height: 22px; border-radius: 50%; background: var(--accent);
   border: 4px solid #fff; box-shadow: 0 2px 10px rgba(52, 66, 86, .45); transition: transform .25s ease; }
 .dot::after { content: ''; position: absolute; inset: -9px; border-radius: 50%; border: 2px solid #fff;
   opacity: 0; animation: ping 2.4s ease-out infinite; }
 @keyframes ping { 0% { transform: scale(.6); opacity: .9; } 80%, 100% { transform: scale(1.5); opacity: 0; } }
-.tag { white-space: nowrap; padding: 7px 12px; border-radius: 999px; background: rgba(255, 255, 255, .94);
-  font-size: 12.5px; font-weight: 600; letter-spacing: .01em; box-shadow: 0 6px 18px -6px rgba(52, 66, 86, .5);
+.tag { white-space: nowrap; padding: 8px 14px; border-radius: 999px; background: rgba(255, 255, 255, .94);
+  font-size: 13.5px; font-weight: 600; letter-spacing: .01em; box-shadow: 0 6px 18px -6px rgba(52, 66, 86, .5);
   transition: background .25s ease, color .25s ease; }
-.tall .tag { font-size: 11px; padding: 5px 10px; }
 .tag i { display: inline-block; font-style: normal; color: var(--accent); transition: transform .25s ease, color .25s ease; }
 .spot:hover .dot, .spot:focus-visible .dot { transform: scale(1.18); }
 .spot:hover .tag, .spot:focus-visible .tag { background: var(--accent); color: #fff; }
 .spot:hover .tag i, .spot:focus-visible .tag i { color: #fff; transform: translateX(3px); }
 .spot:focus-visible { outline: none; }
 .spot:focus-visible .tag { box-shadow: 0 0 0 3px rgba(214, 87, 87, .35), 0 6px 18px -6px rgba(52, 66, 86, .5); }
-footer { padding: 26px 0 22px; text-align: center; font-size: 11px; color: var(--txt-3); }
-@media (prefers-reduced-motion: reduce) { .shot, .spot, .dot, .tag, .tag i { transition: none; } .dot::after { animation: none; } }
+/* Over the room: the logo, and the question */
+.over { position: fixed; z-index: 3; pointer-events: none; }
+.over > * { pointer-events: auto; }
+.brand { top: 18px; left: 18px; }
+.lockup { display: inline-flex; flex-direction: column; gap: 3px; padding: 10px 14px; border-radius: 12px;
+  background: rgba(255, 255, 255, .86); -webkit-backdrop-filter: blur(10px); backdrop-filter: blur(10px);
+  box-shadow: 0 8px 24px -12px rgba(20, 26, 36, .5); }
+.lockup img { height: 16px; width: auto; align-self: flex-start; }
+.lockup span { font-size: 10px; font-weight: 500; letter-spacing: .15em; text-transform: uppercase; color: var(--txt-3); white-space: nowrap; }
+.ask { left: 18px; bottom: 18px; max-width: min(440px, calc(100vw - 36px)); }
+.panel { padding: 16px 20px 15px; border-radius: 14px; background: rgba(255, 255, 255, .86);
+  -webkit-backdrop-filter: blur(10px); backdrop-filter: blur(10px); box-shadow: 0 10px 30px -14px rgba(20, 26, 36, .55); }
+h1 { margin: 0; font-family: Manrope, Inter, sans-serif; font-weight: 600; font-size: 24px; letter-spacing: -.01em; line-height: 1.2; }
+.lead { margin: 6px 0 0; font-size: 13.5px; line-height: 1.5; color: var(--txt-2); }
+.motto { margin: 9px 0 0; font-size: 11px; color: var(--txt-3); }
+@media (max-width: 520px) { h1 { font-size: 20px; } .lead { font-size: 12.5px; } .tag { font-size: 12px; padding: 6px 11px; } }
+@media (prefers-reduced-motion: reduce) { .shot, .dot, .tag, .tag i { transition: none; } .dot::after { animation: none; } }
 </style>
 </head>
 <body>
-<header>
+<main class="room" data-room>
+  <img class="blur" src="${imgSmall(SLIDES[0])}" alt="" aria-hidden="true">
+  <div class="frame" data-frame>
+    <img class="shot on" src="${img(SLIDES[0])}" srcset="${imgSmall(SLIDES[0])} 1000w, ${img(SLIDES[0])} 2000w" sizes="100vw" alt="${ALT}" width="2000" height="1125" fetchpriority="high">
+    <a class="spot" href="/wall/" data-choose="wall" style="left:${WALL_SPOT[0]}%;top:${WALL_SPOT[1]}%">
+      <span class="dot" aria-hidden="true"></span><span class="tag">Wall Configurator <i>&rarr;</i></span>
+    </a>
+    <a class="spot" href="/ceiling/" data-choose="ceiling" style="left:${CEILING_SPOT[0]}%;top:${CEILING_SPOT[1]}%">
+      <span class="dot" aria-hidden="true"></span><span class="tag">Ceiling Configurator <i>&rarr;</i></span>
+    </a>
+  </div>
+</main>
+<header class="over brand">
   <div class="lockup">
     <img src="/ceiling/brand/wordmark.png" alt="UniVicoustic" width="171" height="16">
     <span>Configurators</span>
   </div>
 </header>
-<div class="fit-box">
-<main class="stage">
-  <h1>What are you designing today?</h1>
-  <p class="lead">Acoustic panels for walls and ceilings, designed in 3D, right in your browser. Pick the wall or the ceiling to start.</p>
-  <div class="room" data-room>
-    <img class="shot on" src="${img(SLIDES[0].k)}" srcset="${imgSmall(SLIDES[0].k)} 1000w, ${img(SLIDES[0].k)} 2000w" sizes="(max-width: 700px) 100vw, 1060px" alt="${ALT}" width="2000" height="1125" fetchpriority="high">
-    <a class="spot" href="/wall/" data-choose="wall" style="left:${WALL_SPOT[0]}%;top:${WALL_SPOT[1]}%">
-      <span class="dot" aria-hidden="true"></span><span class="tag">Wall Configurator <i>&rarr;</i></span>
-    </a>
-    <a class="spot" href="/ceiling/" data-choose="ceiling" style="left:${SLIDES[0].c[0]}%;top:${SLIDES[0].c[1]}%">
-      <span class="dot" aria-hidden="true"></span><span class="tag">Ceiling Configurator <i>&rarr;</i></span>
-    </a>
+<section class="over ask">
+  <div class="panel">
+    <h1>What are you designing today?</h1>
+    <p class="lead">Acoustic panels for walls and ceilings, designed in 3D, right in your browser. Pick the wall or the ceiling to start.</p>
+    <p class="motto">UniVicoustic &middot; The Science of Sound, The Art of Experience.</p>
   </div>
-  <footer>UniVicoustic &middot; The Science of Sound, The Art of Experience.</footer>
-</main>
-</div>
+</section>
 <script>
 // Where this visitor came from, handed on to the wall app (see home/build.mjs).
 (function () {
@@ -195,60 +189,69 @@ footer { padding: 26px 0 22px; text-align: center; font-size: 11px; color: var(-
 })();
 </script>
 <script>
-// Fitted to the screen, no scrolling (see home/build.mjs): the stage at its
-// own size, side by side or stacked, scaled into the space under the header.
+// The room fitted to the window (see home/build.mjs): covering it, cropped
+// round the markers so both show (KEEP); where the window is too narrow for
+// that, as large as keeps KEEP whole, the blurred copy behind.
 (function () {
-  var box = document.querySelector('.fit-box'), stage = document.querySelector('.stage');
-  if (!box || !stage) return;
-  document.documentElement.classList.add('fit');
-  function scale(tall) {
-    stage.classList.toggle('tall', tall);
-    return Math.min(box.clientWidth / stage.offsetWidth, box.clientHeight / stage.offsetHeight);
+  var KEEP = ${JSON.stringify(KEEP)}, W = 2000, H = 1125;
+  var room = document.querySelector('[data-room]'), frame = document.querySelector('[data-frame]');
+  if (!room || !frame) return;
+  room.classList.add('fitted');
+  var clamp = function (v, lo, hi) { return Math.max(lo, Math.min(hi, v)); };
+  // the frame's offset on one axis: the picture centred, as composed, moved
+  // only as far as keeps KEEP in view, and never past the picture's edge
+  function offset(view, size, a, b) {
+    if (size <= view) return (view - size) / 2;
+    var off = clamp((view - size) / 2, -a * size, view - b * size);
+    return clamp(off, view - size, 0);
   }
   function fit() {
-    var wide = scale(false), tall = scale(true), stacked = tall > wide * 1.15;
-    scale(stacked);
-    stage.style.setProperty('--s', Math.min(stacked ? tall : wide, 1.6).toFixed(4));
+    var vw = window.innerWidth, vh = window.innerHeight;
+    var s = Math.min(Math.max(vw / W, vh / H), vw / ((KEEP[2] - KEEP[0]) * W), vh / ((KEEP[3] - KEEP[1]) * H));
+    var w = W * s, h = H * s;
+    frame.style.width = w + 'px';
+    frame.style.height = h + 'px';
+    frame.style.left = offset(vw, w, KEEP[0], KEEP[2]) + 'px';
+    frame.style.top = offset(vh, h, KEEP[1], KEEP[3]) + 'px';
   }
   fit();
   window.addEventListener('resize', fit);
-  if (document.fonts && document.fonts.ready) document.fonts.ready.then(fit);
 })();
 </script>
 <script>
 // The room, changing (see home/build.mjs): the next picture every few seconds,
-// loaded before its turn; the ceiling marker glides to its product. Paused
-// while the pointer is over the room, a marker has the keyboard, or the tab is
-// hidden.
+// loaded before its turn, the blurred copy behind with it; the markers stay
+// where they are. Paused while the pointer is over the room, a marker has the
+// keyboard, or the tab is hidden.
 (function () {
   var SLIDES = ${JSON.stringify(SLIDES)};
-  var room = document.querySelector('[data-room]'), spot = room && room.querySelector('[data-choose="ceiling"]');
-  if (!room || !spot || SLIDES.length < 2) return;
+  var room = document.querySelector('[data-room]'), frame = document.querySelector('[data-frame]');
+  var blur = room && room.querySelector('.blur');
+  if (!room || !frame || SLIDES.length < 2) return;
   // the 1000 px copy while the room is drawn at most that many pixels wide
   var src = function (k) {
-    var px = room.getBoundingClientRect().width * (window.devicePixelRatio || 1);
+    var px = frame.getBoundingClientRect().width * (window.devicePixelRatio || 1);
     return '${ROOMS}room-' + k + (px <= 1000 ? '-1000' : '') + '.webp';
   };
-  var shown = room.querySelector('.shot'), at = 0, held = 0, busy = false;
+  var shown = frame.querySelector('.shot'), at = 0, held = 0, busy = false;
   function hold(on) { held += on ? 1 : -1; }
-  room.addEventListener('mouseenter', function () { hold(true); });
-  room.addEventListener('mouseleave', function () { hold(false); });
-  room.addEventListener('focusin', function () { hold(true); });
-  room.addEventListener('focusout', function () { hold(false); });
+  frame.addEventListener('mouseenter', function () { hold(true); });
+  frame.addEventListener('mouseleave', function () { hold(false); });
+  frame.addEventListener('focusin', function () { hold(true); });
+  frame.addEventListener('focusout', function () { hold(false); });
   function next() {
     if (busy || held > 0 || document.hidden) return;
     busy = true;
-    var n = (at + 1) % SLIDES.length, s = SLIDES[n], pic = new Image();
+    var n = (at + 1) % SLIDES.length, k = SLIDES[n], pic = new Image();
     pic.className = 'shot';
     pic.alt = shown.alt;
     pic.width = 2000; pic.height = 1125;
-    pic.src = src(s.k);
+    pic.src = src(k);
     (pic.decode ? pic.decode() : Promise.resolve()).catch(function () {}).then(function () {
-      room.insertBefore(pic, shown.nextSibling);
+      frame.insertBefore(pic, shown.nextSibling);
       requestAnimationFrame(function () { requestAnimationFrame(function () {
         pic.classList.add('on');
-        spot.style.left = s.c[0] + '%';
-        spot.style.top = s.c[1] + '%';
+        if (blur) blur.src = '${ROOMS}room-' + k + '-1000.webp';
         var old = shown;
         shown = pic; at = n; busy = false;
         setTimeout(function () { if (old !== shown && old.parentNode) old.parentNode.removeChild(old); }, 1600);

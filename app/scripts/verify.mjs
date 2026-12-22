@@ -25006,40 +25006,60 @@ section('THE CHOOSER AT THE ROOT — THE WALL AT /wall, THE CEILING AT /ceiling'
   const slides = JSON.parse(/var SLIDES = (\[[^;]*\]);/.exec(turnsJs)?.[1] ?? '[]')
   const roomFile = (k, small) => `public/rooms/room-${k}${small ? '-1000' : ''}.webp`
   ok('  the room, fifteen ways: each picture there in both sizes (2000 and 1000 px), served by the ceiling app at /ceiling/rooms/, the first in the page itself',
-    slides.length === 15 && new Set(slides.map((s) => s.k)).size === 15
-    && slides.every((s) => fs.existsSync(roomFile(s.k)) && fs.existsSync(roomFile(s.k, true)))
-    && new RegExp(`<img class="shot on" src="/ceiling/rooms/room-${slides[0]?.k}\\.webp"`).test(home),
-    JSON.stringify(slides.map((s) => s.k)))
-  ok('  the ceiling marker on each picture\'s product: a place inside the picture for every one, where the page starts it on the first',
-    slides.every((s) => s.c.length === 2 && s.c.every((v) => v > 0 && v < 100))
-    && home.includes(`data-choose="ceiling" style="left:${slides[0]?.c[0]}%;top:${slides[0]?.c[1]}%"`))
-  ok('  the next picture every 5 seconds, loaded before its turn, the marker moved with it; held while the pointer is over the room, a marker has the keyboard, or the tab is hidden',
+    slides.length === 15 && new Set(slides).size === 15
+    && slides.every((k) => fs.existsSync(roomFile(k)) && fs.existsSync(roomFile(k, true)))
+    && new RegExp(`<img class="shot on" src="/ceiling/rooms/room-${slides[0]}\\.webp"`).test(home),
+    JSON.stringify(slides))
+  // "we need to make it full screen, also place the buttons in a position
+  // where they wont move"
+  const spotAt = (who) => /left:([\d.]+)%;top:([\d.]+)%/.exec(new RegExp(`data-choose="${who}" style="([^"]+)"`).exec(home)?.[1] ?? '')?.slice(1).map(Number)
+  ok('  the markers never move: each in one place on every picture — the wall\'s on the wall, the ceiling\'s on the spot every ceiling product covers — and nothing moves them',
+    JSON.stringify(spotAt('wall')) === '[28,49.8]' && JSON.stringify(spotAt('ceiling')) === '[47,24.4]'
+    && !/spot\.style/.test(turnsJs) && !/\.spot \{[^}]*transition/.test(home))
+  ok('  the next picture every 5 seconds, loaded before its turn, the blurred copy behind with it; held while the pointer is over the room, a marker has the keyboard, or the tab is hidden',
     /setInterval\(next, 5000\)/.test(turnsJs) && /pic\.decode \?/.test(turnsJs)
-    && /spot\.style\.left = s\.c\[0\] \+ '%'/.test(turnsJs) && /spot\.style\.top = s\.c\[1\] \+ '%'/.test(turnsJs)
+    && /if \(blur\) blur\.src = '\/ceiling\/rooms\/room-' \+ k \+ '-1000\.webp'/.test(turnsJs)
     && ['mouseenter', 'mouseleave', 'focusin', 'focusout'].every((e) => turnsJs.includes(`'${e}'`))
     && /if \(busy \|\| held > 0 \|\| document\.hidden\) return/.test(turnsJs))
-  ok('  reduced motion: no fade, no glide, no pulse',
-    /@media \(prefers-reduced-motion: reduce\) \{ \.shot, \.spot, \.dot, \.tag, \.tag i \{ transition: none; \} \.dot::after \{ animation: none; \} \}/.test(home))
+  ok('  reduced motion: no fade, no pulse',
+    /@media \(prefers-reduced-motion: reduce\) \{ \.shot, \.dot, \.tag, \.tag i \{ transition: none; \} \.dot::after \{ animation: none; \} \}/.test(home))
   ok('  the wordmark and favicon are the ceiling app\'s own, where it serves them',
     /src="\/ceiling\/brand\/wordmark\.png"/.test(home) && /href="\/ceiling\/favicon\.png"/.test(home)
     && fs.existsSync('public/brand/wordmark.png') && fs.existsSync('public/favicon.png'))
   ok('  the domain\'s own page: canonical at the root, with a title and a description',
     /<link rel="canonical" href="https:\/\/configurator\.univicoustic\.com\/">/.test(home)
     && /<title>UniVicoustic Configurators/.test(home) && /<meta name="description"/.test(home))
-  ok('  the room at 16:9, wide or (a phone held upright) narrow', /\.room \{ position: relative; margin-top: 30px; aspect-ratio: 16 \/ 9;/.test(home)
-    && /main\.stage\.tall \{ width: 460px; \}/.test(home))
-  // "dont have it scroll either horizontally or vertically, scale the
-  // contents according to the screen" (sizes checked in a browser: chooserFit.mjs)
+  ok('  full screen, never scrolling: the room the whole window, the logo and the question over it',
+    /html, body \{ margin: 0; height: 100%; overflow: hidden;/.test(home) && /\.room \{ position: fixed; inset: 0; overflow: hidden; \}/.test(home)
+    && /<header class="over brand">/.test(home) && /<section class="over ask">[\s\S]*<h1>What are you designing today\?<\/h1>/.test(home))
+  ok('  without its scripts, still the whole window: the picture covering it, centred (CSS), the first picture and both markers in the page itself',
+    /\.frame \{ position: absolute; left: 50%; top: 50%; width: max\(100vw, 177\.78vh\); height: max\(100vh, 56\.25vw\);/.test(home)
+    && /<img class="shot on" src=/.test(home) && spots.length === 2)
+  // the second script, run for windows of every shape, against a stand-in page
   const fitJs = [...home.matchAll(/<script>([\s\S]*?)<\/script>/g)][1]?.[1] ?? ''
-  ok('  fitted to the screen: no scrolling, the stage scaled into the space under the header, side by side or stacked, at most 1.6×',
-    /html\.fit, html\.fit body \{ height: 100%; overflow: hidden; \}/.test(home) && /html\.fit \.fit-box \{ overflow: hidden; \}/.test(home)
-    && /transform: translate\(-50%, -50%\) scale\(var\(--s, 1\)\)/.test(home)
-    && /<div class="fit-box">\s*<main class="stage">[\s\S]*<footer>[\s\S]*<\/footer>\s*<\/main>\s*<\/div>/.test(home)
-    && /classList\.add\('fit'\)/.test(fitJs) && /Math\.min\(box\.clientWidth \/ stage\.offsetWidth, box\.clientHeight \/ stage\.offsetHeight\)/.test(fitJs)
-    && /tall > wide \* 1\.15/.test(fitJs) && /Math\.min\(stacked \? tall : wide, 1\.6\)/.test(fitJs)
-    && /addEventListener\('resize', fit\)/.test(fitJs) && /document\.fonts\.ready\.then\(fit\)/.test(fitJs))
-  ok('  and without its scripts an ordinary page: the fitting is all under html.fit, and the first picture and both markers are in the page itself',
-    !/^body \{[^}]*overflow/m.test(home) && /<img class="shot on" src=/.test(home) && spots.length === 2)
+  const keep = JSON.parse(/var KEEP = (\[[^\]]+\])/.exec(fitJs)?.[1] ?? '[]')
+  const fitFor = (vw, vh) => {
+    const frame = { style: {} }
+    const room = { classList: { add() {} } }
+    const doc = { querySelector: (q) => (q === '[data-room]' ? room : q === '[data-frame]' ? frame : null) }
+    const win = { innerWidth: vw, innerHeight: vh, addEventListener() {} }
+    new Function('document', 'window', fitJs)(doc, win)
+    const [x, y, w, h] = ['left', 'top', 'width', 'height'].map((k) => parseFloat(frame.style[k]))
+    return { x, y, w, h }
+  }
+  const fits = [[1920, 1080], [1366, 768], [1024, 768], [375, 812], [812, 375]].map(([vw, vh]) => {
+    const f = fitFor(vw, vh)
+    const inView = (fx, fy) => f.x + fx * f.w >= -0.5 && f.x + fx * f.w <= vw + 0.5 && f.y + fy * f.h >= -0.5 && f.y + fy * f.h <= vh + 0.5
+    return { vw, vh, covers: f.x <= 0.5 && f.y <= 0.5 && f.x + f.w >= vw - 0.5 && f.y + f.h >= vh - 0.5, keep: inView(keep[0], keep[1]) && inView(keep[2], keep[3]), f }
+  })
+  ok('  fitted to any window: the picture covers it, and both markers and their labels (KEEP) stay in view; an upright phone shows it as large as keeps them, the blurred copy behind',
+    keep.length === 4 && fits.every((r) => r.keep) && fits.filter((r) => r.vw > r.vh).every((r) => r.covers)
+    && !fits.find((r) => r.vw === 375).covers && /window\.addEventListener\('resize', fit\)/.test(fitJs)
+    && /<img class="blur" src=/.test(home),
+    JSON.stringify(fits.map((r) => [r.vw, r.vh, r.covers, r.keep])))
+  const r43 = fits.find((r) => r.vw === 1024).f
+  ok('  centred as composed where the markers allow it: a 4:3 window shows the middle of the picture, not its left',
+    Math.abs(r43.x - (1024 - r43.w) / 2) < 1 && Math.abs(r43.y) < 1, JSON.stringify(r43))
   // Taken over from the wall app's root, which the chooser now is.
   const robots = fs.readFileSync('../home/robots.txt', 'utf8')
   const sitemap = fs.readFileSync('../home/sitemap.xml', 'utf8')

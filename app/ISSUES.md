@@ -29910,6 +29910,56 @@ PET colours", and three presets' descriptions say "Blades in solid PET" and
   Blade, the Blade's title "Blade"; no "PET Blade".
 - **Break test:** 1 fault, caught (the old names back: 4 checks).
 
+---
+
+## The landing page full screen, its markers still
+
+Asked for: "we need to make it full screen, also place the buttons in a
+position where they wont move".
+
+**Done** (`home/build.mjs`, the `home/index.html` it writes):
+- **Full screen:** the room is the whole window, never scrolling. The logo
+  (top left) and the question (bottom left, with the motto) float over it on
+  frosted panels.
+- **How it fills the window:** the picture covers it, centred as composed,
+  and moved only as far as keeps both markers and their labels in view
+  (`KEEP`). A 16:9 window shows the whole picture; 4:3 its middle three
+  quarters; an ultra-wide its middle three quarters top to bottom. A phone
+  held upright is too narrow for that: the picture is drawn as large as
+  keeps `KEEP` whole, and a blurred copy of the picture showing fills the
+  rest. Without the script, the plain cover crop (CSS).
+- **The markers never move.** The wall's was already in one place. The
+  ceiling's glided to each picture's product; now it sits on the one spot
+  the ceiling product covers in all fifteen (`CEILING_SPOT`, 47 %, 24.4 %).
+  Found by laying the fifteen products over each other (the five renders'
+  coverage, and the clouds' own pixels in the photo, kept well inside their
+  edges for the hexagons) and taking the point deepest in what they share.
+  It lands on a cloud in all ten cloud pictures, and on the baffles, a Fly,
+  a Pebble, the Blade fins and the tile block.
+
+**Checked:**
+- **`verify.mjs`:** the chooser's checks rewritten for it: both markers in
+  their one place, nothing in the turns moving them; full screen, not
+  scrolling, the logo and question over it; covering the window without the
+  script; the fitting script run for five windows (1920 × 1080, 1366 × 768,
+  1024 × 768, an upright and a sideways phone): KEEP in view in all,
+  covering every landscape one, the upright phone at KEEP's size; a 4:3
+  window centred (1 new check, for a bug of mine: the clamp's limits were
+  swapped, which pinned a 4:3 window's picture to its left edge); the
+  blurred copy changing with the picture. 6664 passed, 9 failed, the 9
+  known.
+- **Every marker on every picture** (a contact sheet): both on their
+  products in all fifteen.
+- **In the browser** (`home/preview.mjs`): full screen at 1211 × 908 and
+  1024 × 768, nothing scrolling; the markers measured at the same place
+  before and after the pictures changed; on a 375 × 812 phone both markers
+  on screen, the blurred copy above and below; no console errors.
+- **Break test:** 8 faults, all caught: a marker moved by the turns; the
+  crop's limits swapped (pinned left); not covering the window without the
+  script; the blurred copy left behind; not refitted on resize; an upright
+  phone cropped past the markers; the ceiling marker somewhere else; the
+  page scrolling.
+
 ## Process notes
 
 **`app/src` is not in version control.** Thirty-odd source files with no history
