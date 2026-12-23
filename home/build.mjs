@@ -20,10 +20,10 @@
 // its big yellow cloud.
 //
 // How it fills the window: the picture covers it, centred as composed and moved
-// only as far as keeps both markers and their labels in view (KEEP: the part
-// of the picture that must show). On a window too narrow for that — a phone
-// held upright — it is drawn as large as keeps KEEP whole, and a blurred copy
-// of it fills the rest. Without the script, the plain cover crop (CSS).
+// only as far as keeps both markers, labels and all, in view (measured as
+// drawn). On a window too narrow for that — a phone held upright — it is drawn
+// as large as keeps them in view, and a blurred copy of it fills the rest.
+// Without the script, the plain cover crop (CSS).
 //
 // The picture is served by the ceiling app, at /ceiling/rooms/ (its public
 // folder, published with it): the root of the domain carries only this page
@@ -56,9 +56,11 @@ const ROOM = 'original'
 // yellow cloud.
 const WALL_SPOT = [28, 49.8]
 const CEILING_SPOT = [63.2, 22.2]
-// What must show however the window is shaped: both markers and their labels,
-// as fractions of the picture [left, top, right, bottom].
-const KEEP = [0.17, 0.15, 0.74, 0.6]
+// However the window is shaped, both markers show whole, labels and all, at
+// least EDGE px from its edges. Measured as drawn: a label is a fixed size in
+// pixels however large the picture, so a share of the picture could not hold
+// it (on a 390 px phone the ceiling's ran 4 px past the edge).
+const EDGE = 8
 const ROOMS = '/ceiling/rooms/'
 const img = (k) => `${ROOMS}room-${k}.webp`
 const imgSmall = (k) => `${ROOMS}room-${k}-1000.webp`
@@ -179,33 +181,59 @@ h1 { margin: 0; font-family: Manrope, Inter, sans-serif; font-weight: 600; font-
 })();
 </script>
 <script>
-// The room fitted to the window (see home/build.mjs): covering it, cropped
-// round the markers so both show (KEEP); where the window is too narrow for
-// that, as large as keeps KEEP whole, the blurred copy behind.
+// The room fitted to the window (see home/build.mjs): covering it, centred,
+// moved only as far as keeps both markers whole in view (labels and all, as
+// drawn, EDGE px from the edges); where the window is too narrow for that, as
+// large as keeps them in view, the blurred copy behind.
 (function () {
-  var KEEP = ${JSON.stringify(KEEP)}, W = 2000, H = 1125;
+  var EDGE = ${EDGE}, W = 2000, H = 1125;
   var room = document.querySelector('[data-room]'), frame = document.querySelector('[data-frame]');
   if (!room || !frame) return;
+  var spots = [].slice.call(frame.querySelectorAll('.spot'));
   room.classList.add('fitted');
   var clamp = function (v, lo, hi) { return Math.max(lo, Math.min(hi, v)); };
-  // the frame's offset on one axis: the picture centred, as composed, moved
-  // only as far as keeps KEEP in view, and never past the picture's edge
-  function offset(view, size, a, b) {
+  // each marker: where it is on the picture (a share of it), and how far its
+  // dot and label reach round that point, in px (the dot's middle is the point)
+  function reach() {
+    return spots.map(function (a) {
+      var x = parseFloat(a.style.left) / 100, y = parseFloat(a.style.top) / 100;
+      var w = a.offsetWidth, h = a.offsetHeight;
+      return { x: x, y: y, l: w / 2, r: w / 2, t: 11, b: h - 11 };
+    });
+  }
+  // on one axis: the scale that keeps the markers in view, and the offset
+  function most(view, size, at, lo, hi) {
+    var a = Math.min.apply(null, at.map(function (m) { return m[0]; }));
+    var b = Math.max.apply(null, at.map(function (m) { return m[0]; }));
+    var pad = 2 * EDGE + lo + hi;
+    return b > a ? (view - pad) / ((b - a) * size) : Infinity;
+  }
+  function offset(view, size, at) {
     if (size <= view) return (view - size) / 2;
-    var off = clamp((view - size) / 2, -a * size, view - b * size);
+    // the frame's offset: centred, but every marker whole, EDGE from the edges
+    var low = -Infinity, high = Infinity;
+    at.forEach(function (m) {
+      low = Math.max(low, EDGE + m[1] - m[0] * size);
+      high = Math.min(high, view - EDGE - m[2] - m[0] * size);
+    });
+    var off = clamp((view - size) / 2, low, high);
     return clamp(off, view - size, 0);
   }
   function fit() {
-    var vw = window.innerWidth, vh = window.innerHeight;
-    var s = Math.min(Math.max(vw / W, vh / H), vw / ((KEEP[2] - KEEP[0]) * W), vh / ((KEEP[3] - KEEP[1]) * H));
+    var vw = window.innerWidth, vh = window.innerHeight, ms = reach();
+    var xs = ms.map(function (m) { return [m.x, m.l, m.r]; }), ys = ms.map(function (m) { return [m.y, m.t, m.b]; });
+    var left = ms.reduce(function (p, m) { return m.x < p.x ? m : p; }), right = ms.reduce(function (p, m) { return m.x > p.x ? m : p; });
+    var top = ms.reduce(function (p, m) { return m.y < p.y ? m : p; }), bottom = ms.reduce(function (p, m) { return m.y > p.y ? m : p; });
+    var s = Math.min(Math.max(vw / W, vh / H), most(vw, W, xs, left.l, right.r), most(vh, H, ys, top.t, bottom.b));
     var w = W * s, h = H * s;
     frame.style.width = w + 'px';
     frame.style.height = h + 'px';
-    frame.style.left = offset(vw, w, KEEP[0], KEEP[2]) + 'px';
-    frame.style.top = offset(vh, h, KEEP[1], KEEP[3]) + 'px';
+    frame.style.left = offset(vw, w, xs) + 'px';
+    frame.style.top = offset(vh, h, ys) + 'px';
   }
   fit();
   window.addEventListener('resize', fit);
+  if (document.fonts && document.fonts.ready) document.fonts.ready.then(fit);
 })();
 </script>
 </body>

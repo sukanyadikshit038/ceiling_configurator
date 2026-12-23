@@ -29995,6 +29995,25 @@ without having it change, and it will be the original one".
   cropped past the markers, the page scrolling); its baseline the 9 known
   failures and no others.
 
+**Then, on the live page:** on a 390 px phone the ceiling marker's label ran
+4 px past the screen's right edge. The fit kept a share of the picture in view
+(`KEEP`), but a label is a fixed size in pixels however large the picture, so
+on a small picture it reaches further across it. The fitting script now
+measures the two markers as drawn (dot and label) and fits the picture round
+them: covering the window where it can, centred as composed, and every marker
+whole at least 8 px (`EDGE`) from the edges; refitted on resize and once the
+fonts are in.
+- **`verify.mjs`:** the fitting check's stand-in page has markers the sizes
+  measured on the live page (160 and 178 px wide on a desktop, 139 and 156
+  on a phone); eight windows, 2560 × 1080 down to 320 × 568, every marker
+  whole 8 px in; landscape ones covered; a 4:3 window centred.
+- **In a browser** (`phoneFit.mjs`, real fonts): at 320, 360 and 390 px the
+  markers measured 8 px from the edges, whole; 1600 × 900 and 1024 × 768 as
+  before.
+- **Break test:** 5 faults, all caught (labels not counted, no edge margin,
+  not refitted once the fonts are in, an upright phone cropped past the
+  markers, the offset's limits swapped).
+
 ## Process notes
 
 **`app/src` is not in version control.** Thirty-odd source files with no history

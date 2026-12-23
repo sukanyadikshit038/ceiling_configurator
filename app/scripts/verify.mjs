@@ -25030,30 +25030,41 @@ section('THE CHOOSER AT THE ROOT — THE WALL AT /wall, THE CEILING AT /ceiling'
     /\.frame \{ position: absolute; left: 50%; top: 50%; width: max\(100vw, 177\.78vh\); height: max\(100vh, 56\.25vw\);/.test(home)
     && /<img class="shot" src=/.test(home) && spots.length === 2)
   // the second script, run for windows of every shape, against a stand-in page
+  // whose markers are the sizes they are drawn at (measured on the live page:
+  // 160 and 178 px wide with a desktop's labels, 139 and 156 on a phone's)
   const fitJs = [...home.matchAll(/<script>([\s\S]*?)<\/script>/g)][1]?.[1] ?? ''
-  const keep = JSON.parse(/var KEEP = (\[[^\]]+\])/.exec(fitJs)?.[1] ?? '[]')
+  const EDGE = Number(/var EDGE = (\d+)/.exec(fitJs)?.[1])
+  const spotStyle = (who) => /left:[\d.]+%;top:[\d.]+%/.exec(new RegExp(`data-choose="${who}" style="([^"]+)"`).exec(home)?.[1] ?? '')?.[0] ?? ''
   const fitFor = (vw, vh) => {
-    const frame = { style: {} }
+    const phone = vw <= 520
+    const mk = (who, w) => { const [, l, t] = /left:([\d.]+)%;top:([\d.]+)%/.exec(spotStyle(who)) ?? []; return { style: { left: `${l}%`, top: `${t}%` }, offsetWidth: w, offsetHeight: phone ? 57 : 63 } }
+    const spots = [mk('wall', phone ? 139 : 160), mk('ceiling', phone ? 156 : 178)]
+    const frame = { style: {}, querySelectorAll: (q) => (q === '.spot' ? spots : []) }
     const room = { classList: { add() {} } }
     const doc = { querySelector: (q) => (q === '[data-room]' ? room : q === '[data-frame]' ? frame : null) }
     const win = { innerWidth: vw, innerHeight: vh, addEventListener() {} }
     new Function('document', 'window', fitJs)(doc, win)
     const [x, y, w, h] = ['left', 'top', 'width', 'height'].map((k) => parseFloat(frame.style[k]))
-    return { x, y, w, h }
+    // each marker's box on the window: its dot's middle at its point, its label under it
+    const boxes = spots.map((m) => {
+      const px = x + (parseFloat(m.style.left) / 100) * w, py = y + (parseFloat(m.style.top) / 100) * h
+      return [px - m.offsetWidth / 2, py - 11, px + m.offsetWidth / 2, py - 11 + m.offsetHeight]
+    })
+    return { x, y, w, h, boxes }
   }
-  const fits = [[1920, 1080], [1366, 768], [1024, 768], [375, 812], [812, 375]].map(([vw, vh]) => {
+  const fits = [[1920, 1080], [1366, 768], [1024, 768], [2560, 1080], [375, 812], [360, 740], [320, 568], [812, 375]].map(([vw, vh]) => {
     const f = fitFor(vw, vh)
-    const inView = (fx, fy) => f.x + fx * f.w >= -0.5 && f.x + fx * f.w <= vw + 0.5 && f.y + fy * f.h >= -0.5 && f.y + fy * f.h <= vh + 0.5
-    return { vw, vh, covers: f.x <= 0.5 && f.y <= 0.5 && f.x + f.w >= vw - 0.5 && f.y + f.h >= vh - 0.5, keep: inView(keep[0], keep[1]) && inView(keep[2], keep[3]), f }
+    return { vw, vh, covers: f.x <= 0.5 && f.y <= 0.5 && f.x + f.w >= vw - 0.5 && f.y + f.h >= vh - 0.5,
+      whole: f.boxes.every(([l, t, r, bt]) => l >= EDGE - 0.5 && t >= EDGE - 0.5 && r <= vw - EDGE + 0.5 && bt <= vh - EDGE + 0.5), f }
   })
-  ok('  fitted to any window: the picture covers it, and both markers and their labels (KEEP) stay in view; an upright phone shows it as large as keeps them, the blurred copy behind',
-    keep.length === 4 && fits.every((r) => r.keep) && fits.filter((r) => r.vw > r.vh).every((r) => r.covers)
+  ok('  fitted to any window: the picture covers it, and both markers, labels and all, stay whole in view, 8 px from the edges, down to a 320 px phone; an upright phone shows it as large as keeps them, the blurred copy behind',
+    EDGE === 8 && fits.every((r) => r.whole) && fits.filter((r) => r.vw > r.vh).every((r) => r.covers)
     && !fits.find((r) => r.vw === 375).covers && /window\.addEventListener\('resize', fit\)/.test(fitJs)
-    && /<img class="blur" src=/.test(home),
-    JSON.stringify(fits.map((r) => [r.vw, r.vh, r.covers, r.keep])))
+    && /document\.fonts\.ready\.then\(fit\)/.test(fitJs) && /<img class="blur" src=/.test(home),
+    JSON.stringify(fits.map((r) => [r.vw, r.vh, r.covers, r.whole])))
   const r43 = fits.find((r) => r.vw === 1024).f
   ok('  centred as composed where the markers allow it: a 4:3 window shows the middle of the picture, not its left',
-    Math.abs(r43.x - (1024 - r43.w) / 2) < 1 && Math.abs(r43.y) < 1, JSON.stringify(r43))
+    Math.abs(r43.x - (1024 - r43.w) / 2) < 1 && Math.abs(r43.y) < 1, JSON.stringify({ x: r43.x, y: r43.y, w: r43.w, h: r43.h }))
   // Taken over from the wall app's root, which the chooser now is.
   const robots = fs.readFileSync('../home/robots.txt', 'utf8')
   const sitemap = fs.readFileSync('../home/sitemap.xml', 'utf8')

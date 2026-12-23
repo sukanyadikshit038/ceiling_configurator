@@ -1201,11 +1201,15 @@ does that half; this side's half is done.
   room is the whole window; the logo (top left) and the question (bottom
   left) float over it on frosted panels.
   - **How it fills the window:** the picture covers it, centred as composed,
-    moved only as far as keeps both markers and their labels in view
-    (`KEEP`, the part that must show). A 16:9 window shows it all; a 4:3
-    one its middle three quarters.
+    moved only as far as keeps both markers whole in view, labels and all,
+    8 px from the edges (`EDGE`). The markers are measured as drawn: a label
+    is a fixed size in pixels however large the picture, so a share of the
+    picture could not hold it (on a 390 px phone the ceiling's label ran 4 px
+    past the edge). A 16:9 window shows it all; a 4:3 one its middle three
+    quarters.
   - **A phone held upright** is too narrow for that: the picture is drawn as
-    large as keeps `KEEP` whole, and a blurred copy of it fills the rest.
+    large as keeps both markers whole, and a blurred copy of it fills the
+    rest.
   - **Without JavaScript** the plain cover crop (CSS), with both markers.
 - **One file, about 9 KB,** and the picture beside the app.
 - **A second small script, the hand-off to the wall app**, which the wall
