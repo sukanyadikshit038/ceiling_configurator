@@ -201,14 +201,15 @@ const codeOf = (src) => src
   .replace(/\/\*[\s\S]*?\*\//g, '')
 
 const S = () => useStore.getState()
-// A TILE BRUSH IS ASKED ITS PRINT'S TURN, last (tileBrushRequired). It was
-// asked a Quantity and an X x Y until "remove the quantity and xy thing from
-// ceiling tiles": the sidebar lays one tile a click now, and tiles the ceiling
-// whole once it is answered (answerBrush). The sections that place tiles were
-// written for blocks, so they answer the turn and still ask the store for the
-// 4 x 4 the brush used to open at, by name: setBrush keeps a block asked for
-// that way, the way presets and saved ceilings still have blocks.
-const askTiles = (cols = 4, rows = 4) => S().setBrush({ faceRot: 0, cols, rows })
+// A TILE BRUSH was asked a Quantity and an X x Y until "remove the quantity
+// and xy thing from ceiling tiles": the sidebar lays one tile a click now, and
+// tiles the ceiling whole once it is answered (answerBrush). (Its print's turn
+// is not asked there either: "donot put print rotation field in the sidebar".)
+// The sections that place tiles were written for blocks, so they still ask the
+// store for the 4 x 4 the brush used to open at, by name: setBrush keeps a
+// block asked for that way, the way presets and saved ceilings still have
+// blocks.
+const askTiles = (cols = 4, rows = 4) => S().setBrush({ cols, rows })
 
 // ---------------------------------------------------------------------------
 
@@ -1271,7 +1272,7 @@ section('DESIGNER TEXTILE ON TILES — the same cloth, cropped')
   // SAME 275 panels: a fin is a strip cut out of one, a tile is a patch of one.
   // Four decisions were taken about how, and these hold them down.
 
-  const spec = { faceRot: 0, ttype: 'designer-textile', size: '600x600', grid: 24, gridColour: 'black', thickness: 25 }
+  const spec = { ttype: 'designer-textile', size: '600x600', grid: 24, gridColour: 'black', thickness: 25 }
 
   // 1. Its own range — and now HIDDEN. Asked for after it was built: the range
   // is not offered in the Type list any more, but it still exists, still
@@ -1318,9 +1319,9 @@ section('DESIGNER TEXTILE ON TILES — the same cloth, cropped')
     asks.join(', '))
   ok('and a veneer tile is asked the other way round',
     (() => {
-      const w = tileMissingFields({ faceRot: 0, ttype: 'perforated', size: '600x600', grid: 24, gridColour: 'black', thickness: 25 })
+      const w = tileMissingFields({ ttype: 'perforated', size: '600x600', grid: 24, gridColour: 'black', thickness: 25 })
       return w.includes('Base colour') && w.includes('Perforation') && !w.includes('Fabric')
-    })(), tileMissingFields({ faceRot: 0, ttype: 'perforated', size: '600x600', grid: 24, gridColour: 'black', thickness: 25 }).join(', '))
+    })(), tileMissingFields({ ttype: 'perforated', size: '600x600', grid: 24, gridColour: 'black', thickness: 25 }).join(', '))
 
   // It still asks for size and grid: same lay-in file, same tee.
   ok('it is the same lay-in tile, so it still chooses a grid and a size',
@@ -1640,13 +1641,13 @@ section('TILE THICKNESS — on the order, not on the model')
   ok('the range is 25 and 40 mm — 12 withdrawn ("remove 12mm tile thickness option")',
     TILE_THICKNESSES.join(',') === '25,40', TILE_THICKNESSES.join(','))
   ok('  a block saved at 12 mm comes back with its thickness to be chosen again; 25 and 40 are kept',
-    reconcileTile({ ...{ faceRot: 0, ttype: 'wood-classic', size: '600x600', grid: 24, gridColour: 'black', wood: 'WD-NC-05' }, thickness: 12 }).thickness === null
-    && reconcileTile({ faceRot: 0, ttype: 'wood-classic', size: '600x600', grid: 24, gridColour: 'black', wood: 'WD-NC-05', thickness: 12 }).thickness === null
-    && tileMissingFields(reconcileTile({ faceRot: 0, ttype: 'wood-classic', size: '600x600', grid: 24, gridColour: 'black', wood: 'WD-NC-05', thickness: 12 })).includes('Tile thickness')
-    && reconcileTile({ faceRot: 0, ttype: 'wood-classic', size: '600x600', thickness: 25 }).thickness === 25
-    && reconcileTile({ faceRot: 0, ttype: 'wood-classic', size: '600x600', thickness: 40 }).thickness === 40)
+    reconcileTile({ ...{ ttype: 'wood-classic', size: '600x600', grid: 24, gridColour: 'black', wood: 'WD-NC-05' }, thickness: 12 }).thickness === null
+    && reconcileTile({ ttype: 'wood-classic', size: '600x600', grid: 24, gridColour: 'black', wood: 'WD-NC-05', thickness: 12 }).thickness === null
+    && tileMissingFields(reconcileTile({ ttype: 'wood-classic', size: '600x600', grid: 24, gridColour: 'black', wood: 'WD-NC-05', thickness: 12 })).includes('Tile thickness')
+    && reconcileTile({ ttype: 'wood-classic', size: '600x600', thickness: 25 }).thickness === 25
+    && reconcileTile({ ttype: 'wood-classic', size: '600x600', thickness: 40 }).thickness === 40)
 
-  const spec = { faceRot: 0, ttype: 'wood-classic', size: '600x600', grid: 24, gridColour: 'black', wood: 'WD-NC-05', perforation: 'PF-NC-08' }
+  const spec = { ttype: 'wood-classic', size: '600x600', grid: 24, gridColour: 'black', wood: 'WD-NC-05', perforation: 'PF-NC-08' }
 
   // It is asked for, like every other thing a tile is made of.
   ok('a tile is asked for a thickness before it can be placed',
@@ -1667,7 +1668,7 @@ section('TILE THICKNESS — on the order, not on the model')
   // file. Both exist, and they are different fields.
   ok('and the grid is still its own field, because THAT one changes the model',
     asks.includes('Grid type') && asks.includes('Tile thickness')
-      && reconcileTile({ ...spec, faceRot: 0, thickness: 40, grid: 15, gridColour: 'black' }).grid === 15,
+      && reconcileTile({ ...spec, thickness: 40, grid: 15, gridColour: 'black' }).grid === 15,
     asks.join(' > '))
 
   ok('a thickness the range is not made in is dropped',
@@ -1679,7 +1680,7 @@ section('TILE THICKNESS — on the order, not on the model')
   // a 25 mm board whichever tile is cut from it.
   ok('it survives a change of size, of grid and of range',
     reconcileTile({ ...spec, thickness: 40, size: '1200x600' }).thickness === 40
-      && reconcileTile({ ...spec, faceRot: 0, thickness: 40, grid: 15, gridColour: 'black' }).thickness === 40
+      && reconcileTile({ ...spec, thickness: 40, grid: 15, gridColour: 'black' }).thickness === 40
       && reconcileTile({ ...spec, thickness: 40, ttype: 'univicstrip' }).thickness === 40)
 
   // The point of the whole thing: it changes NOTHING that is drawn.
@@ -5606,15 +5607,16 @@ reset()
     deep.length.mm === 2400 && deep.length.axis === 'z' && deep.breadth.mm === 1200 && deep.breadth.axis === 'x', JSON.stringify(deep))
   reset()
   S().setProduct('tiles')
-  S().setBrush({ faceRot: 0, grid: 24, gridColour: 'black', size: '600x600', thickness: 25, ttype: 'wood-classic', wood: 'WD-NC-05', quantity: 8, cols: 4, rows: 2 })
+  S().setBrush({ grid: 24, gridColour: 'black', size: '600x600', thickness: 25, ttype: 'wood-classic', wood: 'WD-NC-05', quantity: 8, cols: 4, rows: 2 })
   S().placeAt(...at(40, 40))
   const tb = selectionBox(S().items, S().selectedIds, S().grid())
   // each tile by its module (its panel until the model has said its module —
   // 2400 × 1200 in the app, measured in the browser)
   const { tileBlockExtent } = await import('../src/lib/tiles.js')
-  const t1 = tileBlockExtent(S().items[0].params)
+  // guarded: a brush that cannot place puts nothing down, and that should fail here, not crash
+  const t1 = S().items[0] ? tileBlockExtent(S().items[0].params) : null
   ok(`8 tiles laid 4 × 2: four tiles by two — ${tb?.length.mm} × ${tb?.breadth.mm}`,
-    S().items.length === 8 && tb?.length.mm === Math.round(4 * t1.length * 1000) && tb.breadth.mm === Math.round(2 * t1.width * 1000), JSON.stringify({ tb, t1 }))
+    S().items.length === 8 && !!t1 && tb?.length.mm === Math.round(4 * t1.length * 1000) && tb.breadth.mm === Math.round(2 * t1.width * 1000), JSON.stringify({ tb, t1 }))
   const ms = codeOf(fs.readFileSync('src/lib/measure.js', 'utf8'))
   ok('the old measurement is gone: no gaps, no range, no Dimensions',
     !/export function (gapBetween|neighbourGaps)/.test(ms) && !/MEASURE_RANGE_M|MEASURED_KINDS|MEASURE_PRODUCTS/.test(ms)
@@ -5805,13 +5807,13 @@ section("CEILING TILES — choosing one, and placing it")
 
   // Resolution: a spec picks a FILE, and a combination with no file says so.
   ok('a spec resolves to the one model that matches it',
-    tileModelId({ faceRot: 0, ttype: 'wood-classic', size: '600x600', grid: 15, gridColour: 'black' })
-      !== tileModelId({ faceRot: 0, ttype: 'wood-classic', size: '600x600', grid: 24, gridColour: 'black' }),
+    tileModelId({ ttype: 'wood-classic', size: '600x600', grid: 15, gridColour: 'black' })
+      !== tileModelId({ ttype: 'wood-classic', size: '600x600', grid: 24, gridColour: 'black' }),
     'distinct')
   ok('and every one of the six resolves to a different file',
     new Set(TILE_MODELS.map((m) => m.file)).size === 6, `${new Set(TILE_MODELS.map((m) => m.file)).size} files`)
   ok('a width no file is made in resolves to nothing, rather than to a wrong one',
-    tileModelFor({ faceRot: 0, ttype: 'wood-classic', size: '600x600', grid: 38 }) === null, 'null')
+    tileModelFor({ ttype: 'wood-classic', size: '600x600', grid: 38 }) === null, 'null')
   ok('the set-aside Univic Strip block still resolves to its own single file',
     /Univic Strip\.fbx$/.test(tileModelFor({ ttype: 'univicstrip-block' })?.file ?? ''),
     tileModelFor({ ttype: 'univicstrip-block' })?.file)
@@ -5847,7 +5849,7 @@ section("CEILING TILES — choosing one, and placing it")
       < tileMissingFields({ ...blank, ttype: 'perforated' }).indexOf('Base colour'),
     tileMissingFields({ ...blank, ttype: 'perforated' }).join(' > '))
 
-  const half = { ...blank, faceRot: 0,
+  const half = { ...blank,
     ttype: 'perforated', size: '600x600', grid: 24, gridColour: 'black', thickness: 25, wood: 'WD-NC-05',
   }
   ok('answering four of the five leaves the fifth named',
@@ -5877,10 +5879,11 @@ section("CEILING TILES — choosing one, and placing it")
     'size' in emptyParamsFor('tiles'), 'present')
   ok('and for anything else it is the baffle brush, its type still to choose',
     'btype' in emptyParamsFor('baffles') && emptyParamsFor('baffles').btype === null, String(emptyParamsFor('baffles').btype))
-  // the brush is asked its print's turn too, last; and no quantity or X × Y
-  // any more ("remove the quantity and xy thing from ceiling tiles")
-  ok('productMissing asks the tile question of a tile brush — its print rotation last, no quantity or X × Y',
-    productMissing({ type: 'tiles', params: blank }).join(' > ') === 'Tile size > Grid type > Grid colour > Tile thickness > VMT Print Series > Print rotation',
+  // no quantity or X × Y any more ("remove the quantity and xy thing from
+  // ceiling tiles"), and no print rotation ("donot put print rotation field
+  // in the sidebar")
+  ok('productMissing asks the tile question of a tile brush — no quantity, no X × Y, no print rotation',
+    productMissing({ type: 'tiles', params: blank }).join(' > ') === 'Tile size > Grid type > Grid colour > Tile thickness > VMT Print Series',
     productMissing({ type: 'tiles', params: blank }).join(' > '))
   // Grid is asked of the range that has four files, and NOT of the one that has
   // one. Requiring it of both made Univic Strip unplaceable.
@@ -6058,7 +6061,7 @@ section("CEILING TILES — choosing one, and placing it")
     ok('which is what the SUPPLIED files did not do — their tile was 606',
       TILE_MODELS.every((m) => m.corrected), 're-cut, so none is offered raw')
 
-    const spec = reconcileTile({ faceRot: 0,
+    const spec = reconcileTile({
       ttype: 'temp', size: '600x600', thickness: 25, wood: 'WD-NC-05', perforation: 'PF-NC-08',
     })
     ok('a Temp block is placeable without naming a grid', tileReadyToPlace(spec), 'ready')
@@ -6094,12 +6097,13 @@ section("CEILING TILES — choosing one, and placing it")
       && tileMissingFields({ ...blank, ttype: 'wood-classic' }).includes('Grid colour'),
     tileMissingFields({ ...blank, ttype: 'wood-classic' }).join(' > '))
   ok('so Univic Strip still places with no grid named',
-    tileReadyToPlace({ faceRot: 0,
+    tileReadyToPlace({
       ttype: 'univicstrip-block', size: '600x600', thickness: 25, wood: 'WD-NC-05', perforation: 'PF-NC-08',
     }), 'ready')
-  ok('and productReady agrees with tileReadyToPlace once the brush\'s print rotation is answered — not before; a placed tile is not asked it',
-    productReady({ type: 'tiles', params: { ...full, faceRot: 0 } }) === tileReadyToPlace(full)
-      && productReady({ type: 'tiles', params: { ...full, faceRot: null } }) === false
+  ok('and productReady agrees with tileReadyToPlace, the print rotation unanswered or not: neither asks it',
+    productReady({ type: 'tiles', params: full }) === tileReadyToPlace(full)
+      && productReady({ type: 'tiles', params: { ...full, faceRot: null } }) === true
+      && productReady({ type: 'tiles', params: { ...full, faceRot: 90 } }) === true
       && tileReadyToPlace({ ...full, faceRot: null })
       && productReady({ type: 'tiles', params: blank }) === tileReadyToPlace(blank),
     'agrees')
@@ -6145,13 +6149,13 @@ section("CEILING TILES — choosing one, and placing it")
   // ---- normalising a saved spec -------------------------------------------
   const junk = reconcileTile({ ttype: 'nope', wood: 'WD-NC-05', perforation: 'PF-NC-08', rot: 45 })
   ok('an unknown type is dropped rather than kept', junk.ttype === null, String(junk.ttype))
-  const gone = reconcileTile({ faceRot: 0, ttype: 'wood-classic', size: '600x600', wood: 'WD-NC-99', perforation: 'nope' })
+  const gone = reconcileTile({ ttype: 'wood-classic', size: '600x600', wood: 'WD-NC-99', perforation: 'nope' })
   ok('and so are codes the finish folders no longer publish',
     gone.wood === null && gone.perforation === null,
     `${gone.wood} / ${gone.perforation}`)
   ok('a size the folders do not publish is dropped as well',
-    reconcileTile({ faceRot: 0, ttype: 'wood-classic', size: '300x300' }).size === null,
-    String(reconcileTile({ faceRot: 0, ttype: 'wood-classic', size: '300x300' }).size))
+    reconcileTile({ ttype: 'wood-classic', size: '300x300' }).size === null,
+    String(reconcileTile({ ttype: 'wood-classic', size: '300x300' }).size))
   ok('switching size keeps a colour, because both sizes publish it',
     reconcileTile({ ...full, size: '1200x600' }).wood === 'WD-NC-05',
     String(reconcileTile({ ...full, size: '1200x600' }).wood))
@@ -6191,7 +6195,7 @@ section("CEILING TILES — choosing one, and placing it")
   // UNIVIC STRIP for what follows, because it is the range with more than one
   // tile in a block: per-tile overrides and the way the order splits by finish
   // need something to vary against. Wood Classic is now a single tile.
-  useStore.getState().setBrush({ faceRot: 0,
+  useStore.getState().setBrush({
     ttype: 'univicstrip-block', size: '600x600', thickness: 25,
     wood: 'WD-NC-05', perforation: 'PF-NC-08',
   })
@@ -6211,7 +6215,7 @@ section("CEILING TILES — choosing one, and placing it")
   // A Wood Classic tile places too, and reserves exactly the 600 module. Placed
   // and REMOVED again: the sections below count what is on the ceiling, and a
   // stray tile left behind would fail them for the wrong reason.
-  useStore.getState().setBrush({ faceRot: 0,
+  useStore.getState().setBrush({
     ttype: 'wood-classic', size: '600x600', grid: 24, gridColour: 'black', thickness: 25,
     wood: 'WD-NC-05', perforation: 'PF-NC-08',
   })
@@ -6247,7 +6251,7 @@ section("CEILING TILES — choosing one, and placing it")
   // that. At the 100 mm cell this used to be, 632 needed SEVEN cells, so two
   // blocks could only ever be 700 mm apart and 68 mm of ceiling showed between
   // them. That joint is what the pitch was made fine for.
-  const wcModel = tileModelFor({ faceRot: 0, ttype: 'wood-classic', size: '600x600', grid: 24, gridColour: 'black' })
+  const wcModel = tileModelFor({ ttype: 'wood-classic', size: '600x600', grid: 24, gridColour: 'black' })
   const gg0 = useStore.getState().grid()
   ok('a block reserves its MEASURED module, to the millimetre — two across, four down',
     !!one && Math.abs(one.ci * gg0.pitch * 1000 - 2 * wcModel.moduleMm.x) < 1
@@ -6290,7 +6294,7 @@ section("CEILING TILES — choosing one, and placing it")
     // Two SEPARATE blocks cannot touch, because the grid steps 100 mm and the
     // module is 617. One block of N x M tiles can: inside it the tiles are laid
     // at the module itself and the grid only decides where the field starts.
-    const f43 = reconcileTile({ faceRot: 0,
+    const f43 = reconcileTile({
       ttype: 'wood-classic', size: '600x600', grid: 15, gridColour: 'black',
       wood: 'WD-NC-05', perforation: 'PF-NC-08', cols: 4, rows: 3,
     })
@@ -6313,7 +6317,7 @@ section("CEILING TILES — choosing one, and placing it")
 
     // A file that is ALREADY a block is not repeated — that would repeat a
     // ceiling. Measured off the file, not assumed from the range.
-    const us = reconcileTile({ faceRot: 0,
+    const us = reconcileTile({
       ttype: 'univicstrip-block', size: '600x600',
       wood: 'WD-NC-05', perforation: 'PF-NC-08', cols: 9, rows: 9,
     })
@@ -6324,7 +6328,7 @@ section("CEILING TILES — choosing one, and placing it")
   }
   if (secondId) useStore.getState().removeMany(secondIds)
   if (oneId) useStore.getState().removeMany(oneIds)
-  useStore.getState().setBrush({ faceRot: 0,
+  useStore.getState().setBrush({
     ttype: 'univicstrip-block', size: '600x600', wood: 'WD-NC-05', perforation: 'PF-NC-08',
   })
   ok('switching back to baffles clears the tile spec',
@@ -6360,7 +6364,7 @@ section("CEILING TILES — choosing one, and placing it")
       `${emptyTileParams().drop} / ${reconcileTile({ drop: 0.4 }).drop}`)
 
     ok('and the suspension height is NOT one of the things Place waits for',
-      !tileMissingFields({ ...fresh, faceRot: 0, ttype: 'wood-classic', size: '600x600', grid: 24, gridColour: 'black',
+      !tileMissingFields({ ...fresh, ttype: 'wood-classic', size: '600x600', grid: 24, gridColour: 'black',
         thickness: 25, wood: 'WD-NC-05', perforation: 'PF-NC-08' }).length,
       'not required')
     ok('it can be taken all the way to the soffit',
@@ -7942,12 +7946,12 @@ section('THE NEW GRIDS — 15 mm, 24 mm and Silhouette, re-cut onto a true 600')
     // (renamed since: "15 mm Shadow Line Grid", "24 / 15 mm Exposed T Grid")
     tileGridsFor('600x600').join() === '15,24,silhouette' && gridLabel('silhouette') === '15 mm Shadow Line Grid'
     && gridLabel(24) === '24 mm Exposed T Grid' && gridLabel(15) === '15 mm Exposed T Grid')
-  const sil = tileModelFor({ faceRot: 0, ttype: 'wood-classic', size: '600x600', grid: 'silhouette', gridColour: 'black' })
-  const fifteen = tileModelFor({ faceRot: 0, ttype: 'wood-classic', size: '600x600', grid: 15, gridColour: 'black' })
+  const sil = tileModelFor({ ttype: 'wood-classic', size: '600x600', grid: 'silhouette', gridColour: 'black' })
+  const fifteen = tileModelFor({ ttype: 'wood-classic', size: '600x600', grid: 15, gridColour: 'black' })
   ok('and picking it picks the Silhouette file, while 15 mm stays the plain 15 mm tee',
     /Silhouette\.glb$/.test(sil?.file ?? '') && /15mm\.glb$/.test(fifteen?.file ?? '') && sil?.moduleMm.x === 600,
     `${sil?.file} / ${fifteen?.file}`)
-  ok('a tile on it keeps the choice', reconcileTile({ faceRot: 0, ttype: 'wood-classic', size: '600x600', grid: 'silhouette', gridColour: 'black' }).grid === 'silhouette')
+  ok('a tile on it keeps the choice', reconcileTile({ ttype: 'wood-classic', size: '600x600', grid: 'silhouette', gridColour: 'black' }).grid === 'silhouette')
   const fieldsSrc3 = codeOf(fs.readFileSync('src/ui/TileFields.jsx', 'utf8'))
   ok('the Grid type dropdown labels each one',
     /\.\.\.grids\.map\(\(g\) => \(\{ value: g, label: gridLabel\(g\) \}\)\)/.test(fieldsSrc3)
@@ -8243,7 +8247,7 @@ section('ONE QUESTION AT A TIME — every field unlocks once the answers above i
       g.before('size') === null)
   }
   {
-    const g = gateOf({ faceRot: 0, ttype: 'x', size: 600, thickness: 15 }, CHAIN)
+    const g = gateOf({ ttype: 'x', size: 600, thickness: 15 }, CHAIN)
     ok('nothing waits once every answer above it exists', g.before('thickness') === null)
   }
   {
@@ -8320,8 +8324,8 @@ section('ONE QUESTION AT A TIME — every field unlocks once the answers above i
   }
   // (a tile's main range, `category`, as reconcileTile writes it off the range)
   const tcat = (await import('../src/lib/tiles.js')).tileCategoryOf
-  for (const spec of [{ ttype: 'wood-classic' }, { faceRot: 0, ttype: 'univicstrip-block', size: '600x600' },
-    { faceRot: 0, ttype: 'designer-textile', size: '600x600', grid: 24, gridColour: 'black' }, { category: 'arte', size: '600x600' }]) {
+  for (const spec of [{ ttype: 'wood-classic' }, { ttype: 'univicstrip-block', size: '600x600' },
+    { ttype: 'designer-textile', size: '600x600', grid: 24, gridColour: 'black' }, { category: 'arte', size: '600x600' }]) {
     const withCat = { ...spec, category: spec.category ?? tcat(spec.ttype) }
     ok(`tile staircase and "still to choose" agree: ${JSON.stringify(withCat)}`,
       agrees(tileRequired, tileMissingFields, withCat))
@@ -8365,8 +8369,8 @@ section('ONE QUESTION AT A TIME — every field unlocks once the answers above i
   for (const [file, chain] of [
     ['src/ui/CloudFields.jsx', 'cloudRequired'],
     ['src/ui/BaffleFields.jsx', 'baffleRequired'],
-    // the brush's chain (its quantity and X × Y) or a placed block's
-    ['src/ui/TileFields.jsx', 'brush \\? tileBrushRequired\\(p\\) : tileRequired'],
+    // the sidebar's and a placed block's alike: the print's turn is not asked
+    ['src/ui/TileFields.jsx', 'tileRequired'],
     ['src/ui/FlyFields.jsx', 'flyRequired'],
   ]) {
     const src = fs.readFileSync(file, 'utf8')
@@ -10331,7 +10335,7 @@ section('PRINTED TILE FAMILIES — CT1, CT2, …')
       JSON.stringify(spec.sizes))
 
     const code = patternsFor(fam)[0].code
-    const kept = reconcileTile({ faceRot: 0, ttype: fam, size: '600x600', pattern: code })
+    const kept = reconcileTile({ ttype: fam, size: '600x600', pattern: code })
     ok('a code of its own family survives reconcile', kept.pattern === code, String(kept.pattern))
     // CT2-NC-01 is not a code the Floral range has, and a tile wearing one
     // range's artwork inside another's block cannot be ordered.
@@ -10339,8 +10343,8 @@ section('PRINTED TILE FAMILIES — CT1, CT2, …')
     if (other) {
       const wrong = patternsFor(other)[0].code
       ok('and one from another family does not',
-        reconcileTile({ faceRot: 0, ttype: fam, size: '600x600', pattern: wrong }).pattern === null,
-        String(reconcileTile({ faceRot: 0, ttype: fam, size: '600x600', pattern: wrong }).pattern))
+        reconcileTile({ ttype: fam, size: '600x600', pattern: wrong }).pattern === null,
+        String(reconcileTile({ ttype: fam, size: '600x600', pattern: wrong }).pattern))
     }
     // --- the boards a range is made in ------------------------------------
     // Embossed was held to 40 mm, as the Embossed BAFFLE is, until "embossed
@@ -10350,10 +10354,10 @@ section('PRINTED TILE FAMILIES — CT1, CT2, …')
         JSON.stringify(thicknessesForType('CT6')) === JSON.stringify(TILE_THICKNESSES),
         JSON.stringify(thicknessesForType('CT6')))
       ok('and keep the range at 25 mm as at 40',
-        reconcileTile({ faceRot: 0, ttype: 'CT6', size: '600x600', thickness: 25 }).ttype === 'CT6'
-          && reconcileTile({ faceRot: 0, ttype: 'CT6', size: '600x600', thickness: 25 }).thickness === 25
-          && reconcileTile({ faceRot: 0, ttype: 'CT6', size: '600x600', thickness: 40 }).ttype === 'CT6',
-        JSON.stringify(reconcileTile({ faceRot: 0, ttype: 'CT6', size: '600x600', thickness: 25 })))
+        reconcileTile({ ttype: 'CT6', size: '600x600', thickness: 25 }).ttype === 'CT6'
+          && reconcileTile({ ttype: 'CT6', size: '600x600', thickness: 25 }).thickness === 25
+          && reconcileTile({ ttype: 'CT6', size: '600x600', thickness: 40 }).ttype === 'CT6',
+        JSON.stringify(reconcileTile({ ttype: 'CT6', size: '600x600', thickness: 25 })))
     }
     // --- the panels a range is pressed in ---------------------------------
     // Embossed is also made as a 600 x 1200 board, which this catalogue calls
@@ -10374,9 +10378,9 @@ section('PRINTED TILE FAMILIES — CT1, CT2, …')
         ok('  a family given the long panel is pressed square and long',
           sizesForType('CT6').join(',') === '600x600,1200x600', sizesForType('CT6').join(','))
         ok('  and the long one resolves to a grid file that exists',
-          !!tileModelFor({ faceRot: 0, ttype: 'CT6', size: '1200x600', grid: 24, gridColour: 'black' }),
+          !!tileModelFor({ ttype: 'CT6', size: '1200x600', grid: 24, gridColour: 'black' }),
           'the long panel falls back to the square’s measurements')
-        const long = reconcileTile({ faceRot: 0, ttype: 'CT6', size: '1200x600', grid: 24, gridColour: 'black', thickness: 40 })
+        const long = reconcileTile({ ttype: 'CT6', size: '1200x600', grid: 24, gridColour: 'black', thickness: 40 })
         ok('  so the spec measures the long panel, not the square',
           [long.tileMm.x, long.tileMm.z].sort((a, b) => a - b).join('x') === '595x1195',
           JSON.stringify(long.tileMm))
@@ -11187,10 +11191,10 @@ section('UNIVIC STRIP IS A CEILING-TILE RANGE — one photo per lay-in tile')
     && !TILE_TYPES.univicstrip)
 
   // --- a tile in it -----------------------------------------------------------
-  const tile = reconcileTile({ faceRot: 0, ttype: 'univicstrip', size: '600x600', grid: 24, gridColour: 'black', thickness: 25, pattern: 'Double Groove · Merlot' })
+  const tile = reconcileTile({ ttype: 'univicstrip', size: '600x600', grid: 24, gridColour: 'black', thickness: 25, pattern: 'Double Groove · Merlot' })
   ok('a tile in Double Groove · Merlot keeps it', tile.ttype === 'univicstrip' && tile.pattern === 'Double Groove · Merlot',
     `${tile.ttype} / ${tile.pattern}`)
-  const saved = reconcileTile({ faceRot: 0, ttype: 'univicstrip', size: '600x600', grid: 24, gridColour: 'black', thickness: 25, pattern: 'Alpine Frost',
+  const saved = reconcileTile({ ttype: 'univicstrip', size: '600x600', grid: 24, gridColour: 'black', thickness: 25, pattern: 'Alpine Frost',
     tileOverrides: { 1: { pattern: 'Alpine Frost' } } })
   ok('one saved in the old single photo comes back as the style that was — Single Groove · Alpine Frost',
     saved.pattern === 'Single Groove · Alpine Frost' && saved.tileOverrides?.[1]?.pattern === 'Single Groove · Alpine Frost',
@@ -11246,12 +11250,12 @@ section('A PENCIL ON HOVER — and the editor is a modal, not the right panel')
   const bare = itemLabel({ ...cloud, params: { ...cloud.params, colour: null } })
   ok('an unchosen finish is no code, not somebody else\'s', bare.code === null, JSON.stringify(bare))
   const strip = { id: 't1', type: 'tiles', cell: [0, 0], ci: 6, cj: 6,
-    params: { faceRot: 0, ttype: 'univicstrip', size: '600x600', grid: 24, gridColour: 'black', thickness: 25, pattern: 'Alpine Frost', cols: 1, rows: 1 } }
+    params: { ttype: 'univicstrip', size: '600x600', grid: 24, gridColour: 'black', thickness: 25, pattern: 'Alpine Frost', cols: 1, rows: 1 } }
   const ls = itemLabel(strip)
   ok('a Univic Strip tile says its range, size and colour',
     ls.name === 'Univic Strip 600 × 600' && ls.code === 'Alpine Frost', JSON.stringify(ls))
   const wood = { id: 't2', type: 'tiles', cell: [0, 0], ci: 12, cj: 12,
-    params: { faceRot: 0, ttype: 'wood-classic', size: '600x600', grid: 24, gridColour: 'black', thickness: 25, wood: 'WD-NC-05', perforation: 'PF-NC-08',
+    params: { ttype: 'wood-classic', size: '600x600', grid: 24, gridColour: 'black', thickness: 25, wood: 'WD-NC-05', perforation: 'PF-NC-08',
       // The accent on the FIRST tile, so naming whichever row comes first would be caught.
       cols: 2, rows: 2, tileOverrides: { 0: { wood: 'WD-NC-15' } } } }
   const lw = itemLabel(wood)
@@ -11545,11 +11549,11 @@ section('WOOD CLASSIC AND PERFORATION ARE TWO RANGES — and saved ceilings keep
     JSON.stringify(offered.slice(0, 2).map((t) => t.label)))
   ok('the same tile under both — same veneers, same models',
     TILE_TYPES.perforated.range === TILE_TYPES['wood-classic'].range && !TILE_TYPES.perforated.model
-    && tileModelFor({ faceRot: 0, ttype: 'perforated', size: '600x600', grid: 24, gridColour: 'black' })?.file
-      === tileModelFor({ faceRot: 0, ttype: 'wood-classic', size: '600x600', grid: 24, gridColour: 'black' })?.file)
+    && tileModelFor({ ttype: 'perforated', size: '600x600', grid: 24, gridColour: 'black' })?.file
+      === tileModelFor({ ttype: 'wood-classic', size: '600x600', grid: 24, gridColour: 'black' })?.file)
   ok('Wood Classic is the veneer alone, Perforation both',
     !tileIsPerforated({ ttype: 'wood-classic' }) && tileIsPerforated({ ttype: 'perforated' }))
-  const veneer = reconcileTile({ faceRot: 0, ttype: 'wood-classic', size: '600x600', grid: 24, gridColour: 'black', thickness: 25,
+  const veneer = reconcileTile({ ttype: 'wood-classic', size: '600x600', grid: 24, gridColour: 'black', thickness: 25,
     wood: 'WD-NC-05', perforation: 'PF-NC-08', tileOverrides: { 2: { perforation: 'PF-NC-10', wood: 'WD-NC-21' } } })
   ok('a Wood Classic tile handed a perforation drops it — the block\'s and a tile\'s own',
     veneer.perforation === null && veneer.tileOverrides[2]?.perforation === undefined
@@ -11560,7 +11564,7 @@ section('WOOD CLASSIC AND PERFORATION ARE TWO RANGES — and saved ceilings keep
   useStore.setState({ items: [], selectedIds: [], selectedId: null })
   S().setProduct('tiles')
   askTiles()
-  S().setBrush({ faceRot: 0, ttype: 'perforated', size: '600x600', grid: 24, gridColour: 'black', thickness: 25, wood: 'WD-NC-05', perforation: 'PF-NC-08' })
+  S().setBrush({ ttype: 'perforated', size: '600x600', grid: 24, gridColour: 'black', thickness: 25, wood: 'WD-NC-05', perforation: 'PF-NC-08' })
   S().setBrush({ ttype: 'wood-classic' })
   ok('Perforation to Wood Classic keeps the veneer and drops the holes',
     S().brush.params.wood === 'WD-NC-05' && S().brush.params.perforation === null,
@@ -11587,7 +11591,7 @@ section('WOOD CLASSIC AND PERFORATION ARE TWO RANGES — and saved ceilings keep
     migrateTileParams(old, 4).ttype === 'wood-classic')
   // Through the store, the way a file, a saved layout, a share link and a
   // reload all arrive: a version-3 document loaded with fromJSON.
-  S().setBrush({ faceRot: 0, ttype: 'perforated', size: '600x600', grid: 24, gridColour: 'black', thickness: 25, wood: 'WD-NC-05', perforation: 'PF-NC-08', cols: 2, rows: 4 })
+  S().setBrush({ ttype: 'perforated', size: '600x600', grid: 24, gridColour: 'black', thickness: 25, wood: 'WD-NC-05', perforation: 'PF-NC-08', cols: 2, rows: 4 })
   const pid = S().placeAt(3000, 3000)
   ok('a Perforation block can be placed', !!pid)
   const v4 = JSON.parse(JSON.stringify(S().toJSON()))
@@ -11656,7 +11660,7 @@ section('A BLOCK IS OUTLINED AS A BLOCK — and a veneer block wears no artwork'
   // family, so the brush carried Floral into Wood Classic. The tiles drew in
   // veneer; the schedule, which reads the artwork first, ordered four Floral
   // panels for them.
-  const stale = reconcileTile({ faceRot: 0, ttype: 'wood-classic', size: '1200x600', grid: 24, gridColour: 'black', thickness: 25,
+  const stale = reconcileTile({ ttype: 'wood-classic', size: '1200x600', grid: 24, gridColour: 'black', thickness: 25,
     wood: 'WD-NC-05', perforation: 'PF-NC-08', pattern: 'CT5-NC-01_1', patternSet: 'CT5-NC-01', cols: 3, rows: 2 })
   ok('a veneer range drops artwork it was handed', stale.pattern === null && stale.patternSet === null,
     `${stale.pattern} / ${stale.patternSet}`)
@@ -11666,18 +11670,18 @@ section('A BLOCK IS OUTLINED AS A BLOCK — and a veneer block wears no artwork'
   ok('so its order is its veneer, not Floral',
     woodRows.length === 1 && woodRows[0].code === 'WD-NC-05' && woodRows[0].qty === 6,
     JSON.stringify(woodRows.map((r) => [r.code, r.qty])))
-  const perfStale = reconcileTile({ faceRot: 0, ttype: 'perforated', size: '1200x600', grid: 24, gridColour: 'black', thickness: 25,
+  const perfStale = reconcileTile({ ttype: 'perforated', size: '1200x600', grid: 24, gridColour: 'black', thickness: 25,
     wood: 'WD-NC-05', perforation: 'PF-NC-08', pattern: 'CT5-NC-01_1', patternSet: 'CT5-NC-01', cols: 3, rows: 2 })
   const perfRows = buildSchedule([{ id: 'p', type: 'tiles', cell: [0, 0], ci: 3600, cj: 1200, params: perfStale }]).rows
   ok('and a Perforation block orders veneer and perforation, not Floral',
     perfStale.patternSet === null && perfRows.length === 1 && perfRows[0].code === 'WD-NC-05 + PF-NC-08',
     JSON.stringify(perfRows.map((r) => [r.code, r.qty])))
   ok('while a printed range keeps its artwork',
-    reconcileTile({ faceRot: 0, ttype: 'CT5', size: '600x600', grid: 24, gridColour: 'black', thickness: 25, patternSet: 'CT5-NC-02' }).patternSet === 'CT5-NC-02')
+    reconcileTile({ ttype: 'CT5', size: '600x600', grid: 24, gridColour: 'black', thickness: 25, patternSet: 'CT5-NC-02' }).patternSet === 'CT5-NC-02')
   useStore.setState({ items: [], selectedIds: [], selectedId: null })
   S().setProduct('tiles')
   askTiles()
-  S().setBrush({ faceRot: 0, ttype: 'CT5', size: '600x600', grid: 24, gridColour: 'black', thickness: 25, patternSet: 'CT5-NC-01', pattern: 'CT5-NC-01_1' })
+  S().setBrush({ ttype: 'CT5', size: '600x600', grid: 24, gridColour: 'black', thickness: 25, patternSet: 'CT5-NC-01', pattern: 'CT5-NC-01_1' })
   S().setBrush({ ttype: 'wood-classic' })
   ok('changing the brush from Floral to Wood Classic leaves no Floral behind',
     S().brush.params.pattern == null && S().brush.params.patternSet == null,
@@ -11811,7 +11815,7 @@ section('FLORAL COMES IN SETS OF FOUR — picked a panel at a time, or all four 
     tileFinishOf({ ...setBlock, tileOverrides: { 2: { pattern: 'CT5-NC-04_1' } } }, 2).pattern === 'CT5-NC-04_1')
 
   // --- the spec ---------------------------------------------------------------------
-  const base = { faceRot: 0, ttype: 'CT5', size: '600x600', grid: 24, gridColour: 'black', thickness: 25 }
+  const base = { ttype: 'CT5', size: '600x600', grid: 24, gridColour: 'black', thickness: 25 }
   const kept = reconcileTile({ ...base, patternSet: 'CT5-NC-02', pattern: 'CT5-NC-05_4' })
   ok('a set holds its pattern on its own panel A, so the two never disagree',
     kept.patternSet === 'CT5-NC-02' && kept.pattern === 'CT5-NC-02_1', `${kept.patternSet} / ${kept.pattern}`)
@@ -11995,11 +11999,11 @@ section('THE CLIENT\'S ORDER — ceiling, X x Y, grid type, grid colour, size, t
   ok('and the required list is the same order, the range (its main range) after the board',
     T.tileRequired({}).map(([k]) => k).join() === 'size,grid,gridColour,thickness,category',
     T.tileRequired({}).map(([k]) => k).join())
-  // the print's turn waits on the face above it, and is the last on screen
-  ok('the print rotation waits for everything above it and comes last; nothing waits between the size and the grid',
-    /faceTurn: gate\.before\('faceRot'\),/.test(panel) && !/gate\.before\('quantity'\)/.test(panel)
+  // the print's turn waits on nothing: it is never asked, and is the editor's alone
+  ok('the print rotation waits on nothing and is not in the order; nothing waits between the size and the grid',
+    !/faceTurn: gate\.before/.test(panel) && !/gate\.before\('quantity'\)/.test(panel)
     && /const order = \[\s*'size',\s*\.\.\.\(asksGrid \? \['grid', 'gridColour'\] : \[\]\),\s*'thickness',/.test(panel)
-    && /\.\.\.\(ranged \? \['faceTurn'\] : \[\]\),\s*\]/.test(panel))
+    && !/\['faceTurn'\]/.test(panel) && /const gate = gateOf\(p, tileRequired\(p\)\)/.test(panel))
   ok('nothing below the range is asked until there is one',
     !T.tileRequired({}).some(([k]) => ['wood', 'perforation', 'pattern', 'textile'].includes(k))
     && /\{!ranged \? null : hasSets/.test(panel))
@@ -12021,7 +12025,7 @@ section('THE CLIENT\'S ORDER — ceiling, X x Y, grid type, grid colour, size, t
     (() => {
       S().setProduct('tiles')
       askTiles()
-      S().setBrush({ faceRot: 0, grid: 24, gridColour: 'black', size: '600x600', thickness: 25, ttype: 'wood-classic', cols: 3, rows: 2 })
+      S().setBrush({ grid: 24, gridColour: 'black', size: '600x600', thickness: 25, ttype: 'wood-classic', cols: 3, rows: 2 })
       S().setBrush({ ttype: 'perforated' })
       const b = S().brush.params
       return b.cols === 3 && b.rows === 2 && b.ttype === 'perforated'
@@ -12070,7 +12074,7 @@ section('THE CLIENT\'S ORDER — ceiling, X x Y, grid type, grid colour, size, t
   {
     const { sheetContent } = await import('../src/lib/sheet.js')
     const tileItem = { id: 'tg', type: 'tiles', cell: [10, 10], ci: 6, cj: 6, rot: 0,
-      params: T.reconcileTile({ faceRot: 0, grid: 24, gridColour: 'white', size: '600x600', thickness: 25,
+      params: T.reconcileTile({ grid: 24, gridColour: 'white', size: '600x600', thickness: 25,
         ttype: 'wood-classic', wood: 'WD-NC-05', cols: 1, rows: 1 }) }
     const withTiles = sheetContent([tileItem], [], S().room())
     const without = sheetContent([], [], S().room())
@@ -12086,11 +12090,11 @@ section('THE CLIENT\'S ORDER — ceiling, X x Y, grid type, grid colour, size, t
     && T.migrateTileParams({ ttype: 'wood-classic', gridColour: 'white' }, 4).gridColour === 'white'
     && T.migrateTileParams({ ttype: 'wood-classic' }, 5).gridColour === undefined)
   ok('which is what the schema number says', St.SCHEMA_VERSION === 5 && T.GRID_COLOUR_VERSION === 5)
-  if (tileModelFor({ faceRot: 0, ttype: 'wood-classic', size: '600x600', grid: 24 })) {
+  if (tileModelFor({ ttype: 'wood-classic', size: '600x600', grid: 24 })) {
     useStore.setState({ items: [], groups: [], selectedIds: [], selectedId: null })
     S().setProduct('tiles')
     askTiles()
-    S().setBrush({ faceRot: 0, grid: 24, gridColour: 'black', size: '600x600', thickness: 25, ttype: 'wood-classic', wood: 'WD-NC-05', cols: 2, rows: 4 })
+    S().setBrush({ grid: 24, gridColour: 'black', size: '600x600', thickness: 25, ttype: 'wood-classic', wood: 'WD-NC-05', cols: 2, rows: 4 })
     const id = S().placeAt(3000, 3000)
     const doc = JSON.parse(JSON.stringify(S().toJSON()))
     doc.version = 4
@@ -12106,7 +12110,7 @@ section('THE CLIENT\'S ORDER — ceiling, X x Y, grid type, grid colour, size, t
   ok('the long size is said short side first, 600 × 1200',
     T.TILE_SIZES['1200x600'].label === '600 × 1200' && T.TILE_SIZES['600x600'].label === '600 × 600')
   {
-    const sched = St.buildSchedule([{ id: 't', type: 'tiles', params: T.reconcileTile({ faceRot: 0,
+    const sched = St.buildSchedule([{ id: 't', type: 'tiles', params: T.reconcileTile({
       grid: 24, gridColour: 'black', size: '1200x600', thickness: 25, ttype: 'wood-classic', wood: 'WD-NC-05', cols: 1, rows: 1 }) }])
     ok('and the BOM says it the same way',
       /^600×1200 · /.test(sched.rows[0]?.finishLabel ?? ''), sched.rows[0]?.finishLabel)
@@ -12133,7 +12137,7 @@ section('THE CLIENT\'S ORDER — ceiling, X x Y, grid type, grid colour, size, t
       && T.tileRangeMisfit('wood-classic', { size: '1200x600', thickness: 40 }) === null
       && T.tileRangeMisfit('CT6', { size: '1200x600', thickness: 40 }) === '600 × 600 only'
       && T.tileRangeMisfit('CT6', { size: '600x600', thickness: 25 }) === null)
-    const floral = T.reconcileTile({ faceRot: 0, grid: 24, gridColour: 'black', size: '1200x600', thickness: 25,
+    const floral = T.reconcileTile({ grid: 24, gridColour: 'black', size: '1200x600', thickness: 25,
       ttype: 'CT5', patternSet: 'CT5-NC-01', pattern: 'CT5-NC-01_1' })
     ok('changing the size under a range not made in it drops the range and its artwork, not the size',
       floral.ttype === null && floral.pattern === null && floral.patternSet === null && floral.size === '1200x600',
@@ -12217,11 +12221,11 @@ section('THE BOM AS TILES — bottom-left of the canvas, the whole ceiling, alwa
   const empty = bomSummary([], S().room())
   ok('an empty ceiling sums to nothing, without failing',
     empty.units === 0 && empty.rows.length === 0 && empty.covered === 0 && empty.coveredPct === 0 && !empty.hasBaffles)
-  if (tileModelFor({ faceRot: 0, ttype: 'wood-classic', size: '600x600', grid: 24 })) {
+  if (tileModelFor({ ttype: 'wood-classic', size: '600x600', grid: 24 })) {
     S().setProduct('tiles')
     askTiles()
     // 4 x 2: a block is 8 tiles or more, in fours
-    S().setBrush({ faceRot: 0, grid: 24, gridColour: 'black', size: '600x600', thickness: 25, ttype: 'wood-classic', wood: 'WD-NC-05', cols: 4, rows: 2 })
+    S().setBrush({ grid: 24, gridColour: 'black', size: '600x600', thickness: 25, ttype: 'wood-classic', wood: 'WD-NC-05', cols: 4, rows: 2 })
     S().placeAt(3000, 3000)
     const one = bomSummary(S().items, S().room())
     const bom = buildSchedule(S().items)
@@ -12290,9 +12294,9 @@ section('THE BOM AS TILES — bottom-left of the canvas, the whole ceiling, alwa
   // Seen in the browser: every tile line wore the same brown square, Floral
   // included, and "600×600 · CT5-…" pushed the code off the end.
   {
-    const floral = T_bom.reconcileTile({ faceRot: 0, grid: 24, gridColour: 'black', size: '600x600', thickness: 25,
+    const floral = T_bom.reconcileTile({ grid: 24, gridColour: 'black', size: '600x600', thickness: 25,
       ttype: 'CT5', patternSet: 'CT5-NC-01', pattern: 'CT5-NC-01_1', cols: 2, rows: 2 })
-    const veneer = T_bom.reconcileTile({ faceRot: 0, grid: 24, gridColour: 'black', size: '600x600', thickness: 25,
+    const veneer = T_bom.reconcileTile({ grid: 24, gridColour: 'black', size: '600x600', thickness: 25,
       ttype: 'wood-classic', wood: 'WD-NC-05', cols: 1, rows: 1 })
     const rows = buildSchedule([{ id: 'f', type: 'tiles', params: floral }, { id: 'v', type: 'tiles', params: veneer }]).rows
     const art = rows.filter((r) => r.face?.printed)
@@ -12349,7 +12353,7 @@ section('A BOM LINE LIGHTS WHAT IT COUNTS — the exact tiles and fins, not the 
   const outline = codeOf(fs.readFileSync('src/three/Outline.jsx', 'utf8'))
 
   // --- every line knows what it counts -----------------------------------------
-  const base = { faceRot: 0, grid: 24, gridColour: 'black', size: '600x600', thickness: 25, ttype: 'wood-classic', wood: 'WD-NC-05' }
+  const base = { grid: 24, gridColour: 'black', size: '600x600', thickness: 25, ttype: 'wood-classic', wood: 'WD-NC-05' }
   const accentWood = T.woodsFor('600x600').map((w) => w.code).find((c) => c !== 'WD-NC-05')
   const block = { id: 'blk', type: 'tiles', params: T.reconcileTile({ ...base, cols: 4, rows: 4, tileOverrides: { 5: { wood: accentWood } } }) }
   const other = { id: 'oth', type: 'tiles', params: T.reconcileTile({ ...base, cols: 1, rows: 1 }) }
@@ -12758,12 +12762,12 @@ section('A GROUP BUTTON, TOP RIGHT, WHEN MORE THAN ONE SET IS SELECTED')
     /className="pointer-events-none absolute right-\[140px\]/.test(src) && /const pill = 'pointer-events-auto /.test(src))
 
   // the store behind it: two placed, both selected, grouped, ungrouped — undoably
-  if (tileModelFor({ faceRot: 0, ttype: 'wood-classic', size: '600x600', grid: 24 })) {
+  if (tileModelFor({ ttype: 'wood-classic', size: '600x600', grid: 24 })) {
     useStore.setState({ items: [], groups: [], selectedIds: [], selectedId: null })
     S().setProduct('tiles')
     askTiles()
     // 2 x 4, the fewest tiles a block may be
-    S().setBrush({ faceRot: 0, grid: 24, gridColour: 'black', size: '600x600', thickness: 25, ttype: 'wood-classic', wood: 'WD-NC-05', cols: 2, rows: 4 })
+    S().setBrush({ grid: 24, gridColour: 'black', size: '600x600', thickness: 25, ttype: 'wood-classic', wood: 'WD-NC-05', cols: 2, rows: 4 })
     // each placement goes down as its tiles (splitTileBlock): all of both
     S().placeAt(2000, 2000); const aIds = [...S().selectedIds]
     S().placeAt(4000, 2000); const bIds = [...S().selectedIds]
@@ -12906,7 +12910,7 @@ section('A DXF FOR AUTOCAD: THE PLAN, TO SCALE, IN MILLIMETRES')
   // ---- the drawing
   const g = { pitch: 0.001, cols: 6000, rows: 5000, originX: -3, originZ: -2.5, y: 3 }
   const items = [
-    { id: 't', type: 'tiles', cell: [3700, 4000], ci: 600, cj: 1200, rot: 90, params: { faceRot: 0, ttype: 'wood-classic', size: '600x600', wood: 'WD-NC-05', cols: 2, rows: 1 } },
+    { id: 't', type: 'tiles', cell: [3700, 4000], ci: 600, cj: 1200, rot: 90, params: { ttype: 'wood-classic', size: '600x600', wood: 'WD-NC-05', cols: 2, rows: 1 } },
     { id: 'c', type: 'clouds', cell: [500, 500], ci: 840, cj: 840, rot: 0, params: { shape: 'circle', size: 900 } },
     { id: 'late', type: 'fly', cell: [3000, 1000], ci: 1099, cj: 1166, rot: 0, params: { size: 4 } },
   ]
@@ -13199,7 +13203,7 @@ section('PEBBLE — PLACED LIKE A FLY, IN SOLID PET')
     && rows[0].lengthMm === 2207 && rows[0].depthMm === 1100 && rows[0].members.every((m) => m.part === null))
   ok('its hover chip names it and its colour', itemLabel(one).name === 'Pebble' && itemLabel(one).code === 'FB3_Green_7')
   ok('and its area is its footprint\'s', Math.abs(itemExtent(one).length - e0.length) < 1e-9)
-  if (tileModelFor({ faceRot: 0, ttype: 'wood-classic', size: '600x600', grid: 24 })) {
+  if (tileModelFor({ ttype: 'wood-classic', size: '600x600', grid: 24 })) {
     useStore.setState({ items: [], groups: [], selectedIds: [], selectedId: null })
     S().setProduct('pebble')
     S().setBrush({ colour: 'FB3_Green_1' })
@@ -14099,7 +14103,7 @@ section('UNIVIC STRIP — NO SQUARE STYLES')
   ok('only to a face that exists, and only for this family',
     T.currentPattern('univicstrip', 'Square · Nonesuch') === 'Square · Nonesuch'
     && T.currentPattern('CT2', 'Square · Merlot') === 'Square · Merlot')
-  const saved = reconcileTile({ faceRot: 0, ttype: 'univicstrip', size: '600x600', grid: 24, gridColour: 'black', thickness: 25,
+  const saved = reconcileTile({ ttype: 'univicstrip', size: '600x600', grid: 24, gridColour: 'black', thickness: 25,
     pattern: 'Square · Merlot', tileOverrides: { 1: { pattern: 'Double Square · Solara' } } })
   ok('a saved block and its per-tile finish both come back in the straight style',
     saved.pattern === 'Single Groove · Merlot' && saved.tileOverrides?.[1]?.pattern === 'Double Groove · Solara',
@@ -15040,7 +15044,7 @@ section('DUPLICATE, ON THE SELECTION BAR — ONE SET, SEVERAL, OR A GROUP')
     /if \(k === 'd'\) \{ e\.preventDefault\(\); return s\.duplicateSelected\(\) \}/.test(app))
 
   // the store behind it
-  if (tileModelFor({ faceRot: 0, ttype: 'wood-classic', size: '600x600', grid: 24 })) {
+  if (tileModelFor({ ttype: 'wood-classic', size: '600x600', grid: 24 })) {
     useStore.setState({ items: [], groups: [], selectedIds: [], selectedId: null, ceilingOverride: null })
     // SQUARE CLOUDS, 1.2 m: a set that goes down as one piece. Tile blocks did,
     // until "when we put tiles, they will be ungrouped after putting
@@ -15128,7 +15132,7 @@ section('DUPLICATE, ON THE SELECTION BAR — ONE SET, SEVERAL, OR A GROUP')
     // 2.4 m, laid as its 16 tiles, all selected — no room for a copy of them
     S().setProduct('tiles')
     askTiles()
-    S().setBrush({ faceRot: 0, grid: 24, gridColour: 'black', size: '600x600', thickness: 25, ttype: 'wood-classic', wood: 'WD-NC-05', cols: 4, rows: 4, quantity: 16 })
+    S().setBrush({ grid: 24, gridColour: 'black', size: '600x600', thickness: 25, ttype: 'wood-classic', wood: 'WD-NC-05', cols: 4, rows: 4, quantity: 16 })
     const full = S().placeAt(1500, 1500)
     S().selectMany([...S().selectedIds])
     const undoBefore = S().undoStack.length
@@ -15502,11 +15506,11 @@ section('PAINT — PICK A FINISH OFF ONE SET, OR CHOOSE ONE, AND LAY IT ON OTHER
     JSON.stringify([r.why, item(v1).params.family]))
 
   // --- tiles ----------------------------------------------------------------------------
-  if (tileModelFor({ faceRot: 0, ttype: 'wood-classic', size: '600x600', grid: 24 })) {
+  if (tileModelFor({ ttype: 'wood-classic', size: '600x600', grid: 24 })) {
     fresh()
     S().setProduct('tiles')
     askTiles()
-    const tileBrush = { faceRot: 0, grid: 24, gridColour: 'black', size: '600x600', thickness: 25, ttype: 'wood-classic', wood: 'WD-NC-05', cols: 2, rows: 4 }
+    const tileBrush = { grid: 24, gridColour: 'black', size: '600x600', thickness: 25, ttype: 'wood-classic', wood: 'WD-NC-05', cols: 2, rows: 4 }
     S().setBrush(tileBrush)
     const t1 = S().placeAt(1500, 1500)
     S().setBrush({ wood: 'WD-NC-21' })
@@ -17516,7 +17520,7 @@ section('THE RANGE VIEWER — EVERY TILE RANGE AND ITS PRINTS')
   S().clear()
   S().setProduct('tiles')
   askTiles()
-  S().setBrush({ faceRot: 0, grid: tileGridsFor(null)[0], gridColour: Object.keys(T.GRID_COLOURS)[0], size: '600x600', thickness: 25 })
+  S().setBrush({ grid: tileGridsFor(null)[0], gridColour: Object.keys(T.GRID_COLOURS)[0], size: '600x600', thickness: 25 })
   const B = () => S().brush.params
   const veneer = woodsFor('600x600')[2]?.code
   const holes = perforationsFor('600x600')[4]?.code
@@ -19433,7 +19437,7 @@ section('A SILHOUETTE GRID IS WHITE ONLY')
   ok('a Silhouette grid comes in white alone; the Tegular grids in both',
     JSON.stringify(T.gridColoursFor('silhouette')) === '["white"]'
     && JSON.stringify(T.gridColoursFor(15)) === '["black","white"]' && JSON.stringify(T.gridColoursFor(24)) === '["black","white"]')
-  const base = { ...T.emptyTileParams(), faceRot: 0, size: '600x600', thickness: 25, ttype: 'wood-classic', wood: 'WD-NC-05' }
+  const base = { ...T.emptyTileParams(), size: '600x600', thickness: 25, ttype: 'wood-classic', wood: 'WD-NC-05' }
   const sil = T.reconcileTile({ ...base, grid: 'silhouette', gridColour: 'black' })
   const silBlank = T.reconcileTile({ ...base, grid: 'silhouette', gridColour: null })
   const teg = T.reconcileTile({ ...base, grid: 15, gridColour: 'black' })
@@ -19896,7 +19900,7 @@ section('FILL THE REST OF THE CEILING, OR THE WHOLE OF IT')
     clouds: { type: 'clouds', params: C.reconcileCloud({ ...C.defaultCloudParams(), shape, size: C.sizesFor(shape).at(-1), family: 'cloud-series', colour: 'CL-04_Blue' }) },
     baffles: { type: 'baffles', params: St.reconcile({ ...defaultBaffleParams() }) },
     fly: { type: 'fly', params: FL.reconcileFly({ ...FL.defaultFlyParams(), size: 4, colour: 'FB3_Blue_4' }) },
-    tiles: { type: 'tiles', params: T.reconcileTile({ ...T.emptyTileParams(), faceRot: 0, grid: 24, gridColour: 'black', size: '600x600', thickness: 25, ttype: 'wood-classic', wood: 'WD-NC-05', cols: 2, rows: 2 }) },
+    tiles: { type: 'tiles', params: T.reconcileTile({ ...T.emptyTileParams(), grid: 24, gridColour: 'black', size: '600x600', thickness: 25, ttype: 'wood-classic', wood: 'WD-NC-05', cols: 2, rows: 2 }) },
   }
   const fps = (list) => list.map((it) => G.footprint(it, g))
   const clean = (list) => { const f = fps(list); return f.every((x) => G.onGrid(x, g)) && !f.some((a, i) => f.some((b, j) => i !== j && G.overlaps(a, b))) }
@@ -20369,7 +20373,7 @@ section('X × Y AND FILL LAND UNGROUPED; PRESETS GROUPED')
   {
     const T = await import('../src/lib/tiles.js')
     fresh()
-    useStore.setState({ brush: { type: 'tiles', params: T.reconcileTile({ ...T.emptyTileParams(), faceRot: 0, grid: 24, gridColour: 'black', size: '600x600', thickness: 25, ttype: 'wood-classic', wood: 'WD-NC-05', cols: 2, rows: 2 }) } })
+    useStore.setState({ brush: { type: 'tiles', params: T.reconcileTile({ ...T.emptyTileParams(), grid: 24, gridColour: 'black', size: '600x600', thickness: 25, ttype: 'wood-classic', wood: 'WD-NC-05', cols: 2, rows: 2 }) } })
     // big enough for several blocks: a tile fill gathers modules into blocks of up to 16 a side
     S().setCeiling({ w: 24, l: 24 })
     const t = S().fillCeiling(true).placed
@@ -24645,8 +24649,8 @@ section('UNIVIC STRIP WITHDRAWN FROM THE CEILING TILES')
     !PTx.customFinishes().some((f) => f.ttype === 'univicstrip' || f.key === 'univicstrip' || /Univic Strip/.test(f.label ?? '')))
   if (PATTERNS.families.univicstrip) {
     ok('a block saved in it keeps its range, and still draws as it did',
-      reconcileTile({ faceRot: 0, ttype: 'univicstrip', size: '600x600', thickness: 25 }).ttype === 'univicstrip',
-      String(reconcileTile({ faceRot: 0, ttype: 'univicstrip', size: '600x600', thickness: 25 }).ttype))
+      reconcileTile({ ttype: 'univicstrip', size: '600x600', thickness: 25 }).ttype === 'univicstrip',
+      String(reconcileTile({ ttype: 'univicstrip', size: '600x600', thickness: 25 }).ttype))
   } else ok('(no Univic Strip folder on disk — a saved block not checked)', true)
   const tf = codeOf(fs.readFileSync('src/ui/TileFields.jsx', 'utf8'))
   ok('  and its Range field shows it, greyed, "no longer offered", rather than losing its value',
@@ -25020,8 +25024,27 @@ section('THE CHOOSER AT THE ROOT — THE WALL AT /wall, THE CEILING AT /ceiling'
   const spotAt = (who) => /left:([\d.]+)%;top:([\d.]+)%/.exec(new RegExp(`data-choose="${who}" style="([^"]+)"`).exec(home)?.[1] ?? '')?.slice(1).map(Number)
   ok('  the markers in one place: the wall\'s on the wall above the sofa, the ceiling\'s on the middle of the big yellow cloud',
     JSON.stringify(spotAt('wall')) === '[28,49.8]' && JSON.stringify(spotAt('ceiling')) === '[63.2,22.2]' && !/\.spot \{[^}]*transition/.test(home))
-  ok('  reduced motion: no pulse',
-    /@media \(prefers-reduced-motion: reduce\) \{ \.dot, \.tag, \.tag i \{ transition: none; \} \.dot::after \{ animation: none; \} \}/.test(home))
+  ok('  reduced motion: no entrance, no pulse, no easing on hover',
+    /@media \(prefers-reduced-motion: reduce\) \{\s*\.panel, \.lockup, \.pin, \.stem, \.tag \{ animation: none; \}\s*\.pin::after \{ animation: none; \}\s*\.tag, \.stem, \.core, \.go, \.go svg \{ transition: none; \}\s*\}/.test(home))
+  // "make the landing page UI more refined, modern and more elegant, u dont
+  // have to use the univicoustic's color scheme for this landing page, tho we
+  // will use white mostly"
+  ok('  THE LOOK: white paper and a warm ink, no brand red; Newsreader for the question and the names, Albert Sans for the rest',
+    /--paper: #FFFFFF;/.test(home) && /--ink: #1C1B19;/.test(home) && !/#D65757|--accent/i.test(home)
+    && /family=Newsreader:ital,opsz,wght@/.test(home) && /family=Albert\+Sans:wght@400;500;600/.test(home)
+    && /--serif: 'Newsreader'/.test(home) && /--sans: 'Albert Sans'/.test(home) && !/Manrope|family=Inter/.test(home))
+  ok('  a marker drawn as a callout: a pin on the product, a hairline down to a white label, its arrow drawn, not typed',
+    (home.match(/<span class="pin" aria-hidden="true"><span class="core"><\/span><\/span><span class="stem" aria-hidden="true"><\/span>/g) ?? []).length === 2
+    && (home.match(/<span class="go"><svg viewBox="0 0 16 16" aria-hidden="true">/g) ?? []).length === 2 && !/&rarr;/.test(home))
+  ok('  the pin\'s middle is the spot, in the CSS and in the fit alike (15 px)',
+    /transform: translate\(-50%, -15px\);/.test(home) && /\.pin \{ position: relative; width: 30px; height: 30px;/.test(home)
+    && /var EDGE = 8, R = 15, W = 2000, H = 1125;/.test(home) && /return \{ x: x, y: y, l: w \/ 2, r: w \/ 2, t: R, b: h - R \};/.test(home))
+  ok('  the question bottom RIGHT, where neither marker is (bottom left it covered the wall\'s label on a short laptop window)',
+    /\.ask \{ right: 20px; bottom: 20px; width: min\(452px, calc\(100vw - 40px\)\); \}/.test(home) && /\.ask \{ right: 12px; bottom: 12px;/.test(home))
+  ok('  hovered or focused, the label lifts by transform alone; focus a white and ink ring',
+    /\.spot:hover \.stem, \.spot:focus-visible \.stem \{ transform: scaleY\(1\.09\); \}/.test(home) && !/transition: height/.test(home)
+    && /\.spot:focus-visible \.tag \{ box-shadow: 0 0 0 2px var\(--paper\), 0 0 0 4px var\(--ink\), var\(--lift-hi\); \}/.test(home)
+    && /\.tag \{ animation: rise \.8s var\(--ease\) \.95s backwards; \}/.test(home))
   ok('  the wordmark and favicon are the ceiling app\'s own, where it serves them',
     /src="\/ceiling\/brand\/wordmark\.png"/.test(home) && /href="\/ceiling\/favicon\.png"/.test(home)
     && fs.existsSync('public/brand/wordmark.png') && fs.existsSync('public/favicon.png'))
@@ -25030,7 +25053,7 @@ section('THE CHOOSER AT THE ROOT — THE WALL AT /wall, THE CEILING AT /ceiling'
     && /<title>UniVicoustic Configurators/.test(home) && /<meta name="description"/.test(home))
   ok('  full screen, never scrolling: the room the whole window, the logo and the question over it',
     /html, body \{ margin: 0; height: 100%; overflow: hidden;/.test(home) && /\.room \{ position: fixed; inset: 0; overflow: hidden; \}/.test(home)
-    && /<header class="over brand">/.test(home) && /<section class="over ask">[\s\S]*<h1>What are you designing today\?<\/h1>/.test(home))
+    && /<header class="over brand">/.test(home) && /<section class="over ask">[\s\S]*<h1>What are you <em>designing<\/em> today\?<\/h1>/.test(home))
   ok('  without its scripts, still the whole window: the picture covering it, centred (CSS), the first picture and both markers in the page itself',
     /\.frame \{ position: absolute; left: 50%; top: 50%; width: max\(100vw, 177\.78vh\); height: max\(100vh, 56\.25vw\);/.test(home)
     && /<img class="shot" src=/.test(home) && spots.length === 2)
@@ -25300,7 +25323,7 @@ section('CEILING TILES: A PLACED BLOCK GOES DOWN AS ITS TILES, EACH ITS OWN PIEC
   // Asked for: "when we put tiles, they will be ungrouped after putting
   // immediately" — decided with the user, each tile its own piece.
   const T = await import('../src/lib/tiles.js')
-  const full = { faceRot: 0, grid: 24, gridColour: 'black', size: '600x600', thickness: 25, ttype: 'wood-classic', wood: 'WD-NC-05' }
+  const full = { grid: 24, gridColour: 'black', size: '600x600', thickness: 25, ttype: 'wood-classic', wood: 'WD-NC-05' }
   const g = () => S().grid()
   const placedNow = () => S().items.filter((i) => S().selectedIds.includes(i.id))
   const union = (its) => {
@@ -26149,14 +26172,14 @@ section('CEILING TILES: ONE TILE IN ANOTHER RANGE, FROM THE EDITOR')
   const fam = T.tileTypeOf('CT2').family
   const firstArt = T.patternsFor(fam)[0]?.code
   ok('a range\'s first face, for what a spec lacks: Arabic\'s first print; a veneer kept; nothing when nothing lacks',
-    !!firstArt && T.tileFirstFace(T.reconcileTile({ faceRot: 0, size: '600x600', grid: 24, gridColour: 'black', thickness: 25, ttype: 'CT2' })).pattern === firstArt
-    && JSON.stringify(T.tileFirstFace(T.reconcileTile({ faceRot: 0, size: '600x600', grid: 24, gridColour: 'black', thickness: 25, ttype: 'wood-classic', wood: 'WD-NC-05' }))) === '{}')
+    !!firstArt && T.tileFirstFace(T.reconcileTile({ size: '600x600', grid: 24, gridColour: 'black', thickness: 25, ttype: 'CT2' })).pattern === firstArt
+    && JSON.stringify(T.tileFirstFace(T.reconcileTile({ size: '600x600', grid: 24, gridColour: 'black', thickness: 25, ttype: 'wood-classic', wood: 'WD-NC-05' }))) === '{}')
 
   // a tile placed by hand: its own piece
   reset()
   S().setProduct('tiles')
   askTiles()
-  S().setBrush({ faceRot: 0, size: '600x600', grid: 24, gridColour: 'black', thickness: 25, ttype: 'wood-classic', wood: 'WD-NC-05', quantity: 8, cols: 4, rows: 2 })
+  S().setBrush({ size: '600x600', grid: 24, gridColour: 'black', thickness: 25, ttype: 'wood-classic', wood: 'WD-NC-05', quantity: 8, cols: 4, rows: 2 })
   S().placeAt(...at(30, 30))
   const one = S().items[0]
   S().updateTileOf(one.id, 0, { wood: 'WD-NC-37' })
@@ -26213,7 +26236,7 @@ section('CEILING TILES: ONE TILE IN ANOTHER RANGE, FROM THE EDITOR')
   // only, so not on a 1200 × 600 tile (no range is narrowed by board now)
   S().setProduct('tiles')
   askTiles()
-  S().setBrush({ faceRot: 0, size: '1200x600', grid: 24, gridColour: 'black', thickness: 25, ttype: 'wood-classic', wood: 'WD-NC-05', quantity: 8, cols: 2, rows: 4 })
+  S().setBrush({ size: '1200x600', grid: 24, gridColour: 'black', thickness: 25, ttype: 'wood-classic', wood: 'WD-NC-05', quantity: 8, cols: 2, rows: 4 })
   S().placeAt(...at(30, 30))
   const mis = T.tileTypesOffered().find((t) => T.tileRangeMisfit(t.id, { size: '1200x600', thickness: 25 }))
   const before = JSON.stringify(S().items)
@@ -26493,7 +26516,7 @@ section('THE SILHOUETTE GRID\'S REVEAL, BLACK')
   const per = {}
   try {
     for (const m of T.TILE_MODELS) {
-      const built = await T.loadTileModel({ faceRot: 0, ttype: 'wood-classic', size: m.sizeKey, grid: m.grid })
+      const built = await T.loadTileModel({ ttype: 'wood-classic', size: m.sizeKey, grid: m.grid })
       const reveal = []; let grid = 0
       built?.object.traverse((o) => { if (!o.isMesh) return; if (o.userData.tileGridReveal) reveal.push(o); if (o.userData.tileGrid) grid++ })
       per[`${m.sizeKey}/${m.grid}`] = {
@@ -26523,7 +26546,7 @@ section('THE SILHOUETTE GRID\'S REVEAL, BLACK')
   console.warn = () => {}
   try {
     for (const m of T.TILE_MODELS) {
-      const built = await T.loadTileModel({ faceRot: 0, ttype: 'wood-classic', size: m.sizeKey, grid: m.grid })
+      const built = await T.loadTileModel({ ttype: 'wood-classic', size: m.sizeKey, grid: m.grid })
       trims[`${m.sizeKey}/${m.grid}`] = built?.revealTrim ?? null
     }
   } finally {
@@ -26542,7 +26565,7 @@ section('THE SILHOUETTE GRID\'S REVEAL, BLACK')
   reset()
   S().setProduct('tiles')
   askTiles()
-  S().setBrush({ faceRot: 0, size: '600x600', grid: 'silhouette', gridColour: 'white', thickness: 25, ttype: 'wood-classic', wood: 'WD-NC-24', quantity: 8, cols: 4, rows: 2 })
+  S().setBrush({ size: '600x600', grid: 'silhouette', gridColour: 'white', thickness: 25, ttype: 'wood-classic', wood: 'WD-NC-24', quantity: 8, cols: 4, rows: 2 })
   S().placeAt(...at(40, 40))
   const tilesUp = S().items.filter((i) => i.type === 'tiles')
   const g8 = S().grid()
@@ -26844,7 +26867,8 @@ section('EDIT LIKE ISOLATE; THE X × Y BIGGER, NOTHING CUT OFF; QUANTITY AND X �
 
   // ---- 3. the quantity and the X × Y, asked — until "remove the quantity and
   // xy thing from ceiling tiles": the brush asks neither and lays one tile a
-  // click, and the print rotation is asked instead, last -----------------------
+  // click. (Nor the print rotation: "donot put print rotation field in the
+  // sidebar".) ------------------------------------------------------------------
   ok('a new tile brush has no quantity, its block not set, and its print rotation unanswered',
     !('quantity' in T.emptyTileParams()) && T.emptyTileParams().cols === null && T.emptyTileParams().faceRot === null)
   reset()
@@ -26861,11 +26885,11 @@ section('EDIT LIKE ISOLATE; THE X × Y BIGGER, NOTHING CUT OFF; QUANTITY AND X �
   S().setBrush({ size: '1200x600' })
   ok('  a block asked for by name (the store\'s own callers) stays through a change of size', S().brush.params.cols === 2 && S().brush.params.rows === 4)
   const wc1 = { ...b1, ttype: 'wood-classic', grid: 24, gridColour: 'black', thickness: 25, wood: 'WD-NC-05' }
-  ok('  and the fill is asked what the brush is: the print rotation too',
-    St.productMissing({ type: 'tiles', params: { ...wc1, faceRot: null } }, { fill: true }).join() === 'Print rotation'
-    && !St.productMissing({ type: 'tiles', params: { ...wc1, faceRot: 0 } }, { fill: true }).length)
-  ok('the brush\'s chain: a placed block\'s, then the print rotation (tileBrushRequired); a placed block is not asked it',
-    T.tileBrushRequired({}).map(([k]) => k).join() === 'size,grid,gridColour,thickness,category,faceRot'
+  ok('  and the fill is asked what the brush is, and not the print rotation',
+    !St.productMissing({ type: 'tiles', params: { ...wc1, faceRot: null } }, { fill: true }).length
+    && !St.productMissing({ type: 'tiles', params: { ...wc1, faceRot: 90 } }, { fill: true }).length)
+  ok('the brush\'s chain is a placed block\'s: no quantity, no X × Y, no print rotation (no tileBrushRequired)',
+    !('tileBrushRequired' in T) && T.tileRequired({}).map(([k]) => k).join() === 'size,grid,gridColour,thickness,category'
     && !T.tileRequired({}).some(([k]) => k === 'quantity' || k === 'cols' || k === 'faceRot'))
   ok('  the store sets the brush\'s one tile itself (reconcileTile would give a field 4 × 4), and fits nothing to a quantity',
     /const single = base\.cols == null && !\('cols' in patch \|\| 'rows' in patch\) && tileIsField\(reconciled\)/.test(st)
@@ -26894,7 +26918,7 @@ section('EDIT LIKE ISOLATE; THE X × Y BIGGER, NOTHING CUT OFF; QUANTITY AND X �
   ok('  a range\'s main range: Arte for Arte\'s, the range itself for the other three',
     T.tileCategoryOf('CT5') === 'arte' && T.tileCategoryOf('CT1') === 'arte' && T.tileCategoryOf('CT7') === 'CT7'
     && T.tileCategoryOf('wood-classic') === 'wood-classic' && T.tileCategoryOf('perforated') === 'perforated' && T.tileCategoryOf(null) === null)
-  const base = { faceRot: 0, size: '600x600', grid: 24, gridColour: 'black', thickness: 25 }
+  const base = { size: '600x600', grid: 24, gridColour: 'black', thickness: 25 }
   ok('reconcile writes it off the range; keeps Arte alone while its collection is to choose; drops a lone other',
     T.reconcileTile({ ...base, ttype: 'CT5' }).category === 'arte'
     && T.reconcileTile({ ...base, ttype: 'CT7' }).category === 'CT7'
@@ -26911,19 +26935,19 @@ section('EDIT LIKE ISOLATE; THE X × Y BIGGER, NOTHING CUT OFF; QUANTITY AND X �
   try {
     const misfit = T.arteFamiliesOffered().find((t) => T.tileRangeMisfit(t.id, { size: '1200x600' }))
     ok('  a collection the size is not made in is dropped, and Arte stays chosen while another can be picked',
-      !!misfit && (() => { const r = T.reconcileTile({ ...base, faceRot: 0, ttype: misfit.id, size: '1200x600' }); return r.ttype === null && r.category === 'arte' })(),
+      !!misfit && (() => { const r = T.reconcileTile({ ...base, ttype: misfit.id, size: '1200x600' }); return r.ttype === null && r.category === 'arte' })(),
       misfit?.id)
   } finally { delete T.PATTERN_SIZES.CT6 }
   // "remove arte series in ceiling tiles from 600x1200 size"
   ok('  no Arte at 600 × 1200: every collection is the square alone, so Arte is greyed out there, "600 × 600 only", and offered at 600 × 600',
     T.arteFamiliesOffered().length > 0 && T.arteFamiliesOffered().every((t) => T.tileRangeMisfit(t.id, { size: '1200x600' }) === '600 × 600 only')
     && T.tileCategoryMisfit('arte', { size: '1200x600' }) === '600 × 600 only' && T.tileCategoryMisfit('arte', { size: '600x600' }) === null)
-  const longArte = T.reconcileTile({ ...base, faceRot: 0, ttype: 'CT6', size: '1200x600' })
-  const askedArte = T.reconcileTile({ ...base, faceRot: 0, category: 'arte', ttype: null, size: '1200x600' })
+  const longArte = T.reconcileTile({ ...base, ttype: 'CT6', size: '1200x600' })
+  const askedArte = T.reconcileTile({ ...base, category: 'arte', ttype: null, size: '1200x600' })
   ok('  an Arte block at 600 × 1200 (saved, or its size changed) is not left asking for a collection none of which can be had: the print series is asked again',
     longArte.ttype === null && longArte.category === null && longArte.size === '1200x600'
     && askedArte.category === null && T.tileMissingFields(askedArte).join() === 'VMT Print Series'
-    && T.reconcileTile({ ...base, faceRot: 0, category: 'arte', ttype: null, size: '600x600' }).category === 'arte',
+    && T.reconcileTile({ ...base, category: 'arte', ttype: null, size: '600x600' }).category === 'arte',
     JSON.stringify([longArte.ttype, longArte.category, askedArte.category]))
   // through the store, as the form does it
   reset()
@@ -27931,7 +27955,7 @@ section('TIPS UP LONGER; TILES PLACED AS A GROUP, DELETED WHOLE; A TURN FROM THE
   // --- the tile group, through the store
   const T = await import('../src/lib/tiles.js')
   const St = await import('../src/lib/store.js')
-  const full = { faceRot: 0, grid: 24, gridColour: 'black', size: '600x600', thickness: 25, ttype: 'wood-classic', wood: 'WD-NC-05' }
+  const full = { grid: 24, gridColour: 'black', size: '600x600', thickness: 25, ttype: 'wood-classic', wood: 'WD-NC-05' }
   reset()
   S().setProduct('tiles')
   askTiles()
@@ -28018,7 +28042,7 @@ section('TILE BLOCKS OF ONE SIZE EDITED TOGETHER, WHATEVER THEIR RANGE OR GRID')
   const St = await import('../src/lib/store.js')
   reset()
   S().setProduct('tiles')
-  const woodB = { faceRot: 0, grid: 24, gridColour: 'black', size: '1200x600', thickness: 25, ttype: 'wood-classic', wood: 'WD-NC-05', quantity: 8, cols: 2, rows: 4 }
+  const woodB = { grid: 24, gridColour: 'black', size: '1200x600', thickness: 25, ttype: 'wood-classic', wood: 'WD-NC-05', quantity: 8, cols: 2, rows: 4 }
   S().setBrush(woodB)
   const a = S().placeAt(...at(30, 30))
   S().setBrush({ ...woodB, grid: 15, ttype: 'perforated', wood: 'WD-NC-05', perforation: 'PF-NC-07' })
@@ -28047,7 +28071,7 @@ section('TILE BLOCKS OF ONE SIZE EDITED TOGETHER, WHATEVER THEIR RANGE OR GRID')
 }
 
 // ---------------------------------------------------------------------------
-section('CEILING TILES: THE CEILING TILED WHOLE ONCE THE FORM IS ANSWERED; THE PRINT TURNED; NO QUANTITY, NO X × Y, NO COUNT')
+section('CEILING TILES: THE CEILING TILED WHOLE ONCE THE FORM IS ANSWERED; THE PRINT TURNED, IN THE EDITOR ALONE; NO QUANTITY, NO X × Y, NO COUNT')
 {
   // Asked for: "remove the quantity and xy thing from ceiling tiles, and when
   // all the fields are filled just populate the whole cieling with the
@@ -28055,7 +28079,9 @@ section('CEILING TILES: THE CEILING TILED WHOLE ONCE THE FORM IS ANSWERED; THE P
   // tiles." Decided with the user: the tiles fill AROUND the other products
   // (the old tiles replaced); filled once, then left — a change to a complete
   // form changes the form, not the ceiling, until it is filled again; every
-  // range turns, 0/90/180/270°; and the count rules go with the fields.
+  // range turns, 0/90/180/270°; and the count rules go with the fields. Then
+  // "donot put print rotation field in the sidebar": the form is answered at
+  // its face, the ceiling tiled unturned, and the editor turns the tiles.
   const T = await import('../src/lib/tiles.js')
   const St = await import('../src/lib/store.js')
   const G = await import('../src/lib/grid.js')
@@ -28077,9 +28103,10 @@ section('CEILING TILES: THE CEILING TILED WHOLE ONCE THE FORM IS ANSWERED; THE P
   const g = S().grid()
   const mi = Math.round(0.6 / g.pitch)
   const lattice = Math.floor(g.cols / mi) * Math.floor(g.rows / mi)
-  ok('nothing laid from a brush not yet answered — the print rotation included',
+  ok('nothing laid from a brush not yet answered; one answered at its face lays, the print rotation never asked',
     St.tileCeilingPlacements({ type: 'tiles', params: T.emptyTileParams() }, g).length === 0
-    && St.tileCeilingPlacements({ type: 'tiles', params: T.reconcileTile({ ...wc }) }, g).length === 0)
+    && St.tileCeilingPlacements({ type: 'tiles', params: T.reconcileTile({ ...wc, wood: null }) }, g).length === 0
+    && St.tileCeilingPlacements({ type: 'tiles', params: T.reconcileTile({ ...wc }) }, g).length === lattice)
   const brush = { type: 'tiles', params: T.reconcileTile({ ...wc, faceRot: 90 }) }
   const all = St.tileCeilingPlacements(brush, g)
   ok('answered: a tile on every module of the lattice a placed tile snaps to, 1 × 1 each, on the ceiling, overlapping nothing',
@@ -28111,25 +28138,32 @@ section('CEILING TILES: THE CEILING TILED WHOLE ONCE THE FORM IS ANSWERED; THE P
   // ---- the store: answering the form tiles the ceiling, once -----------------------
   fresh()
   useStore.setState({ items: [{ ...cloud }] })
-  const steps = [{ size: '600x600' }, { grid: 24 }, { gridColour: 'black' }, { thickness: 25 }, { category: 'wood-classic', ttype: 'wood-classic' }, { wood: 'WD-NC-05' }]
+  const steps = [{ size: '600x600' }, { grid: 24 }, { gridColour: 'black' }, { thickness: 25 }, { category: 'wood-classic', ttype: 'wood-classic' }]
   const before = steps.map((p) => S().answerBrush(p))
-  ok('each answer short of the last lays nothing: the form is not answered until the print rotation is',
-    before.every((r) => r === null) && S().items.length === 1 && St.productMissing(S().brush).join() === 'Print rotation',
+  ok('each answer short of the last lays nothing: the form is not answered until its face is — and then it is, no print rotation asked',
+    before.every((r) => r === null) && S().items.length === 1 && St.productMissing(S().brush).join() === 'Base colour',
     St.productMissing(S().brush).join())
   const undo0 = S().undoStack.length
-  const r1 = S().answerBrush({ faceRot: 90 })
+  const r1 = S().answerBrush({ wood: 'WD-NC-05' })
   const first = tilesUp()
   ok('the last answer TILES THE CEILING: around the cloud, which stays; one set, one tile group "Ceiling tiles"; nothing selected; one undo step',
     r1?.placed === first.length && first.length > 0 && r1.replaced === 0 && S().items.some((i) => i.id === 'cl')
     && new Set(first.map((t) => t.tileSet)).size === 1 && S().groups.length === 1 && S().groups[0].tiles === true && S().groups[0].name === 'Ceiling tiles'
     && first.every((t) => t.groupId === S().groups[0].id) && S().selectedIds.length === 0 && S().undoStack.length === undo0 + 1
-    && clean(S().items, g) && first.every((t) => t.params.faceRot === 90),
+    && clean(S().items, g) && first.every((t) => t.params.faceRot == null && T.tileFaceTurn(t.params) === 0),
     JSON.stringify(r1))
   ok('  and remembered as the form it was laid from', JSON.stringify(S().tileFill?.params) === JSON.stringify(S().brush.params) && S().tileFill?.placed === first.length)
+  // the EDITOR turns them: the fill is one group, so its editor is a group's
+  ok('  THE EDITOR TURNS THEM: the fill\'s group edited to 90° turns every tile of it, and leaves the form as it was',
+    S().updateGroup(first.map((t) => t.id), { faceRot: 90 }) !== false
+    && tilesUp().length === first.length && tilesUp().every((t) => T.tileFaceTurn(t.params) === 90)
+    && S().brush.params.faceRot == null && JSON.stringify(S().tileFill?.params) === JSON.stringify(S().brush.params),
+    JSON.stringify(tilesUp().slice(0, 3).map((t) => t.params.faceRot)))
   const ids1 = first.map((t) => t.id).join()
+  const turned1 = () => tilesUp().every((t) => t.params.faceRot === 90)
   const r2 = S().answerBrush({ wood: 'WD-NC-33' })
   ok('FILLED ONCE, THEN LEFT: an answer to a form already answered changes the form, not the ceiling',
-    r2 === null && tilesUp().map((t) => t.id).join() === ids1 && tilesUp().every((t) => t.params.wood === 'WD-NC-05')
+    r2 === null && tilesUp().map((t) => t.id).join() === ids1 && tilesUp().every((t) => t.params.wood === 'WD-NC-05') && turned1()
     && S().brush.params.wood === 'WD-NC-33' && JSON.stringify(S().tileFill?.params) !== JSON.stringify(S().brush.params))
   // a new range asks its face again: answering it completes the form afresh
   S().answerBrush({ category: 'perforated', ttype: 'perforated' })
@@ -28155,7 +28189,7 @@ section('CEILING TILES: THE CEILING TILED WHOLE ONCE THE FORM IS ANSWERED; THE P
   ok('  a brush that is not tiles, or a ceiling with nowhere to tile and no tiles, does nothing',
     (() => { const n = S().undoStack.length; S().setProduct('clouds'); const r = S().tileCeiling(); S().setProduct('tiles'); return r.placed === 0 && S().undoStack.length === n })())
   ok('setBrush itself never tiles: the store\'s own callers set brushes up without it',
-    (() => { fresh(); S().setBrush({ ...wc, faceRot: 0 }); return S().items.length === 0 && St.productReady(S().brush) })())
+    (() => { fresh(); S().setBrush({ ...wc }); return S().items.length === 0 && St.productReady(S().brush) })())
 
   // ---- the print's turn ------------------------------------------------------------
   ok('the turns: any quarter of a 600 × 600, end for end of a 600 × 1200; every quarter until the size is chosen',
@@ -28207,10 +28241,16 @@ section('CEILING TILES: THE CEILING TILED WHOLE ONCE THE FORM IS ANSWERED; THE P
   }
 
   // ---- the form ----------------------------------------------------------------
-  ok('THE FORM: the print rotation last, once there is a face — the print, veneer or fabric chosen shown turned each way — in the editor too',
-    /\{ranged && \(\s*<FaceTurnField/.test(tf) && /value=\{brush \? p\.faceRot \?\? null : tileFaceTurn\(p\)\}/.test(tf)
-    && /locked=\{lock\('faceTurn'\)\}/.test(tf) && /transform: `rotate\(\$\{deg\}deg\)`/.test(tf) && /data-face-turn=\{deg\}/.test(tf)
+  ok('THE FORM: the print rotation in the EDITOR ALONE, never the sidebar\'s ("donot put print rotation field in the sidebar"), last, once there is a face — shown turned each way',
+    /\{ranged && !brush && \(\s*<FaceTurnField/.test(tf) && /value=\{tileFaceTurn\(p\)\}/.test(tf)
+    && (tf.match(/<FaceTurnField/g) ?? []).length === 1 && !/lock\('faceTurn'\)/.test(tf)
+    && /transform: `rotate\(\$\{deg\}deg\)`/.test(tf) && /data-face-turn=\{deg\}/.test(tf)
     && /const turns = tileFaceTurnsFor\(p\.size\)/.test(tf))
+  ok('  the editors that show it: the group\'s (a fill is one) and one tile\'s, neither as the brush; the sidebar\'s form is',
+    /<TileFields params=\{params\} onChange=\{onChange\} printOnly gridToo \/>/.test(fs.readFileSync('src/ui/GroupPanel.jsx', 'utf8'))
+    && /<TileFields params=\{item\.params\} onChange=\{patch\} printOnly=\{printOnly\} \/>/.test(fs.readFileSync('src/ui/TileEditor.jsx', 'utf8'))
+    && /<TileFields params=\{brush\.params\} onChange=\{answer\} brush \/>/.test(fs.readFileSync('src/ui/LeftPanel.jsx', 'utf8')))
+  ok('  and the tip says where it went', /Print rotation is in the editor: click a tile, then the pencil/.test(TIPS.PRODUCT_TIPS.tiles.find((t) => t.id === 't-turn')?.text ?? ''))
   ok('  and under it the fill: what will happen before, what went down after, a word when the form has changed since, and Fill the ceiling again',
     /\{brush && <TileFillBar p=\{p\} \/>\}/.test(tf) && /Once every field is answered, the whole ceiling is tiled with this/.test(tf)
     && /The ceiling is tiled with this:/.test(tf) && /Changed since the ceiling was tiled/.test(tf)
@@ -28227,7 +28267,7 @@ section('CEILING TILES: THE CEILING TILED WHOLE ONCE THE FORM IS ANSWERED; THE P
     && TIPS.PRODUCT_TIPS.tiles.some((t) => t.id === 't-fill') && TIPS.PRODUCT_TIPS.tiles.some((t) => t.id === 't-turn')
     && !TIPS.PRODUCT_TIPS.tiles.some((t) => /quantity|X × Y|minimum/i.test(t.text)))
   fresh()
-  S().setBrush({ ...wc, faceRot: 0 })
+  S().setBrush({ ...wc })
   ok('  Place lays ONE tile a click, where one is missing — any number, any time', !!S().placeAt(...at(20, 20)) && S().items.length === 1
     && !!S().placeAt(...at(40, 20)) && S().items.length === 2)
   reset()
@@ -28625,7 +28665,7 @@ section('THE VIEW BUTTONS\' WORDS; NO TILE CHIPS; TILES UNGROUPED BUT DELETED AS
   // WINDOW; THE PLACED BLOCK'S EDITOR) and in the browser.
   const T = await import('../src/lib/tiles.js')
   const St = await import('../src/lib/store.js')
-  const full = { faceRot: 0, grid: 24, gridColour: 'black', size: '600x600', thickness: 25, ttype: 'wood-classic', wood: 'WD-NC-05' }
+  const full = { grid: 24, gridColour: 'black', size: '600x600', thickness: 25, ttype: 'wood-classic', wood: 'WD-NC-05' }
 
   // ---- 3. a set: given at placing, saved, read back, copied as a set of its own
   reset()

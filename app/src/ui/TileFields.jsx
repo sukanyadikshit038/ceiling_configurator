@@ -1,7 +1,7 @@
 // What a ceiling of tiles is made of, in the client's order: the tile size, the
 // grid type and its colour, the board, and then the range — with that range's
-// own face (veneer and perforation, artwork, fabric) directly under it, and the
-// print's turn last. Not how many: "remove the quantity and xy thing from
+// own face (veneer and perforation, artwork, fabric) directly under it, and, in
+// the editor alone, the print's turn last. Not how many: "remove the quantity and xy thing from
 // ceiling tiles, and when all the fields are filled just populate the whole
 // cieling with the selection" (TileFillBar). The ceiling's dimensions come
 // before all of it, in the panel above this one.
@@ -20,7 +20,7 @@ import {
   tileFaceTurnsFor, tileFaceTurn, TILE_FACE_TURN_LABEL, tileMissingFields,
   tileIsFabric, tileIsPattern, tileIsPerforated, patternsFor, PATTERN_TEX, PHOTO_FAMILIES,
   tileTypesOffered, tileRequired, tileSizesOffered, tileThicknessesOffered, tileRangeMisfit, tileRangeWithdrawn,
-  tileBrushRequired, tileCategoriesOffered, tileCategoryMisfit, tileCategoryLabel, tileCategoryOf, arteFamiliesOffered,
+  tileCategoriesOffered, tileCategoryMisfit, tileCategoryLabel, tileCategoryOf, arteFamiliesOffered,
   isArteFamily, ARTE,
   GRID_COLOURS, GRID_CAVEAT, gridColoursFor,
   patternSets, patternSetOf, patternPanelName, SET_LETTERS,
@@ -347,8 +347,11 @@ export function tileRangeOptions(p) {
  * and 180° for a 600 × 1200 (lib/tiles TILE_FACE_TURNS). Each choice is the
  * face chosen above turned that way, clockwise as the room sees the ceiling,
  * with an arrow over it so a print that looks the same turned still shows
- * which way it went. `value` the turn chosen, null for none yet (the brush
- * asks it).
+ * which way it went. `value` the turn the tile wears (tileFaceTurn).
+ *
+ * In the tiles' editor only, never the sidebar's form: "donot put print
+ * rotation field in the sidebar". The ceiling is tiled unturned, and the
+ * editor turns a fill's tiles all at once (they are one group) or one tile.
  */
 export function FaceTurnField({ p, value, onChange, locked = null, face = null, what = 'print' }) {
   const turns = tileFaceTurnsFor(p.size)
@@ -407,7 +410,7 @@ export function FaceTurnField({ p, value, onChange, locked = null, face = null, 
  * ceiling, and replace the tiles that were there (tileCeiling).
  */
 export function TileFillBar({ p }) {
-  const ready = tileMissingFields(p, { brush: true }).length === 0
+  const ready = tileMissingFields(p).length === 0
   const last = useStore((s) => s.tileFill)
   const up = useStore((s) => s.items.reduce((n, i) => n + (i.type === 'tiles' ? 1 : 0), 0))
   const tileCeiling = useStore((s) => s.tileCeiling)
@@ -540,9 +543,9 @@ export default function TileFields({ params: p, onChange, brush = false, printOn
   // `gate.before` rather than naming the key above by hand: Univic Strip has no
   // Grid, and gating Thickness on a question that range never asks would leave
   // it open with nothing above it chosen.
-  // The brush asks the print's turn last (tileBrushRequired); a placed tile
-  // always has one, its own or none (tileFaceTurn).
-  const gate = gateOf(p, brush ? tileBrushRequired(p) : tileRequired(p))
+  // The print's turn is never asked (it is the editor's alone, and a tile
+  // with none is unturned: tileFaceTurn), so it waits on nothing.
+  const gate = gateOf(p, tileRequired(p))
   const waits = {
     grid: gate.before('grid'),
     gridColour: gate.before('gridColour'),
@@ -555,7 +558,6 @@ export default function TileFields({ params: p, onChange, brush = false, printOn
       ? gate.before('pattern')
       : fabric ? gate.before('textile') : gate.before('wood'),
     perforation: gate.before('perforation'),
-    faceTurn: gate.before('faceRot'),
   }
   // Only the topmost locked field says what it is waiting for. THE ORDER LISTS
   // WHAT IS ON SCREEN, and only that: a range with its frame built in has no
@@ -569,7 +571,6 @@ export default function TileFields({ params: p, onChange, brush = false, printOn
     ...(arte ? ['collection'] : []),
     ...(ranged ? ['face'] : []),
     ...(ranged && !(fabric || printed) && perforated ? ['perforation'] : []),
-    ...(ranged ? ['faceTurn'] : []),
   ]
   const first = order.find((k) => waits[k])
   const lock = (k) => (waits[k] ? (k === first ? waits[k] : true) : null)
@@ -875,14 +876,13 @@ export default function TileFields({ params: p, onChange, brush = false, printOn
         </>
       )}
 
-      {/* THE PRINT'S TURN, last, once there is a face to turn — in the editor
-          too, where a placed tile with none is unturned (FaceTurnField). */}
-      {ranged && (
+      {/* THE PRINT'S TURN, last, once there is a face to turn — in the
+          editor alone, never the sidebar's form (FaceTurnField). */}
+      {ranged && !brush && (
         <FaceTurnField
           p={p}
-          value={brush ? p.faceRot ?? null : tileFaceTurn(p)}
+          value={tileFaceTurn(p)}
           onChange={onChange}
-          locked={lock('faceTurn')}
           what={printed ? 'print' : fabric ? 'fabric' : 'veneer'}
           face={printed
             ? (patternOf(family, p.pattern) ? { file: patternOf(family, p.pattern).file, dir: PATTERN_TEX } : null)

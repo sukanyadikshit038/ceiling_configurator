@@ -1180,9 +1180,9 @@ does that half; this side's half is done.
 **`home/index.html`** is the page at `configurator.univicoustic.com/`:
 - **One room, with a marker on each product.** The photograph of the living
   room as it was sent to us (its terracotta wave wall, its clouds), and on it
-  two markers, each a link: a dot on the wall marked "Wall Configurator", to
-  `/wall/`, and a dot on the big yellow cloud marked "Ceiling Configurator",
-  to `/ceiling/` ("make two interactable elements each sitting on their
+  two markers, each a link: a pin on the wall labelled "Wall Configurator",
+  to `/wall/`, and a pin on the big yellow cloud labelled "Ceiling
+  Configurator", to `/ceiling/` ("make two interactable elements each sitting on their
   respective products ... on clicking them we will navigate to either wall
   or ceiling configurator").
   - **One picture, never changing** ("dont do the picture change thingy,
@@ -1199,7 +1199,30 @@ does that half; this side's half is done.
     the photograph as sent.
 - **Full screen, never scrolling** ("we need to make it full screen"). The
   room is the whole window; the logo (top left) and the question (bottom
-  left) float over it on frosted panels.
+  right) float over it on white panels.
+- **The look, white and quiet** ("make the landing page UI more refined,
+  modern and more elegant, u dont have to use the univicoustic's color scheme
+  for this landing page, tho we will use white mostly"):
+  - **Colour:** white paper and a warm near-black ink (`--paper`, `--ink`),
+    hairline rules, no brand red. The logo keeps its own.
+  - **Type:** Newsreader, an editorial serif, at its optical sizes, for the
+    question and the two names; Albert Sans for the rest. Instrument Serif and
+    Instrument Sans were tried first; the design detector flags both as faces
+    every new page reaches for.
+  - **The markers as an architect annotates a drawing:** a small white pin on
+    the product, a hairline down to a white label, its arrow drawn as an SVG.
+    Hovered or focused, the label lifts and its arrow turns ink; focus draws a
+    white and ink ring that reads on any part of the photograph.
+  - **Shape and depth:** corners of 6 px, soft long shadows.
+  - **Motion:** one entrance as the page opens (the question settles, then
+    each pin lands and its label rises), and a slow ring round each pin.
+    Reduced motion: neither.
+  - **The question sits bottom right,** over the window and the table, where
+    neither marker is however the room is cropped. Bottom left, over the sofa,
+    it covered the wall's label on a short laptop window (1366 × 640). Under
+    720 px of height it steps down a size.
+  - **The pin's middle is the spot:** its radius, `PIN_R` (15 px), is the
+    CSS's offset and the fit's alike.
   - **How it fills the window:** the picture covers it, centred as composed,
     moved only as far as keeps both markers whole in view, labels and all,
     8 px from the edges (`EDGE`). The markers are measured as drawn: a label
@@ -1211,7 +1234,8 @@ does that half; this side's half is done.
     large as keeps both markers whole, and a blurred copy of it fills the
     rest.
   - **Without JavaScript** the plain cover crop (CSS), with both markers.
-- **One file, about 9 KB,** and the picture beside the app.
+- **One file, about 15 KB,** the picture beside the app, and two Google
+  fonts.
 - **A second small script, the hand-off to the wall app**, which the wall
   side asked for. Its sign-up tracking reads where a visitor came from, and
   arriving through the chooser would make every visitor come from the
@@ -2639,21 +2663,26 @@ Filenames with spaces and brackets are fine; the path is URL-encoded.
        Classics, Wood Perforations and Nest. The range viewer (View in detail)
        lists them in the same order, under "Arte" and "Other ranges".
 
-  9. **Print rotation**, last: "add one more option for rotation of print too
-     ceiling tiles". Every range's face turns, a print's artwork and a
+  9. **Print rotation**, in the tiles' editor only: "add one more option for
+     rotation of print too ceiling tiles", then "donot put print rotation
+     field in the sidebar". Every range's face turns, a print's artwork and a
      veneer's grain alike (decided with the user: "Every range,
      0/90/180/270°"), each tile about its own middle, the tile staying where
      it is in the grid.
      - **Which turns:** any quarter of a 600 × 600 tile. A 600 × 1200 turns
        end for end only (0° and 180°): a quarter turn would lay its long
        picture across the short side, squashed or cut, and the tile cannot
-       turn in a grid whose modules run the other way. A 90° chosen at
-       600 × 600 and then made 600 × 1200 is asked again
+       turn in a grid whose modules run the other way. A 90° on a tile that
+       is then made 600 × 1200 is dropped, and the tile lies unturned
        (`TILE_FACE_TURNS`, `tileFaceTurnsFor`, `reconcileTile`).
-     - **Asked, not given:** the brush's last question (`tileBrushRequired`),
-       so answering it is what tiles the ceiling. A placed tile is not asked
-       it: one with none (a preset's, or one saved before this) wears its face
-       unturned (`tileFaceTurn`).
+     - **Not in the sidebar:** the sidebar's form ends at the face, and
+       answering that is what tiles the ceiling, every tile unturned. The
+       editor turns them: click a tile (a fill is one group, so all of it is
+       picked), then the pencil, and Print rotation turns every tile of the
+       fill; one tile's own editor turns that tile alone. A tile with none (a
+       fill's, a preset's, one saved before) wears its face unturned
+       (`tileFaceTurn`). The sidebar's chain is a placed block's
+       (`tileRequired`); the brush's own, with the turn on the end, is gone.
      - **Shown turned:** four pictures, each the print, veneer or fabric chosen
        above turned that way, with an arrow over it so a print that looks the
        same turned still shows which way (`FaceTurnField` in
@@ -2665,8 +2694,6 @@ Filenames with spaces and brackets are fine; the path is URL-encoded.
      - **Drawn on a texture of the tile's own** (`useTileFinishes`): a grain cut
        is one already; a shared texture is cloned (its picture is not), and the
        clone is let go with the tile.
-     - **In the editor too:** a group of tiles (all of a fill, say) turns
-       together, and one tile turns alone.
      - **On the materials list:** a turned tile's line says "turned 90°", and
        turned and unturned tiles are lines of their own, since they go in
        differently.

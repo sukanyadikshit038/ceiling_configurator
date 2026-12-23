@@ -69,11 +69,12 @@ import { alignPlacements } from './align.js'
 
 /** The fields still to be answered, in the order the panel asks them. */
 export const productMissing = (brush, { fill = false, items = [] } = {}) => { // eslint-disable-line no-unused-vars
-  // A tile brush is asked its print's turn as well as the spec
-  // (tileBrushRequired), and nothing about how many: the ceiling is tiled
-  // whole (tileCeiling), and the count rules went with the Quantity and the
-  // X x Y. (`fill` and `items` were for those.)
-  if (brush?.type === 'tiles') return tileMissingFields(brush.params, { brush: true })
+  // A tile brush is asked its spec alone: not its print's turn (the tiles'
+  // editor's, "donot put print rotation field in the sidebar"), and nothing
+  // about how many: the ceiling is tiled whole (tileCeiling), and the count
+  // rules went with the Quantity and the X x Y. (`fill` and `items` were for
+  // those.)
+  if (brush?.type === 'tiles') return tileMissingFields(brush.params)
   if (brush?.type === 'clouds') return cloudMissingFields(brush.params)
   if (brush?.type === 'fly') return flyMissingFields(brush.params)
   if (brush?.type === 'pebble') return pebbleMissingFields(brush.params)

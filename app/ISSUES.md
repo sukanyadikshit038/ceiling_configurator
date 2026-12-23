@@ -30203,6 +30203,97 @@ Decided with the user:
 **Limits:** a strip narrower than a tile along two walls stays bare, since the
 app has no cut tiles (the 14 × 10 m room reads 95% covered).
 
+---
+
+## The landing page, refined: white, an editorial serif, annotated markers
+
+Asked for: "make the landing page UI more refined, modern and more elegant, u
+dont have to use the univicoustic's color scheme for this landing page, tho we
+will use white mostly".
+
+**Kept:** the photograph, full screen; the markers where they were; the copy;
+the fit to the window; the hand-off to the wall app.
+
+**Done** (`home/build.mjs`):
+- **Colour:** white paper and a warm near-black ink, hairline rules, no brand
+  red. The frosted panels are now solid white.
+- **Type:** Newsreader for the question (its verb in italic) and the two
+  names; Albert Sans for the rest. Manrope and Inter are gone.
+- **The markers as callouts:** a white pin, a hairline, a white label with a
+  drawn arrow. The typed "→" is gone.
+- **Motion:** one entrance and a slow ring round each pin; neither under
+  reduced motion. The entrance is held only until it has played, so the hover
+  is the label's own after.
+- **The question moved bottom right.** Bottom left, it covered the wall's label
+  on a 1366 × 640 window.
+
+**Checked:**
+- **In the browser,** at 1440 × 900, 1920 × 1080, 1366 × 640, 768 × 1024 and
+  375 × 812: both markers whole and clear of the panel, hover and keyboard
+  focus, the fonts loaded, no console errors.
+- **The design detector:** first it flagged Instrument Serif and Instrument
+  Sans as overused, and a height transition on the hairline. Fixed (Newsreader,
+  Albert Sans, a transform); clean after.
+- **`verify.mjs`:** 5 new checks for the look, the callout markers, the pin
+  radius shared by CSS and the fit, the panel's place, and hover and focus; 2
+  old ones updated. 6635 passed, 9 failed, the 9 known.
+
+---
+
+## Ceiling tiles: Print rotation out of the sidebar
+
+Asked for: "donot put print rotation field in the sidebar".
+
+**Done:**
+- **The sidebar's tile form ends at the face** (base colour and
+  perforation, artwork, or fabric), and answering that tiles the ceiling.
+  Every tile goes down unturned.
+- **Print rotation is in the editor alone.** Clicking a tile picks the whole
+  fill (it is one group), so the pencil's editor turns every tile of it; one
+  tile's own editor turns that one. The field is no longer gated, since
+  nothing above it is asked there.
+- **Code:**
+  - `tileBrushRequired` is gone. The sidebar's chain is a placed block's
+    (`tileRequired`), and `tileMissingFields` takes no `brush` option.
+  - `FaceTurnField` renders only when `TileFields` is not the brush.
+  - The tip says where the field went: "Print rotation is in the editor:
+    click a tile, then the pencil."
+
+**Checked:**
+- **`verify.mjs`:**
+  - The fill section now answers the form at its face. It checks that the
+    tiles go down unturned, that the group's editor turns all of them, and
+    that the form is left as it was.
+  - The form checks hold `FaceTurnField` to the editor only, and name the
+    three places `TileFields` is used.
+  - The older checks that expected the turn to be asked were turned round:
+    the question order, `productReady`, the gate and the chain.
+  - The `faceRot: 0` added to the setup of about 90 older tile checks came
+    out again.
+  - 6638 passed, 9 failed, the 9 known.
+- **In the browser** (`tileNoSidebarTurn.mjs`), all passed:
+  - no Print rotation in the sidebar: blank, half answered, or tiled;
+  - clicking the base colour tiles a 7.2 × 6 m ceiling with 120 unturned
+    tiles;
+  - the fill's editor (the pencil) shows Print rotation at 0°, and 90° turns
+    all 120 tiles, the sidebar's form left as it was;
+  - one tile's editor turns that tile alone;
+  - no page errors.
+- **Break test:** 6 faults, all caught:
+  - the field back in the sidebar;
+  - the field gone from the editor too;
+  - the fill laying every tile turned;
+  - the old tip;
+  - the editor's field gated again;
+  - the sidebar asking the turn again. This one fails 22 checks by name,
+    the question order among them, and then stops the suite partway. Almost
+    every older tile check places tiles before reading them, and with the
+    turn asked nothing is placed. The break tool scores a stop as "missed",
+    so it was replayed by hand to see the named failures. One read that
+    stopped the suite first (the 4 × 2 selection box) is guarded now.
+
+---
+
 ## Process notes
 
 **`app/src` is not in version control.** Thirty-odd source files with no history

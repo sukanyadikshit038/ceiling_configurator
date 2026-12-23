@@ -197,8 +197,11 @@ export function tilesOnCeiling(items, size = DEFAULT_TILE_SIZE, { except = null 
  * or cut off, and the tile itself cannot turn in a grid whose modules run the
  * other way.
  *
- * Asked on the brush, last (tileBrushRequired). A placed tile with none (laid
- * by a preset, or saved before this) wears its face unturned (tileFaceTurn).
+ * NOT ASKED IN THE SIDEBAR: "donot put print rotation field in the sidebar".
+ * The ceiling is tiled with the face unturned, and the tiles' editor turns it:
+ * a fill's tiles all at once (they are one group), or one tile on its own. A
+ * tile with none (a fill's, a preset's, one saved before) wears its face
+ * unturned (tileFaceTurn).
  */
 export const TILE_FACE_TURNS = Object.freeze({
   '600x600': Object.freeze([0, 90, 180, 270]),
@@ -2185,8 +2188,8 @@ export function emptyTileParams() {
     // panel when this is set (the set's A), so everything that asks "is there
     // artwork" goes on getting a real code.
     patternSet: null,
-    // The print's turn, in degrees (TILE_FACE_TURNS). ASKED, not given, the
-    // last question before the ceiling is tiled: see tileBrushRequired.
+    // The print's turn, in degrees (TILE_FACE_TURNS), set in the tiles'
+    // editor and never in the sidebar; none is unturned (tileFaceTurn).
     faceRot: null,
     // The main range — Arte, Wood Classics, Wood Perforations or Nest — see
     // TILE_CATEGORIES. Derived from the range once there is one.
@@ -2213,14 +2216,14 @@ export function emptyTileParams() {
 }
 
 // THE CLIENT'S ORDER: "size, quantity, type, color, and everything after that.
-// (The quantity and the count are not asked any more: the ceiling is tiled
-// whole. The brush's last question is the print's turn: tileBrushRequired.)
 // ceiling zone will remain as it is" — the tile's size, then how many (the
 // X x Y count), then the grid's type and colour, then the board and the range,
 // and under the range whatever that range's face is made of. The ceiling zone
 // stays above it all. Neither the zone nor the count is in here, because
 // neither is ever unanswered (the zone is the room's and the count opens at
 // 1 x 1); the panel puts the count after the size and has it wait for it.
+// (The quantity and the count are not asked any more: the ceiling is tiled
+// whole. Nor is the print's turn: that is the tiles' editor's, TILE_FACE_TURNS.)
 const TILE_REQUIRED = [
   ['size', 'Tile size'],
   ['grid', 'Grid type'],
@@ -2276,17 +2279,6 @@ export function tileRequired(p) {
     .filter(([k]) => (k === 'perforation' ? !!spec.perforated : true))
 }
 
-/**
- * The brush's chain: tileRequired, then THE PRINT'S TURN (TILE_FACE_TURNS),
- * asked, not given, as the last question before the ceiling is tiled (the
- * store's answerBrush). A placed tile is not asked it: one with none wears its
- * face unturned. The brush asked its quantity and X x Y here too, after the
- * size, until "remove the quantity and xy thing from ceiling tiles".
- */
-export function tileBrushRequired(p) {
-  return [...tileRequired(p), ['faceRot', TILE_FACE_TURN_LABEL]]
-}
-
 /** Does this spec's range lay a perforation over its veneer? */
 export const tileIsPerforated = (p) => !!tileTypeOf(p?.ttype).perforated
 
@@ -2321,14 +2313,14 @@ export function migrateTileParams(params, version) {
 
 /**
  * What is still to answer, by its field's label, in the panel's order: the
- * brush's chain (`brush`, with the print's turn) or a placed block's. How many
- * tiles is never one of them: a block's count is not held to anything (see
- * the note above tilesOnCeiling).
+ * sidebar's and a placed block's alike. Neither the print's turn (the tiles'
+ * editor's, never the sidebar's) nor how many tiles is one of them: a block's
+ * count is not held to anything (see the note above tilesOnCeiling).
  */
-export function tileMissingFields(p, { brush = false } = {}) {
+export function tileMissingFields(p) {
   // a spec not yet reconciled has no `category`: its range answers for it
   const q = p?.category == null && p?.ttype != null ? { ...p, category: tileCategoryOf(p.ttype) } : p
-  return (brush ? tileBrushRequired(q) : tileRequired(q)).filter(([k]) => q?.[k] == null).map(([, label]) => label)
+  return tileRequired(q).filter(([k]) => q?.[k] == null).map(([, label]) => label)
 }
 
 /** The block's tile count: X x Y, as the field shows it. */
@@ -2536,9 +2528,9 @@ export function reconcileTile(p = {}) {
     drop: Math.min(TILE_DROP.max, Math.max(TILE_DROP.min,
       Number.isFinite(p.drop) ? p.drop : TILE_DROP.default)),
     rot: p.rot ?? 0,
-    // The print's turn, one the size allows, or unanswered: a 600 x 600 tile
-    // turned a quarter and then made 600 x 1200 is asked again, since a long
-    // tile turns end for end only (TILE_FACE_TURNS). 0 is an answer.
+    // The print's turn, one the size allows, or none (unturned): a 600 x 600
+    // tile turned a quarter and then made 600 x 1200 lies unturned, since a
+    // long tile turns end for end only (TILE_FACE_TURNS). 0 is a turn too.
     faceRot: p.faceRot == null ? null : tileFaceTurnsFor(size).includes(p.faceRot) ? p.faceRot : null,
     // NO QUANTITY: the brush had one, and a spec from before still may. Gone
     // with the field (see the note above tilesOnCeiling).
