@@ -10359,16 +10359,26 @@ section('PRINTED TILE FAMILIES — CT1, CT2, …')
     // carries the other orientation as a quarter turn, so Grid_600x1200 and
     // Grid_1200x600 are one size and a placed tile is turned rather than being
     // a different product.
+    // Until "remove arte series in ceiling tiles from 600x1200 size": Sculpt
+    // (Embossed, CT6) was the one Arte collection pressed long too. Now every
+    // Arte collection is the square alone; the long panel is still tried, with
+    // CT6 given it for the length of these checks.
     if (PATTERNS.families.CT6) {
-      ok('Embossed is pressed square and long',
-        sizesForType('CT6').join(',') === '600x600,1200x600', sizesForType('CT6').join(','))
-      ok('and the long one resolves to a grid file that exists',
-        !!tileModelFor({ ttype: 'CT6', size: '1200x600', grid: 24, gridColour: 'black' }),
-        'the long panel falls back to the square’s measurements')
-      const long = reconcileTile({ ttype: 'CT6', size: '1200x600', grid: 24, gridColour: 'black', thickness: 40 })
-      ok('so the spec measures the long panel, not the square',
-        [long.tileMm.x, long.tileMm.z].sort((a, b) => a - b).join('x') === '595x1195',
-        JSON.stringify(long.tileMm))
+      const PS = (await import('../src/lib/tiles.js')).PATTERN_SIZES
+      ok('Sculpt (once Embossed) is the square alone now: no Arte collection at 600 × 1200',
+        sizesForType('CT6').join(',') === '600x600' && Object.keys(PS).length === 0, sizesForType('CT6').join(','))
+      PS.CT6 = ['600x600', '1200x600']
+      try {
+        ok('  a family given the long panel is pressed square and long',
+          sizesForType('CT6').join(',') === '600x600,1200x600', sizesForType('CT6').join(','))
+        ok('  and the long one resolves to a grid file that exists',
+          !!tileModelFor({ ttype: 'CT6', size: '1200x600', grid: 24, gridColour: 'black' }),
+          'the long panel falls back to the square’s measurements')
+        const long = reconcileTile({ ttype: 'CT6', size: '1200x600', grid: 24, gridColour: 'black', thickness: 40 })
+        ok('  so the spec measures the long panel, not the square',
+          [long.tileMm.x, long.tileMm.z].sort((a, b) => a - b).join('x') === '595x1195',
+          JSON.stringify(long.tileMm))
+      } finally { delete PS.CT6 }
     }
     ok('and a family that says nothing is the square alone',
       sizesForType(fam === 'CT6' ? 'CT2' : fam).join(',') === '600x600')
@@ -12111,10 +12121,11 @@ section('THE CLIENT\'S ORDER — ceiling, X x Y, grid type, grid colour, size, t
       T.tileRangeMisfit('CT6', { size: '600x600', thickness: 25 }) === null
       && (() => { T.PATTERN_THICKNESSES.CT6 = [40]; try { return T.tileRangeMisfit('CT6', { size: '600x600', thickness: 25 }) } finally { delete T.PATTERN_THICKNESSES.CT6 } })() === '40 mm only',
       String(T.tileRangeMisfit('CT6', { size: '600x600', thickness: 25 })))
-    ok('while a range made in both fits — Embossed at every board',
+    ok('while a range made in both fits — Wood Classics at every board — and Sculpt is the square alone',
       T.tileRangeMisfit('wood-classic', { size: '1200x600', thickness: 25 }) === null
-      && T.tileRangeMisfit('CT6', { size: '1200x600', thickness: 40 }) === null
-      && T.tileRangeMisfit('CT6', { size: '1200x600', thickness: 25 }) === null)
+      && T.tileRangeMisfit('wood-classic', { size: '1200x600', thickness: 40 }) === null
+      && T.tileRangeMisfit('CT6', { size: '1200x600', thickness: 40 }) === '600 × 600 only'
+      && T.tileRangeMisfit('CT6', { size: '600x600', thickness: 25 }) === null)
     const floral = T.reconcileTile({ grid: 24, gridColour: 'black', size: '1200x600', thickness: 25,
       ttype: 'CT5', patternSet: 'CT5-NC-01', pattern: 'CT5-NC-01_1' })
     ok('changing the size under a range not made in it drops the range and its artwork, not the size',
@@ -26548,8 +26559,10 @@ section('CEILING TILES: ONE TILE IN ANOTHER RANGE, FROM THE EDITOR')
   const before = JSON.stringify(S().items)
   ok('a range not made in the tile\'s size is refused, nothing changed',
     !!mis && !!S().items[0] && S().setTileRange(S().items[0].id, 0, mis.id) === false && JSON.stringify(S().items) === before, mis?.id)
-  ok('  and Embossed, made in every board, goes on a 25 mm tile',
-    !!S().items[1] && !!S().setTileRange(S().items[1].id, 0, 'CT6'))
+  // Sculpt (once Embossed) went on this 1200 × 600 tile until "remove arte
+  // series in ceiling tiles from 600x1200 size": now it is the square alone
+  ok('  and Sculpt, the square alone now, is refused on it too: no Arte at 600 × 1200',
+    !!S().items[1] && S().setTileRange(S().items[1].id, 0, 'CT6') === false)
   reset()
 
   // the editor: the same list as the block's
@@ -27228,14 +27241,26 @@ section('EDIT LIKE ISOLATE; THE X × Y BIGGER, NOTHING CUT OFF; QUANTITY AND X �
     T.tileMissingFields({ ...base, category: 'arte' }).join() === 'Arte collection'
     && T.tileMissingFields({ ...base }).join() === 'VMT Print Series'
     && !T.tileRequired({ ...base, ttype: 'wood-classic' }).some(([k]) => k === 'ttype'))
-  // a collection not made in the size chosen is dropped, and Arte kept
-  const misfit = T.arteFamiliesOffered().find((t) => T.tileRangeMisfit(t.id, { size: '1200x600' }))
-  ok('  a collection the size is not made in is dropped, and Arte stays chosen so another can be picked',
-    !!misfit && (() => { const r = T.reconcileTile({ ...base, ttype: misfit.id, size: '1200x600' }); return r.ttype === null && r.category === 'arte' })(),
-    misfit?.id)
-  ok('  Arte is greyed out only where none of its collections can be had',
-    T.tileCategoryMisfit('arte', { size: '600x600' }) === null
-    && T.tileCategoryMisfit('arte', { size: '1200x600' }) === (T.arteFamiliesOffered().every((t) => T.tileRangeMisfit(t.id, { size: '1200x600' })) ? T.tileCategoryMisfit('arte', { size: '1200x600' }) : null))
+  // a collection not made in the size chosen is dropped, and Arte kept while
+  // another collection can be had: tried with Sculpt given the long panel
+  T.PATTERN_SIZES.CT6 = ['600x600', '1200x600']
+  try {
+    const misfit = T.arteFamiliesOffered().find((t) => T.tileRangeMisfit(t.id, { size: '1200x600' }))
+    ok('  a collection the size is not made in is dropped, and Arte stays chosen while another can be picked',
+      !!misfit && (() => { const r = T.reconcileTile({ ...base, ttype: misfit.id, size: '1200x600' }); return r.ttype === null && r.category === 'arte' })(),
+      misfit?.id)
+  } finally { delete T.PATTERN_SIZES.CT6 }
+  // "remove arte series in ceiling tiles from 600x1200 size"
+  ok('  no Arte at 600 × 1200: every collection is the square alone, so Arte is greyed out there, "600 × 600 only", and offered at 600 × 600',
+    T.arteFamiliesOffered().length > 0 && T.arteFamiliesOffered().every((t) => T.tileRangeMisfit(t.id, { size: '1200x600' }) === '600 × 600 only')
+    && T.tileCategoryMisfit('arte', { size: '1200x600' }) === '600 × 600 only' && T.tileCategoryMisfit('arte', { size: '600x600' }) === null)
+  const longArte = T.reconcileTile({ ...base, ttype: 'CT6', size: '1200x600' })
+  const askedArte = T.reconcileTile({ ...base, category: 'arte', ttype: null, size: '1200x600' })
+  ok('  an Arte block at 600 × 1200 (saved, or its size changed) is not left asking for a collection none of which can be had: the print series is asked again',
+    longArte.ttype === null && longArte.category === null && longArte.size === '1200x600'
+    && askedArte.category === null && T.tileMissingFields(askedArte).join() === 'VMT Print Series'
+    && T.reconcileTile({ ...base, category: 'arte', ttype: null, size: '600x600' }).category === 'arte',
+    JSON.stringify([longArte.ttype, longArte.category, askedArte.category]))
   // through the store, as the form does it
   reset()
   S().setProduct('tiles')

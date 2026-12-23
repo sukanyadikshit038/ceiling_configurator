@@ -502,20 +502,23 @@ export const PATTERN_THICKNESSES = {}
 /**
  * Where a printed family is made in more than the one square panel.
  *
- * Everything supplied is drawn for a 595 square, and most of the families are
- * sold as that and nothing else. Embossed is also pressed as a 600 x 1200
- * board — which this catalogue calls 1200 x 600, because applyTileModels keys
- * every grid file long edge first and carries the other orientation as a
- * quarter turn. Grid_600x1200 and Grid_1200x600 are the same panel, and a
- * placed tile is turned rather than being a different size.
+ * Everything supplied is drawn for a 595 square, and the families are sold as
+ * that and nothing else. NONE IS OFFERED AT 600 x 1200 NOW: "remove arte
+ * series in ceiling tiles from 600x1200 size". Sculpt (CT6, once Embossed)
+ * was the one Arte collection also pressed as a 600 x 1200 board; at 600 x
+ * 1200 the Range list now greys Arte out, "600 × 600 only", as it does Nest.
+ *
+ * The long panel still works should a family be given it again here — e.g.
+ * CT6: ['600x600', '1200x600'] — which this catalogue calls 1200 x 600,
+ * because applyTileModels keys every grid file long edge first and carries
+ * the other orientation as a quarter turn (Grid_600x1200 and Grid_1200x600
+ * are the same panel; a placed tile is turned rather than a different size).
  *
  * Beside the labels and the boards for the same reason: a folder named CT6
  * does not know what shapes it is pressed in, and a family with no entry here
  * is the square alone.
  */
-export const PATTERN_SIZES = {
-  CT6: ['600x600', '1200x600'],
-}
+export const PATTERN_SIZES = {}
 
 // THE ARTE GRID TILES' NAMES, from the catalogue page ("these will be the
 // names for arte grid tiles"): Paisley, Aster, Ornate, Sculpt — CT1, CT5, CT3,
@@ -2685,8 +2688,12 @@ export function reconcileTile(p = {}) {
   // kept while its collection is still to choose — chosen in the Range field,
   // or left by a collection the size or board just dropped — and nothing
   // else is: the other three are ranges, so choosing one chooses its range.
-  const category = ttype != null ? tileCategoryOf(ttype)
-    : (p.category === ARTE || tileCategoryOf(named) === ARTE) ? ARTE : null
+  // But only while one of its collections can be had in this size and board:
+  // at 600 x 1200 none can ("remove arte series in ceiling tiles from
+  // 600x1200 size"), and keeping Arte would ask for a collection every one of
+  // which is greyed out. Then the print series is asked again.
+  const arteKept = (p.category === ARTE || tileCategoryOf(named) === ARTE) && !tileCategoryMisfit(ARTE, { size, thickness })
+  const category = ttype != null ? tileCategoryOf(ttype) : arteKept ? ARTE : null
 
   return {
     ...p,

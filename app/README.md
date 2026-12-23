@@ -2944,15 +2944,23 @@ Filenames with spaces and brackets are fine; the path is URL-encoded.
   at decode, `flipY` off. Wood Classic goes through a canvas, which three.js
   does flip, so it was always right and is not flipped twice.
 
-  **A range may be pressed in more than the square panel.** Embossed is also
-  made as a 600 x 1200 board — which this catalogue calls 1200 x 600, because
+  **No Arte at 600 × 1200** ("remove arte series in ceiling tiles from
+  600x1200 size"). Every printed collection is the square panel alone
+  (`PATTERN_SIZES` is empty). Sculpt (CT6, once Embossed) was the one also
+  pressed as a 600 x 1200 board. At 600 × 1200 the Range list greys Arte out,
+  "600 × 600 only", as it does Nest. An Arte block at 600 × 1200, saved or
+  with its size changed, loses its collection, and the print series is asked
+  again rather than "Arte collection", every answer to which would be greyed.
+
+  **A range may still be pressed in more than the square panel**, given an
+  entry in `PATTERN_SIZES`: the catalogue calls it 1200 x 600, because
   `applyTileModels` keys every grid file LONG EDGE FIRST and carries the other
   orientation as a quarter turn. `Grid_600x1200` and `Grid_1200x600` are the
   same panel; a placed tile is turned rather than being a different size.
 
   **The artwork is laid at true scale, never stretched.** Every file supplied
   is drawn for a 595 square, and there is no 2:1 artwork. On a longer panel it
-  repeats along it at the size it is printed, so a 1200 x 600 Embossed tile
+  repeats along it at the size it is printed, so a 1200 x 600 printed tile
   carries two medallions rather than one stretched into an oval. The texture
   cache keys on the panel as well as the code, because the same artwork is two
   different textures on two different boards.

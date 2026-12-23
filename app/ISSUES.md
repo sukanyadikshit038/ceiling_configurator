@@ -30014,6 +30014,44 @@ fonts are in.
   not refitted once the fonts are in, an upright phone cropped past the
   markers, the offset's limits swapped).
 
+---
+
+## No Arte at 600 × 1200
+
+Asked for: "remove arte serires in ceiling tiles from 600x1200 size".
+
+**Done** (`lib/tiles.js`):
+- `PATTERN_SIZES` is empty. Sculpt (CT6, once Embossed) was the one Arte
+  collection also made as a 600 × 1200 board; every Arte collection is the
+  600 × 600 square alone now. At 600 × 1200 the Range list greys Arte out,
+  "600 × 600 only", as it already did Nest; a tile of a 600 × 1200 block
+  refuses Sculpt as it refuses the other collections.
+- **No block left stuck asking for a collection:** an Arte block at 600 ×
+  1200 (saved, or its size changed after the collection) had its collection
+  dropped and Arte kept, which would have asked "Arte collection" with every
+  answer greyed out. `reconcileTile` now keeps Arte only while one of its
+  collections can be had in the block's size and board; otherwise the print
+  series is asked again.
+- The long printed panel itself is untouched: a family given an entry in
+  `PATTERN_SIZES` is pressed long again, as before.
+
+**Checked:**
+- **`verify.mjs`:** Sculpt the square alone, no Arte collection at 600 ×
+  1200; Arte greyed "600 × 600 only" there and offered at 600 × 600; an
+  Arte block at 600 × 1200 asked the print series again, and at 600 × 600
+  still asked its collection; a tile of a 600 × 1200 block refusing Sculpt.
+  Three checks that had Sculpt at 600 × 1200 now say it is the square alone;
+  the long printed panel and "Arte stays chosen while another collection can
+  be had" are still tried, with Sculpt given the long panel for the length
+  of those checks. Baseline the 9 known failures, no others.
+- **In the browser** (`arteLong.mjs`): the print-series list at 600 × 1200
+  reads "Arte (600 × 600 only)", greyed; at 600 × 600 Arte is offered;
+  Sculpt chosen and then 600 × 1200: the collection and Arte go, the size
+  stays, and the form asks the print series, not "Arte collection"; no page
+  errors.
+- **Break test:** 2 faults, both caught (Sculpt at 600 × 1200 again; Arte
+  kept at 600 × 1200, asking for a collection none of which can be had).
+
 ## Process notes
 
 **`app/src` is not in version control.** Thirty-odd source files with no history
