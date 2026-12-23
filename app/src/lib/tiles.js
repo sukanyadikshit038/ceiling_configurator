@@ -148,13 +148,11 @@ export const DEFAULT_TILE_GRID = 24
  * the field starts.
  *
  * Capped at 16 at first, because every tile is its own draw: 16 x 16 is 9.9 m
- * of ceiling and about 1,700 rail meshes. Then the X × Y picker's grid was to
- * be "the same as the quantity" each way — "the rows and columns will be the
- * same as the quantity i told u" — so a block may be as long as the Quantity
- * may be, TILE_QUANTITY_MAX (a literal here: it is declared further down, and
- * verify holds the two together). The brush's block is held to what is left
- * of the Quantity anyway, and one too big for the ceiling isn't placed
- * (canPlace). FILL keeps the old 16: see TILE_FILL_MAX.
+ * of ceiling and about 1,700 rail meshes. It went up with the Quantity, and
+ * stays up for a block saved as one. The brush has no X × Y any more ("remove
+ * the quantity and xy thing from ceiling tiles"): it lays one tile a click,
+ * and the ceiling is tiled whole by the store's tileCeiling. FILL keeps the
+ * old 16: see TILE_FILL_MAX.
  */
 // 4 x 4 to start: "keep the x y default as 4 by 4" (a block of 16).
 export const TILE_FIELD = { min: 1, max: 2000, default: 4 }
@@ -167,73 +165,16 @@ export const TILE_FIELD = { min: 1, max: 2000, default: 4 }
 export const TILE_FILL_MAX = 16
 
 /**
- * HOW MANY TILES, COUNTED ON THE WHOLE CEILING, BY SIZE.
- *
- * First "in ceiling tiles, u should only be able to put minimum 8 tiles plus
- * multiples of 4 ... dont let them place it", for every block. Then, by size:
- * "600x600: has to be 8, and then they can increase it by 4 at a time;
- * 600x1200: has to be 4 and then they can keep on increasing by 4; print has
- * no limit, can be varied for all". Then, as the ceiling's total: "we want
- * minimum 8 and if there are 8 total ceiling ones on the ceiling then only u
- * can do stuff like 2x2, total should be multiple of 4, this is for 600x600
- * size, for 600x1200, minimum should be 4 and then multiples of 4". And "print
- * has no limits means the prints of each tile can be changed after placing
- * them" — a printed range is NOT exempt; it counts like any other.
- *
- * So, of one size, every range together, the ceiling's TOTAL with a new
- * block is at least `min` and a multiple of `step`: 8, 16, 24 … of
- * 600 x 600 (it was 8, 12, 16 … until "600x600 ceiling tiles will have tiles
- * in multiples of 8 and 1200 ones in multiples of 4"), so the first block is
- * 8 or more and the next takes the total to the next eight; 8, 12, 16 … of
- * 600 x 1200 (it was 4, 8, 12 … until "the minimum quantity for ceiling
- * tiles is 8, so we will start from 8 only": 8 at least, either size). It was each block in fours, until a placed block
- * went down as its tiles, each its own piece ("when we put tiles, they will be
- * ungrouped after putting immediately"; one group as they land, and
- * Ungroup frees them): with one tile deletable at a time, a
- * ceiling can be left at 7 or 13, and blocks in fours could never bring it
- * back to a four. So the total is what is held, as was asked — "total should
- * be multiple of 4" — and with 7 up, one tile may go up.
- *
- * Deleting is allowed below the minimum ("they can delete, but there will be
- * reminder saying place X more to continue"): see tileShortfall. Until the
- * size is chosen, the 600 x 600 rule, the size a tile opens on. Only where the
- * count is the user's: a range whose file is already a block keeps its own,
- * and a fill lays its own blocks.
+ * THE COUNT IS NOT HELD. It was: the ceiling's tiles of a size 8 at least, in
+ * eights of 600 x 600 and fours of 600 x 1200, with a Quantity and an X × Y on
+ * the brush to say how many went up at a time, and a reminder over the canvas
+ * when a delete left the total short. Then "remove the quantity and xy thing
+ * from ceiling tiles, and when all the fields are filled just populate the
+ * whole cieling with the selection": the ceiling is tiled whole (the store's
+ * tileCeiling), so its count is whatever covers it, and the materials list
+ * says it exactly. Decided with the user, the rules and the reminder went
+ * with the fields ("Drop them").
  */
-export const TILE_COUNT_RULES = Object.freeze({
-  '600x600': Object.freeze({ min: 8, step: 8 }),
-  '1200x600': Object.freeze({ min: 8, step: 4 }),
-})
-/** The 600 x 600 rule, the one a block opens on. */
-export const TILE_COUNT_MIN = TILE_COUNT_RULES['600x600'].min
-export const TILE_COUNT_STEP = TILE_COUNT_RULES['600x600'].step
-
-/** The rule a block's count keeps to: its size's (every range, printed too). */
-export const tileCountRule = (p) => TILE_COUNT_RULES[p?.size] ?? TILE_COUNT_RULES[DEFAULT_TILE_SIZE]
-
-/**
- * Is n a count a block may go up as, with `onCeiling` tiles of its size up
- * already? The total with it at least the minimum and a multiple of the step.
- * Infinity for `onCeiling` is a change to a placed block (one saved as a
- * block): held to fours on its own, and the reminder says if the total is
- * short.
- */
-export const tileCountAllowed = (n, rule = TILE_COUNT_RULES[DEFAULT_TILE_SIZE], onCeiling = 0) => {
-  if (!(Number.isInteger(n) && n >= 1)) return false
-  if (!rule) return true
-  if (!Number.isFinite(onCeiling)) return n >= rule.step && n % rule.step === 0
-  const total = onCeiling + n
-  return total >= rule.min && total % rule.step === 0
-}
-
-/** Is a ceiling's total of a size one it may be: none, or the minimum or more, in its multiples? */
-export const tileTotalOk = (rule, total) => total === 0 || (total >= rule.min && total % rule.step === 0)
-
-/** The counts a rule allows a block, said: "8, 16, 24 …". */
-export const tileCountSeries = (rule) =>
-  (rule ? [1, 2, 3].map((k) => k * rule.step).join(', ') + ' …' : 'any number')
-
-const sizeLabel = (p) => (TILE_SIZES[p?.size] ?? TILE_SIZES[DEFAULT_TILE_SIZE]).label
 
 /** How many tiles of a size are on the ceiling — every block of it, every range — but `except` (an id). */
 export function tilesOnCeiling(items, size = DEFAULT_TILE_SIZE, { except = null } = {}) {
@@ -246,135 +187,29 @@ export function tilesOnCeiling(items, size = DEFAULT_TILE_SIZE, { except = null 
   return n
 }
 
-/** The smallest block that may go up now: the one bringing the total to the next it may be. */
-export const tileFirstBlock = (rule, onCeiling = 0) =>
-  Math.max(rule.min, Math.ceil((onCeiling + 1) / rule.step) * rule.step) - onCeiling
-
 /**
- * Why this many may not go up, in words, or null: "a block of 600 × 600 is
- * in multiples of 8 (8, 16, 24 …)", or "the ceiling needs 8 of 600 × 600 at least and
- * has none — the first block is 8 or more". The rule as a whole when n is
- * not given.
- */
-export function tileCountRuleText(p, onCeiling = 0, n = null, batch = null) {
-  const rule = tileCountRule(p)
-  const label = sizeLabel(p)
-  // `batch` the brush's (tileBatch), or a number: a quantity counted from none
-  const b = typeof batch === 'number' ? { quantity: batch, total: batch } : batch
-  // past the quantity: placing stops at it
-  if (n != null && b && Number.isFinite(onCeiling) && onCeiling + n > b.total) {
-    const left = Math.min(b.quantity, tilesLeft(b.total, onCeiling))
-    return left
-      ? `more than the quantity, ${b.quantity}, allows — make the block ${left} or fewer`
-      : `the quantity, ${b.quantity}, is used up — raise it to place more`
-  }
-  const first = tileFirstBlock(rule, onCeiling)
-  const series = [first, first + rule.step, first + 2 * rule.step].join(', ')
-  if (n == null) return `the ceiling's tiles of ${label} are ${rule.min} at least, in multiples of ${rule.step}`
-  if (!Number.isFinite(onCeiling)) {
-    return n >= rule.step && n % rule.step === 0 ? null : `a block of ${label} is in multiples of ${rule.step} (${tileCountSeries(rule)})`
-  }
-  if (onCeiling + n < rule.min) {
-    return `the ceiling needs ${rule.min} of ${label} at least and has ${onCeiling || 'none'} — `
-      + `${onCeiling ? 'the next block' : 'the first block'} is ${first} or more`
-  }
-  if ((onCeiling + n) % rule.step) {
-    return `the ceiling's tiles of ${label} go in multiples of ${rule.step} — with ${onCeiling} up, a block of ${series} …`
-  }
-  return null
-}
-
-/**
- * The reminder, for each size the ceiling has some of but not a total it may
- * be — under its minimum, or not in its multiples, after a delete: [{ size, label,
- * onCeiling, min, more }], `more` the tiles still to place.
- */
-export function tileShortfall(items) {
-  const out = []
-  for (const [size, rule] of Object.entries(TILE_COUNT_RULES)) {
-    const onCeiling = tilesOnCeiling(items, size)
-    if (!tileTotalOk(rule, onCeiling)) {
-      out.push({ size, label: TILE_SIZES[size].label, onCeiling, min: rule.min, step: rule.step, more: tileFirstBlock(rule, onCeiling) })
-    }
-  }
-  return out
-}
-
-/**
- * THE QUANTITY — the order's total. "Before tiles xy input field, put in a
- * quantity input field where the user puts in the quantity it wants, it will
- * start from minimum 8 and then increase by 4, user can also custom put but
- * these conditions should still apply". Decided with the user: how many tiles
- * of its size go on the ceiling in all, laid in X x Y blocks until it is
- * reached — a counter while placing ("Ceiling tiles: 8 of 16 placed"), and no
- * block past it.
+ * THE PRINT'S TURN: "add one more option for rotation of print too ceiling
+ * tiles". Every range's face turns, a print's artwork and a veneer's grain
+ * alike (decided with the user: "Every range, 0/90/180/270°"), each tile about
+ * its own middle, the tile staying where it is in the grid. A square tile
+ * turns any quarter. A 600 x 1200 tile turns end for end only: a quarter turn
+ * of its face would lay a long picture across the short side, squashed to fit
+ * or cut off, and the tile itself cannot turn in a grid whose modules run the
+ * other way.
  *
- * Held to the size's rule: 600 x 600 in multiples of 8, 600 x 1200 in
- * multiples of 4; a number typed between is taken up to the next it may be
- * (10 → 16 of 600 x 600, 10 → 12 of 600 x 1200), and never under 8 of either:
- * "the minimum quantity for ceiling tiles is 8, so we will start from 8 only".
- * Asked, not given (empty until chosen); a number that can't be read falls
- * back on 8, the least (it was 16, the 4 x 4 block the X x Y once opened on).
- * On the BRUSH only: a placed block does not carry it (placeAt).
+ * Asked on the brush, last (tileBrushRequired). A placed tile with none (laid
+ * by a preset, or saved before this) wears its face unturned (tileFaceTurn).
  */
-export const TILE_QUANTITY_DEFAULT = 8
-export const TILE_QUANTITY_MAX = 2000
-/**
- * HOW MANY TO PLACE NOW, held so the ceiling's total comes out one it may be.
- * Then: "no the quantity flow wouldnt be like that, even if there are 40 on
- * ceiling, u can still place lesser quantities, it should just be that the
- * total should be eligible". So the Quantity is a batch, not the ceiling's
- * total: with `from` of its size up when it is set, `from` + quantity is at
- * least the size's minimum and in its multiples — 40 up, 16 is fine (56); 7
- * up (one deleted) of 600 x 600, 9 or 17; none up, 8, 16 … as before. A
- * number between is taken up to the next it may be.
- */
-export function tileQuantity(q, size = DEFAULT_TILE_SIZE, from = 0) {
-  const rule = TILE_COUNT_RULES[size] ?? TILE_COUNT_RULES[DEFAULT_TILE_SIZE]
-  const n = Number(q)
-  const want = q == null || q === '' || !Number.isFinite(n) ? TILE_QUANTITY_DEFAULT : n
-  const base = Number.isFinite(from) && from > 0 ? from : 0
-  const first = tileFirstBlock(rule, base)
-  const top = Math.floor((base + TILE_QUANTITY_MAX) / rule.step) * rule.step - base
-  if (want <= first) return first
-  return Math.min(top, Math.ceil((base + want) / rule.step) * rule.step - base)
-}
-
-/**
- * THE QUANTITY, AGAINST THE CEILING AS IT IS NOW: { quantity, left, total } —
- * or null before one is chosen. "the quantity on the input field is NOT the
- * quantity on the ceiling, it just what the user is deciding to put on the
- * screen. it doesnt matter how much quantity is on the ceiling ... the
- * total (value in quantity field + number on ceiling) should be eligible".
- * So nothing is counted down: every placement may lay up to the Quantity,
- * again and again, the Quantity held so that it and the tiles up now make a
- * total that may be (tileQuantity). `total`, the ceiling with this placement
- * on it, is what the count rules and the block's fit are held to; `left` is
- * the Quantity itself. (It was a batch, counted down as it went up, with
- * "Place 16 more" to start another: "it actually can place 8 more, idk why
- * this shows it".)
- */
-export function tileBatch(p, onCeiling = 0) {
-  if (p?.quantity == null) return null
-  const quantity = tileQuantity(p.quantity, p.size ?? DEFAULT_TILE_SIZE, onCeiling)
-  return { quantity, left: quantity, total: onCeiling + quantity }
-}
-
-/**
- * A tile's width over its depth as a block lays it — 2 for 600 x 1200, long
- * side across; 1 for 600 x 600, and until the size is chosen — off the
- * module the model gives, or the size's own.
- */
-export function tileAspect(p, mod = null) {
-  const m = p?.size ? (mod ?? TILE_SIZES[p.size]?.module) : null
-  return m && m.x > 0 && m.z > 0 ? m.x / m.z : 1
-}
-
-/** How many of the quantity are still to place, with `onCeiling` of its size up. */
-export const tilesLeft = (quantity, onCeiling = 0) => Math.max(0, quantity - onCeiling)
-
-/** The label the count goes by among the questions — the field's own. */
-export const TILE_COUNT_LABEL = 'Tiles X × Y'
+export const TILE_FACE_TURNS = Object.freeze({
+  '600x600': Object.freeze([0, 90, 180, 270]),
+  '1200x600': Object.freeze([0, 180]),
+})
+/** The turns a size allows; every quarter until the size is chosen. */
+export const tileFaceTurnsFor = (size) => TILE_FACE_TURNS[size] ?? TILE_FACE_TURNS['600x600']
+/** The label the turn goes by among the questions, the field's own. */
+export const TILE_FACE_TURN_LABEL = 'Print rotation'
+/** The turn a tile's face wears, in degrees: its own if its size allows it, else none. */
+export const tileFaceTurn = (p) => (tileFaceTurnsFor(p?.size).includes(p?.faceRot) ? p.faceRot : 0)
 
 export const clampField = (n, fallback = TILE_FIELD.default) =>
   Math.min(TILE_FIELD.max, Math.max(TILE_FIELD.min,
@@ -1473,6 +1308,30 @@ export function grainCutTexture(base, cut) {
 }
 
 /**
+ * A tile's face TURNED about its own middle, `deg` degrees (tileFaceTurn), on
+ * a texture that is the tile's own: a clone, or a grain cut, which is one
+ * already. Three turns about `center` before it crops (offset and repeat), so
+ * the crop's offset moves to keep the same part of the picture on the tile:
+ * the mapping becomes uv' = S·R(uv − ½) + ½S + offset, which at 0° is the
+ * unturned S·uv + offset. A cut turned end for end (a negative repeat) turns
+ * the same way. Marked, so the material that wears it disposes of it.
+ *
+ * CLOCKWISE AS THE ROOM SEES IT, as the form's pictures turn (FaceTurnField,
+ * a CSS rotate). A positive rotation turns the UVs anticlockwise, and looking
+ * up at the ceiling that turned the picture anticlockwise too: 90° put the
+ * corner of a Floral quarter where 270° in the form had it. So the angle goes
+ * in negated.
+ */
+export function turnFace(t, deg) {
+  if (!deg) return t
+  t.center.set(0.5, 0.5)
+  t.rotation = (-deg * Math.PI) / 180
+  t.offset.set(t.offset.x + 0.5 * t.repeat.x - 0.5, t.offset.y + 0.5 * t.repeat.y - 0.5)
+  t.userData.tileFaceTurn = deg
+  return t
+}
+
+/**
  * A veneer's photo, decoded once and wrapped across its grain (see above),
  * kept per size and code: one plain texture is made from it, and each of a
  * perforated finish's cuts is drawn from it.
@@ -2326,11 +2185,9 @@ export function emptyTileParams() {
     // panel when this is set (the set's A), so everything that asks "is there
     // artwork" goes on getting a real code.
     patternSet: null,
-    // The order's total of its size on the ceiling — the brush's only, see
-    // tileQuantity. A placed block has none. ASKED, not given: "when i select
-    // a size, the quantity and tiles xy fields are coming pre filled, we dont
-    // want that" — it opened at 16. See tileBrushRequired.
-    quantity: null,
+    // The print's turn, in degrees (TILE_FACE_TURNS). ASKED, not given, the
+    // last question before the ceiling is tiled: see tileBrushRequired.
+    faceRot: null,
     // The main range — Arte, Wood Classics, Wood Perforations or Nest — see
     // TILE_CATEGORIES. Derived from the range once there is one.
     category: null,
@@ -2356,6 +2213,8 @@ export function emptyTileParams() {
 }
 
 // THE CLIENT'S ORDER: "size, quantity, type, color, and everything after that.
+// (The quantity and the count are not asked any more: the ceiling is tiled
+// whole. The brush's last question is the print's turn: tileBrushRequired.)
 // ceiling zone will remain as it is" — the tile's size, then how many (the
 // X x Y count), then the grid's type and colour, then the board and the range,
 // and under the range whatever that range's face is made of. The ceiling zone
@@ -2418,21 +2277,14 @@ export function tileRequired(p) {
 }
 
 /**
- * The brush's chain: tileRequired with the QUANTITY and the X x Y after the
- * size — asked, not given ("when i select a size, the quantity and tiles xy
- * fields are coming pre filled, we dont want that"). A placed block has
- * neither question: its X x Y always has a value and it has no quantity. A
- * range whose file is a block of its own is not asked its X x Y.
+ * The brush's chain: tileRequired, then THE PRINT'S TURN (TILE_FACE_TURNS),
+ * asked, not given, as the last question before the ceiling is tiled (the
+ * store's answerBrush). A placed tile is not asked it: one with none wears its
+ * face unturned. The brush asked its quantity and X x Y here too, after the
+ * size, until "remove the quantity and xy thing from ceiling tiles".
  */
 export function tileBrushRequired(p) {
-  const chain = tileRequired(p)
-  const at = chain.findIndex(([k]) => k === 'size') + 1
-  return [
-    ...chain.slice(0, at),
-    ['quantity', 'Quantity'],
-    ...(tileIsField(p) ? [['cols', TILE_COUNT_LABEL]] : []),
-    ...chain.slice(at),
-  ]
+  return [...tileRequired(p), ['faceRot', TILE_FACE_TURN_LABEL]]
 }
 
 /** Does this spec's range lay a perforation over its veneer? */
@@ -2468,75 +2320,19 @@ export function migrateTileParams(params, version) {
 }
 
 /**
- * What is still to answer. With `count`, a block whose X x Y is not a count a
- * block of its size may be, with `onCeiling` of that size up (tileCountOk), is
- * outstanding too, named
- * as its field and asked second, after the size, where the field is: Place
- * stays faded and a click places nothing. A fill lays its own blocks, so it
- * asks without it.
+ * What is still to answer, by its field's label, in the panel's order: the
+ * brush's chain (`brush`, with the print's turn) or a placed block's. How many
+ * tiles is never one of them: a block's count is not held to anything (see
+ * the note above tilesOnCeiling).
  */
-export function tileMissingFields(p, { count = true, onCeiling = 0, quantity = null, brush = false } = {}) {
+export function tileMissingFields(p, { brush = false } = {}) {
   // a spec not yet reconciled has no `category`: its range answers for it
   const q = p?.category == null && p?.ttype != null ? { ...p, category: tileCategoryOf(p.ttype) } : p
-  // the brush is asked its quantity and X x Y too (tileBrushRequired)
-  const missing = (brush ? tileBrushRequired(q) : tileRequired(q)).filter(([k]) => q?.[k] == null).map(([, label]) => label)
-  // a brush with a quantity: no block past it (the brush only — productMissing)
-  const past = quantity != null && tileIsField(p) && onCeiling + tileCountOf(p) > quantity
-  if (count && !missing.includes(TILE_COUNT_LABEL) && (!tileCountOk(p, onCeiling) || past)) {
-    // after the size and the quantity, where the field is
-    const at = missing.filter((l) => l === 'Tile size' || l === 'Quantity').length
-    missing.splice(at, 0, TILE_COUNT_LABEL)
-  }
-  return missing
+  return (brush ? tileBrushRequired(q) : tileRequired(q)).filter(([k]) => q?.[k] == null).map(([, label]) => label)
 }
 
 /** The block's tile count: X x Y, as the field shows it. */
 export const tileCountOf = (p) => (p?.cols ?? TILE_FIELD.default) * (p?.rows ?? TILE_FIELD.default)
-
-/**
- * THE BLOCK FITTED TO WHAT IS LEFT OF THE QUANTITY — { cols, rows }, or null
- * when it fits already, the range's file is a block of its own, or nothing
- * fits (the quantity is up).
- *
- * Asked, with a picture of the sidebar all answered and no Place: "why no
- * place button here". The quantity had been stepped down to 8 under the
- * opening 4 x 4 block, 16 tiles, and a block past the quantity is not
- * placeable (tileMissingFields) — so Place hid, and the reason sat in the
- * folded X x Y step. The same after a block goes down and leaves less than
- * the block to place. So the brush's block is fitted instead (the store, as
- * the quantity or the size changes and after each block): the most tiles the
- * rule allows and what is left takes, keeping X, then Y, as near as it can —
- * a 4 x 4 under a quantity of 8 is a 4 x 2.
- *
- * And a block the SIZE no longer allows: "i choose 600x1200 size and chose 20
- * as quantity ... and then i changed the size to 600x600 but the 20 in tile x
- * 4 remained and then ofc the place option vanished, can u have it change in
- * x y thing too". 20 of 600 x 1200 (in fours) as 5 x 4; 600 x 600 goes in
- * eights, so the quantity went up to 24 and the 5 x 4 stayed, fitting the
- * quantity but not the rule. It is fitted the same way: 6 x 4.
- */
-export function tileBlockFit(p, onCeiling = 0, quantity = null) {
-  if (quantity == null || !tileIsField(p)) return null
-  const left = tilesLeft(quantity, onCeiling)
-  const cols = p?.cols ?? TILE_FIELD.default
-  const rows = p?.rows ?? TILE_FIELD.default
-  const rule = tileCountRule(p)
-  if (cols * rows <= left && tileCountAllowed(cols * rows, rule, onCeiling)) return null
-  let best = null
-  // no further than what is left takes: the limit is the Quantity's now, and
-  // walking all of it each way would be millions of blocks
-  for (let c = TILE_FIELD.min; c <= Math.min(TILE_FIELD.max, left); c++) {
-    for (let r = TILE_FIELD.min; r <= Math.min(TILE_FIELD.max, Math.floor(left / c)); r++) {
-      const n = c * r
-      if (n > left || !tileCountAllowed(n, rule, onCeiling)) continue
-      const better = !best || n > best.n
-        || (n === best.n && (Math.abs(c - cols) < Math.abs(best.cols - cols)
-          || (Math.abs(c - cols) === Math.abs(best.cols - cols) && Math.abs(r - rows) < Math.abs(best.rows - rows))))
-      if (better) best = { cols: c, rows: r, n }
-    }
-  }
-  return best && { cols: best.cols, rows: best.rows }
-}
 
 /**
  * Is how many tiles a block lays the user's to say? Yes for a file holding one
@@ -2548,26 +2344,6 @@ export function tileIsField(p) {
   if (model) return (model.tilesInFile ?? 1) === 1
   const spec = tileTypeOf(p?.ttype)
   return (spec.cols ?? 1) * (spec.rows ?? 1) === 1
-}
-
-/**
- * Is this block's count one it may be, with `onCeiling` of its size up
- * already? Always, for a range whose file is a block already.
- */
-export function tileCountOk(p, onCeiling = 0) {
-  if (!tileIsField(p)) return true
-  return tileCountAllowed(tileCountOf(p), tileCountRule(p), onCeiling)
-}
-
-/**
- * Why this block's count is not one it may be, with `onCeiling` of its size
- * up already — "2 tiles — a block of 600 × 1200 is in multiples of 4 (4, 8, 12 …)" —
- * or null when it is. Infinity for a change to a placed block (the step only).
- */
-export function tileCountWhy(p, onCeiling = 0) {
-  if (tileCountOk(p, onCeiling)) return null
-  const n = tileCountOf(p)
-  return `${n} ${n === 1 ? 'tile' : 'tiles'} — ${tileCountRuleText(p, onCeiling, n)}`
 }
 
 /** Is this spec's range faced in fabric rather than veneer? */
@@ -2760,12 +2536,13 @@ export function reconcileTile(p = {}) {
     drop: Math.min(TILE_DROP.max, Math.max(TILE_DROP.min,
       Number.isFinite(p.drop) ? p.drop : TILE_DROP.default)),
     rot: p.rot ?? 0,
-    // the brush's quantity, a whole number; none on a placed block. Held to
-    // the count rule against the ceiling as it is (tileBatch, and the store
-    // as it is set), not here: a spec does not know the ceiling, and holding
-    // it against an empty one would make a 4 meant for 4 up an 8.
-    quantity: p.quantity == null ? null
-      : Math.min(TILE_QUANTITY_MAX, Math.max(1, Math.round(Number(p.quantity)) || 1)),
+    // The print's turn, one the size allows, or unanswered: a 600 x 600 tile
+    // turned a quarter and then made 600 x 1200 is asked again, since a long
+    // tile turns end for end only (TILE_FACE_TURNS). 0 is an answer.
+    faceRot: p.faceRot == null ? null : tileFaceTurnsFor(size).includes(p.faceRot) ? p.faceRot : null,
+    // NO QUANTITY: the brush had one, and a spec from before still may. Gone
+    // with the field (see the note above tilesOnCeiling).
+    quantity: undefined,
   }
 }
 

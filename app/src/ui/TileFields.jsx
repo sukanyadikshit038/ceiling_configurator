@@ -1,8 +1,10 @@
-// What a block of ceiling tiles is made of, in the client's order: how many
-// tiles (X x Y), the grid type and its colour, the tile size, the board, and
-// then the range — with that range's own face (veneer and perforation, artwork,
-// fabric) directly under it. The ceiling's dimensions come before all of it, in
-// the panel above this one.
+// What a ceiling of tiles is made of, in the client's order: the tile size, the
+// grid type and its colour, the board, and then the range — with that range's
+// own face (veneer and perforation, artwork, fabric) directly under it, and the
+// print's turn last. Not how many: "remove the quantity and xy thing from
+// ceiling tiles, and when all the fields are filled just populate the whole
+// cieling with the selection" (TileFillBar). The ceiling's dimensions come
+// before all of it, in the panel above this one.
 //
 // The grid and the size are MODEL choices, not finishes: the 15 and 24 mm
 // Exposed T Grids and the 15 mm Shadow Line Grid, each at 600 x 600 and
@@ -11,12 +13,11 @@
 // rather than the answer above it being taken back.
 
 import { useContext, useEffect, useRef, useState, useSyncExternalStore } from 'react'
-import { Field, Choice, Note, Select, Stepper, LockedBlock, InfoToggle, SWATCHES, SWATCH, WIDE_SWATCHES, WIDE_SWATCH, StepsContext } from './bits.jsx'
+import { Field, Choice, Note, Select, Button, LockedBlock, SWATCHES, SWATCH, WIDE_SWATCHES, WIDE_SWATCH, StepsContext } from './bits.jsx'
 import {
   TILE_SIZES, woodsFor, perforationsFor, drawnPanelMm,
-  tileTypeOf, tileGridsFor, tileModelFor, TILE_FIELD, TILE_FILL_MAX, gridLabel, tileCountAllowed, tileCountRule, tileCountRuleText,
-  tileCountOk, tileCountWhy, reconcileTile, tilesOnCeiling, DEFAULT_TILE_SIZE,
-  tileBatch, tileAspect, TILE_QUANTITY_MAX, TILE_COUNT_RULES, tileFirstBlock,
+  tileTypeOf, tileGridsFor, tileModelFor, gridLabel,
+  tileFaceTurnsFor, tileFaceTurn, TILE_FACE_TURN_LABEL, tileMissingFields,
   tileIsFabric, tileIsPattern, tileIsPerforated, patternsFor, PATTERN_TEX, PHOTO_FAMILIES,
   tileTypesOffered, tileRequired, tileSizesOffered, tileThicknessesOffered, tileRangeMisfit, tileRangeWithdrawn,
   tileBrushRequired, tileCategoriesOffered, tileCategoryMisfit, tileCategoryLabel, tileCategoryOf, arteFamiliesOffered,
@@ -30,9 +31,6 @@ import { useStore } from '../lib/store.js'
 import { warmThumbs, thumbFor, subscribeThumbs, thumbVersion, previewUrl } from '../lib/tileThumbs.js'
 import TextileColourPicker from './TextileColourPicker.jsx'
 import TileRangeViewer from './TileRangeViewer.jsx'
-import FillButtons from './FillButtons.jsx'
-import TablePicker from './TablePicker.jsx'
-import { xyInfo, pickerSpan } from '../lib/xy.js'
 
 export function useThumbs(files, dir = undefined) {
   useEffect(() => { warmThumbs(files, dir) }, [files.join('|'), dir]) // eslint-disable-line react-hooks/exhaustive-deps
@@ -344,6 +342,107 @@ export function tileRangeOptions(p) {
 }
 
 /**
+ * THE PRINT'S TURN, as a choice of pictures: "add one more option for rotation
+ * of print too ceiling tiles". 0°, 90°, 180° and 270° for a square tile, 0°
+ * and 180° for a 600 × 1200 (lib/tiles TILE_FACE_TURNS). Each choice is the
+ * face chosen above turned that way, clockwise as the room sees the ceiling,
+ * with an arrow over it so a print that looks the same turned still shows
+ * which way it went. `value` the turn chosen, null for none yet (the brush
+ * asks it).
+ */
+export function FaceTurnField({ p, value, onChange, locked = null, face = null, what = 'print' }) {
+  const turns = tileFaceTurnsFor(p.size)
+  const long = p.size === '1200x600'
+  const src = face?.file ? thumbFor(face.file, face.dir) : null
+  return (
+    <Field label={TILE_FACE_TURN_LABEL} hint={value != null ? `${value}°` : '—'} locked={locked}
+      summary={value != null ? `${value}°` : null}>
+      <div data-tiles-face-turn className={`grid gap-2 ${turns.length > 2 ? 'grid-cols-4' : 'grid-cols-2'}`}>
+        {turns.map((deg) => (
+          <button
+            key={deg}
+            type="button"
+            data-face-turn={deg}
+            aria-pressed={value === deg}
+            aria-label={`${what} turned ${deg}°`}
+            onClick={() => onChange({ faceRot: deg })}
+            className={`flex min-w-0 flex-col items-center gap-1 rounded-md p-1 text-[11px] font-medium ring-offset-2 ring-offset-surface transition ${
+              value === deg ? 'text-txt ring-2 ring-accent' : 'text-txt-2 ring-1 ring-line hover:bg-fill'
+            }`}
+          >
+            <span className={`relative block w-full overflow-hidden rounded-[3px] bg-fill ${long ? 'aspect-[2/1]' : 'aspect-square'}`}>
+              {src && (
+                <span
+                  aria-hidden="true"
+                  className="absolute inset-0"
+                  style={{ backgroundImage: `url(${src})`, backgroundSize: 'cover', backgroundPosition: 'center', transform: `rotate(${deg}deg)` }}
+                />
+              )}
+              <svg viewBox="0 0 20 20" aria-hidden="true" className="absolute left-1/2 top-1/2 h-5 w-5 -translate-x-1/2 -translate-y-1/2 drop-shadow"
+                style={{ transform: `translate(-50%, -50%) rotate(${deg}deg)` }}>
+                <circle cx="10" cy="10" r="8.5" fill="rgba(20,22,26,0.55)" />
+                <path d="M10 4.5 L14 10 H11.3 V15 H8.7 V10 H6 Z" fill="#fff" />
+              </svg>
+            </span>
+            {deg}°
+          </button>
+        ))}
+      </div>
+      <Note>
+        Turns each tile&apos;s {what} about its middle; the tile stays where it is in the grid.
+        {long ? ' A 600 × 1200 tile turns end for end only: a quarter turn would lay the long picture across the short side.' : ''}
+      </Note>
+    </Field>
+  )
+}
+
+/**
+ * THE CEILING TILED WHOLE, from the form: "when all the fields are filled just
+ * populate the whole cieling with the selection". The store does it the
+ * moment an answer completes the form (answerBrush); this says so beforehand,
+ * says what went down after, and offers it again. Decided with the user,
+ * "fill once, then leave it": a change to a form already complete changes the
+ * form, not the ceiling, so once it differs from what the ceiling was tiled
+ * with, it says that too. The fills land around everything else on the
+ * ceiling, and replace the tiles that were there (tileCeiling).
+ */
+export function TileFillBar({ p }) {
+  const ready = tileMissingFields(p, { brush: true }).length === 0
+  const last = useStore((s) => s.tileFill)
+  const up = useStore((s) => s.items.reduce((n, i) => n + (i.type === 'tiles' ? 1 : 0), 0))
+  const tileCeiling = useStore((s) => s.tileCeiling)
+  if (!ready) {
+    return (
+      <div data-tile-fill="waiting">
+        <Note>Once every field is answered, the whole ceiling is tiled with this, around anything already on it.</Note>
+      </div>
+    )
+  }
+  const same = !!last && up > 0 && JSON.stringify(last.params) === JSON.stringify(p)
+  const run = (e) => {
+    // In the sidebar's form a button in a step is a choice, and this is not one.
+    e.stopPropagation()
+    e.preventDefault()
+    tileCeiling()
+  }
+  return (
+    <div data-tile-fill={same ? 'tiled' : up ? 'changed' : 'empty'} className="space-y-1.5">
+      {same ? (
+        <Note><span data-tile-fill-said>The ceiling is tiled with this: {up} {up === 1 ? 'tile' : 'tiles'}.</span></Note>
+      ) : up ? (
+        <Note tone="warn"><span data-tile-fill-said>Changed since the ceiling was tiled. The tiles up stay as they are until it is filled again.</span></Note>
+      ) : (
+        <Note><span data-tile-fill-said>No tiles on the ceiling.</span></Note>
+      )}
+      <Button variant="outline" data-tile-fill-again onClick={run} className="w-full"
+        title="Take the tiles off the ceiling and lay these across all of it that is free, around the other products. Undo brings the old ones back.">
+        {up ? 'Fill the ceiling again' : 'Fill the ceiling'}
+      </Button>
+    </div>
+  )
+}
+
+/**
  * The block's Range: THE FOUR MAIN RANGES — Arte, Wood Classics, Wood
  * Perforations and Nest. Arte asks its collection next (the Arte collection
  * field). A main range not made in the size or board chosen is greyed out with
@@ -377,14 +476,15 @@ export function arteCollectionOptions(p) {
 }
 
 /**
- * `brush` is the sidebar's copy, where the fills are offered — see FillButtons.
+ * `brush` is the sidebar's copy, which tiles the ceiling once it is answered —
+ * see TileFillBar.
  *
  * `printOnly`: the editor's copy — THE RANGE AND THE PRINT: first "users
  * should only be able to edit the print in a ceiling tile, nothing else, in
  * editing modal", then "we should be able to change the range too here". The
  * VMT Print Series, Arte's collection and the face — the pattern, the veneer
- * and perforation, the fabric — and not the size, quantity, X × Y, grid or
- * thickness, which are the sidebar's to choose before placing.
+ * and perforation, the fabric — and the print's turn, and not the size, grid
+ * or thickness, which are the sidebar's to choose before placing.
  */
 export default function TileFields({ params: p, onChange, brush = false, printOnly = false, gridToo = false }) {
   // Asked BEFORE the range, so not the range's sizes: every size some range is
@@ -413,59 +513,9 @@ export default function TileFields({ params: p, onChange, brush = false, printOn
   const asksGrid = !tileTypeOf(p.ttype).model
   const grids = asksGrid ? tileGridsFor(null) : []
   const model = tileModelFor(p)
-  // A file holding ONE tile is repeated into a field, and how many is the
-  // user's to say. A file that is already a block is not offered the control,
-  // because repeating it would be repeating a ceiling.
-  const field = !!model && (model.tilesInFile ?? 1) === 1
-  const nx = p.cols ?? TILE_FIELD.default
-  const nz = p.rows ?? TILE_FIELD.default
-  // HOW MANY, counted on the whole ceiling by size (tileCountRule): a block in
-  // fours, and the ceiling's 600 x 600 tiles 8 at least — so the first block
-  // of them is 8 or more, and a 2 x 2 comes once 8 are up; 600 x 1200 4 at
-  // least. Every range, printed too. On the brush a count that may not go up
-  // yet stands, with a note, and Place stays faded until it may
-  // (tileMissingFields). On a placed block only the fours are held — a smaller
-  // block may take the total under the minimum, and the reminder says so
-  // (TileMinimum); a count not in its multiples is refused, with a note.
-  const rule = tileCountRule(p)
-  const onCeiling = useStore((s) => tilesOnCeiling(s.items, p.size ?? DEFAULT_TILE_SIZE))
-  // THE QUANTITY, on the brush: how many are being put on (not the
-  // ceiling's), laid in these X x Y blocks, none bigger than it (tileBatch).
-  // ASKED, not given — "when i select a size, the quantity and tiles xy
-  // fields are coming pre filled, we dont want that": null until chosen, and
-  // so is the X x Y (tileBrushRequired)
-  // How many to put on NOW, not the ceiling's: "the quantity on the input
-  // field is NOT the quantity on the ceiling ... the total (value in
-  // quantity field + number on ceiling) should be eligible". Held against the
-  // tiles up now, and laid as often as that allows (tileBatch).
-  const batch = tileBatch(p, onCeiling)
-  const quantity = batch?.quantity ?? null
-  const left = batch?.left ?? 0
-  // the least that may go up now, and the step: 8 on an empty ceiling, 8 with
-  // 40 of 600 x 600 up, 4 with 40 of 600 x 1200, 1 with 7 of 600 x 600
-  const firstNow = tileFirstBlock(rule, onCeiling)
-  const xyChosen = p.cols != null && p.rows != null
-  const countOk = tileCountAllowed(nx * nz, rule, onCeiling) && (!brush || nx * nz <= left)
-  const [refused, setRefused] = useState(null)
-  const setCount = (patch) => {
-    const n = (patch.cols ?? nx) * (patch.rows ?? nz)
-    if (!brush && !tileCountAllowed(n, rule, Infinity)) { setRefused(tileCountWhy({ ...p, ...patch }, Infinity)); return }
-    setRefused(null)
-    setSpecRefused(null)
-    onChange(patch)
-  }
-  // So is a SIZE OR RANGE that would leave a placed block a count not in its multiples
-  // for its new size. Judged on the spec as it would reconcile: a size can
-  // drop a range not made in it. A block already off the rule (one saved
-  // before it, or a fill's) is not held to it here.
-  const [specRefused, setSpecRefused] = useState(null)
-  const setSpec = (patch, where) => {
-    const why = !brush && tileCountOk(p, Infinity) ? tileCountWhy(reconcileTile({ ...p, ...patch }), Infinity) : null
-    if (why) { setSpecRefused({ why, where }); return false }
-    setSpecRefused(null)
-    return onChange(patch)
-  }
-  const mod = p.moduleMm ?? model?.moduleMm ?? null
+  // A range now changes the block as it is: the count rules that once held a
+  // size or range change back went with the Quantity and the X × Y.
+  const setSpec = (patch) => onChange(patch)
   const wide = p.size === '1200x600'
   // Against the tile of the CHOSEN type, not a constant: the two ranges are on
   // different modules, and quoting one range's tile while the other is selected
@@ -490,14 +540,10 @@ export default function TileFields({ params: p, onChange, brush = false, printOn
   // `gate.before` rather than naming the key above by hand: Univic Strip has no
   // Grid, and gating Thickness on a question that range never asks would leave
   // it open with nothing above it chosen.
-  // The brush asks its quantity and X x Y in the chain, after the size; a
-  // placed block's X x Y always has a value and it has no quantity.
+  // The brush asks the print's turn last (tileBrushRequired); a placed tile
+  // always has one, its own or none (tileFaceTurn).
   const gate = gateOf(p, brush ? tileBrushRequired(p) : tileRequired(p))
   const waits = {
-    // On the brush, each in its turn: the quantity after the size, the X x Y
-    // after the quantity. On a placed block the count waits on the size.
-    quantity: brush ? gate.before('quantity') : gate('size'),
-    xy: brush ? gate.before('cols') : gate('size'),
     grid: gate.before('grid'),
     gridColour: gate.before('gridColour'),
     size: gate.before('size'),
@@ -509,31 +555,21 @@ export default function TileFields({ params: p, onChange, brush = false, printOn
       ? gate.before('pattern')
       : fabric ? gate.before('textile') : gate.before('wood'),
     perforation: gate.before('perforation'),
+    faceTurn: gate.before('faceRot'),
   }
-  // A PLACED SINGLE TILE has no X x Y to change: a block goes down as its
-  // tiles, each its own piece (store splitTileBlock). A block saved as one
-  // keeps it.
-  const showsXY = brush || nx * nz > 1
-  // Whether a block is repeated into a field depends on the FILE, so it is not
-  // knowable until the model resolves. Shown while that is still open, and gone
-  // once the file turns out to hold a block already — the same treatment Grid
-  // gets from a range that has no grids.
-  const asksTiles = model ? field : true
-
   // Only the topmost locked field says what it is waiting for. THE ORDER LISTS
   // WHAT IS ON SCREEN, and only that: a range with its frame built in has no
   // Grid and a fabric one has no Perforation, and handing the explanation to a
   // field that is not rendered leaves the panel locked and silent.
   const order = [
     'size',
-    ...(asksTiles && brush ? ['quantity'] : []),
-    ...(asksTiles && showsXY ? ['xy'] : []),
     ...(asksGrid ? ['grid', 'gridColour'] : []),
     'thickness',
     'range',
     ...(arte ? ['collection'] : []),
     ...(ranged ? ['face'] : []),
     ...(ranged && !(fabric || printed) && perforated ? ['perforation'] : []),
+    ...(ranged ? ['faceTurn'] : []),
   ]
   const first = order.find((k) => waits[k])
   const lock = (k) => (waits[k] ? (k === first ? waits[k] : true) : null)
@@ -550,14 +586,17 @@ export default function TileFields({ params: p, onChange, brush = false, printOn
   // The whole set starts the block at 2 x 2 — the smallest that shows it — and
   // keeps a block that is already bigger, where it repeats. On a placed block
   // that cannot grow into its neighbours, the set is still applied at the size
-  // it is rather than the whole change refused.
+  // it is rather than the whole change refused. Not the brush's: it lays one
+  // tile a click, and the ceiling's fill quarters the set across itself.
   //
   // `ttype` for the range viewer, which picks a set and its range in one
   // click: whether the block repeats is then the NEW range's model's to say.
   const pickSet = (id, ttype = p.ttype) => {
     const set = { ...(ttype !== p.ttype ? { ttype } : {}), patternSet: id, pattern: `${id}_1` }
     const m = ttype === p.ttype ? model : tileModelFor({ ...p, ttype })
-    if (m && (m.tilesInFile ?? 1) !== 1) return onChange(set)
+    if (brush || (m && (m.tilesInFile ?? 1) !== 1)) return onChange(set)
+    const nx = p.cols ?? 1
+    const nz = p.rows ?? 1
     if (onChange({ ...set, cols: Math.max(2, nx), rows: Math.max(2, nz) }) === false) onChange(set)
   }
 
@@ -569,7 +608,7 @@ export default function TileFields({ params: p, onChange, brush = false, printOn
   const steps = useContext(StepsContext)
   const [viewing, setViewing] = useState(false)
   const pickedInViewer = useRef(false)
-  const viewerPick = (patch) => { pickedInViewer.current = true; return setSpec(patch, 'range') }
+  const viewerPick = (patch) => { pickedInViewer.current = true; return setSpec(patch) }
   const viewerPickSet = (id, ttype) => { pickedInViewer.current = true; pickSet(id, ttype) }
   const closeViewer = () => {
     setViewing(false)
@@ -608,7 +647,8 @@ export default function TileFields({ params: p, onChange, brush = false, printOn
       {/* everything above the face, but in the editor — see `printOnly` */}
       {!printOnly && (<>
       {/* FIRST, "size, quantity, type, color, and everything after that": the
-          size the tiles come in, then how many, then the grid. */}
+          size the tiles come in, then the grid. (Not how many: the ceiling is
+          tiled whole once the form is answered — TileFillBar.) */}
       <Field label="Tile size" hint="mm" locked={lock('size')} summary={TILE_SIZES[p.size]?.label ?? null}>
         {/* Before the finishes, because it decides which folder they come from.
             Changing it does not clear a colour already chosen — both sizes
@@ -618,140 +658,10 @@ export default function TileFields({ params: p, onChange, brush = false, printOn
           cols={2}
           value={p.size}
           options={sizes.map((k) => ({ value: k, label: TILE_SIZES[k].label }))}
-          onChange={(size) => setSpec({ size }, 'size')}
+          onChange={(size) => setSpec({ size })}
         />
-        {specRefused?.where === 'size' && (
-          <Note tone="warn"><span data-tiles-spec-refused>Not changed: this block is {specRefused.why}. Change its X × Y first.</span></Note>
-        )}
         {!sizes.length && <Note tone="warn">No panel sizes found — run npm run manifest.</Note>}
       </Field>
-
-      {asksTiles && brush && (
-        // THE QUANTITY, before the X × Y: "put in a quantity input field where
-        // the user puts in the quantity it wants, it will start from minimum 8
-        // and then increase by 4, user can also custom put but these
-        // conditions should still apply". The order's total of this size on
-        // the ceiling; the blocks below are laid until it is reached. Pinned
-        // open with the X × Y, and waiting for the size as it does.
-        <Field
-          pinned
-          locked={lock('quantity')}
-          label="Quantity"
-          hint={quantity == null ? '—' : `${quantity} tiles`}
-          summary={quantity == null ? null : `${quantity}`}
-          help={`How many tiles of this size you are putting on — not how many the ceiling has. Any number, so long as it and the tiles of this size already up come to ${rule.min} at least, in multiples of ${rule.step} (on an empty ceiling ${rule.min}, ${rule.min + rule.step}, ${rule.min + 2 * rule.step} …); a number between is taken up to the next. Each click lays the X × Y block below, as often as the total allows.`}
-        >
-          <div data-tiles-quantity>
-            <Stepper
-              value={quantity}
-              // empty until chosen; the first nudge lands on the least that
-              // may go up now, with what is on the ceiling counted
-              startAt={firstNow}
-              min={firstNow} max={TILE_QUANTITY_MAX} step={rule.step}
-              unit="tiles"
-              ariaLabel="Quantity of tiles"
-              // held by the store, from the tiles up now (tileQuantity)
-              onChange={(n) => onChange({ quantity: n })}
-            />
-          </div>
-          <Note>
-            <span data-tiles-quantity-left>
-              {quantity == null
-                ? (onCeiling
-                  ? `With the ${onCeiling} up, ${firstNow}, ${firstNow + rule.step}, ${firstNow + 2 * rule.step} … — the total stays in multiples of ${rule.step}.`
-                  : `${rule.min} at least, in multiples of ${rule.step}.`)
-                : `${onCeiling} on the ceiling — ${quantity} more makes ${onCeiling + quantity}. Each click lays the X × Y block below.`}
-            </span>
-          </Note>
-        </Field>
-      )}
-
-      {asksTiles && showsXY && (
-        // Pinned open, as every product's X × Y is — see XYField. Third now,
-        // after the size and the quantity, and waiting for the size.
-        <Field
-          pinned
-          locked={lock('xy')}
-          label="Tiles X × Y"
-          hint={!xyChosen ? '—' : `${nx * nz} ${nx * nz === 1 ? 'tile' : 'tiles'}`}
-          help={`How many tiles this block lays — X across, Y down. Placed, each tile is its own piece, to edit or move alone. The ceiling's total of 600 × 600 goes in multiples of ${TILE_COUNT_RULES['600x600'].step}, and of 600 × 1200 in multiples of ${TILE_COUNT_RULES['1200x600'].step}: so the first block of 600 × 600 is ${TILE_COUNT_RULES['600x600'].min} or more, and with 7 up (one deleted) a single tile brings it back to 8. Every range counts, printed too. Inside a block they sit at the true module, so there is no joint between them.`}
-        >
-          {/* A TABLE PICKER IN A MODAL, as every product's X × Y is
-              (TablePicker): first typed, then "something like a table
-              selector? like in word?", then "make it a modal … the rows and
-              columns would be the same as the quantity … green cells, and red
-              cells if not". On the brush the grid is the quantity each way
-              ("the rows and columns will be the same as the quantity i told
-              u"; a placed block has no quantity: 16 each way, or its own size
-              if bigger), and a block is green when it can go down
-              now: no more than is left of the quantity, and the ceiling's total
-              of the size its minimum or more, in its multiples. A placed block
-              is held to the multiples only (setCount). The ⓘ beside it (xyInfo). */}
-          <InfoToggle top label="About Tiles X × Y" lines={xyInfo('tiles')}>
-            <div data-tiles-xy>
-              <TablePicker
-                // nothing chosen yet on the brush: the picker says so
-                cols={xyChosen ? nx : null} rows={xyChosen ? nz : null}
-                span={brush ? pickerSpan(quantity, TILE_FIELD.max) : Math.max(TILE_FILL_MAX, nx, nz)}
-                one="tile" many="tiles" label="Tiles X × Y"
-                eligible={brush
-                  ? (c, r) => c * r <= left && tileCountAllowed(c * r, rule, onCeiling)
-                  : (c, r) => tileCountAllowed(c * r, rule, Infinity)}
-                why={brush
-                  ? (c, r) => tileCountRuleText(p, onCeiling, c * r, batch)
-                  : (c, r) => tileCountRuleText(p, Infinity, c * r)}
-                // the Presets tab's count: on the brush, only what may go
-                // down now — the first block the rule allows, then in its
-                // multiples, up to what is left — starting at what is left
-                // ("the quantity is 16 so it will have options like 1x16,
-                // 16x1, 8x2"); a placed block, in its multiples
-                counts={brush
-                  ? { min: tileFirstBlock(rule, onCeiling), max: left, step: rule.step, start: left }
-                  : { min: rule.step, max: Math.max(TILE_FILL_MAX, nx, nz) ** 2, step: rule.step }}
-                note={brush
-                  ? `A block of up to the Quantity, ${quantity} — ${onCeiling} on the ceiling`
-                  : null}
-                // what a block measures, under its picture in the modal: off
-                // the module, as the note under this field says it
-                measure={mod && p.size ? (c, r) => `${Math.round(c * mod.x)} × ${Math.round(r * mod.z)} mm` : null}
-                // and the picture in the tile's own shape: a 600 × 1200 twice
-                // as wide as it is deep (it was drawn square, its caption
-                // saying 4800 × 600 under four squares)
-                aspect={tileAspect(p, mod)}
-                // no 1 × n or n × 1 among the Presets: "remove the 1*X variant
-                // from X Y thing in ceiling tiles"
-                lines={false}
-                onPick={setCount}
-              />
-            </div>
-          </InfoToggle>
-          {brush && xyChosen && !countOk && (
-            <Note tone="warn">
-              <span data-tiles-count-warn>
-                {nx * nz} {nx * nz === 1 ? 'tile' : 'tiles'} can&apos;t be placed: {tileCountRuleText(p, onCeiling, nx * nz, batch)}.
-              </span>
-            </Note>
-          )}
-          {!brush && refused != null && (
-            <Note tone="warn">
-              <span data-tiles-count-warn>
-                Not changed: {refused}.
-              </span>
-            </Note>
-          )}
-          {/* Only once the grid and the size are chosen: the count is asked
-              before the grid, and quoting a module before both answers exist
-              would be quoting the fallback model's. */}
-          {mod && p.size && xyChosen && (!asksGrid || p.grid != null) && (
-            <Note>
-              {Math.round(nx * mod.x)} × {Math.round(nz * mod.z)} mm on a{' '}
-              {Math.round(mod.x)} × {Math.round(mod.z)} mm module. Blocks snap to
-              that module, so two placed side by side share one tee.
-            </Note>
-          )}
-          {brush && <FillButtons type="tiles" />}
-        </Field>
-      )}
 
       {gridTypeField}
 
@@ -828,14 +738,11 @@ export default function TileFields({ params: p, onChange, brush = false, printOn
             options={tileCategoryOptions(p)}
             onChange={(c) => {
               if (c === ARTE) {
-                if (!isArteFamily(p.ttype)) setSpec({ category: ARTE, ttype: null }, 'range')
-              } else setSpec({ category: c, ttype: c }, 'range')
+                if (!isArteFamily(p.ttype)) setSpec({ category: ARTE, ttype: null })
+              } else setSpec({ category: c, ttype: c })
             }}
           />
         </div>
-        {specRefused?.where === 'range' && (
-          <Note tone="warn"><span data-tiles-spec-refused>Not changed: this block is {specRefused.why}. Change its X × Y first.</span></Note>
-        )}
         {/* The range's hint — "veneer lay-in tile" — with "View in detail"
             beside it, as asked. UNDER the list rather than in the label's
             corner: this Field is a <label>, which hands a click on its text to
@@ -875,12 +782,9 @@ export default function TileFields({ params: p, onChange, brush = false, printOn
             <Select
               value={ranged ? p.ttype : ''}
               options={arteCollectionOptions(p)}
-              onChange={(ttype) => setSpec({ ttype }, 'collection')}
+              onChange={(ttype) => setSpec({ ttype })}
             />
           </div>
-          {specRefused?.where === 'collection' && (
-            <Note tone="warn"><span data-tiles-spec-refused>Not changed: this block is {specRefused.why}. Change its X × Y first.</span></Note>
-          )}
         </Field>
       )}
 
@@ -970,6 +874,25 @@ export default function TileFields({ params: p, onChange, brush = false, printOn
           )}
         </>
       )}
+
+      {/* THE PRINT'S TURN, last, once there is a face to turn — in the editor
+          too, where a placed tile with none is unturned (FaceTurnField). */}
+      {ranged && (
+        <FaceTurnField
+          p={p}
+          value={brush ? p.faceRot ?? null : tileFaceTurn(p)}
+          onChange={onChange}
+          locked={lock('faceTurn')}
+          what={printed ? 'print' : fabric ? 'fabric' : 'veneer'}
+          face={printed
+            ? (patternOf(family, p.pattern) ? { file: patternOf(family, p.pattern).file, dir: PATTERN_TEX } : null)
+            : fabric ? null
+              : (woods.find((w) => w.code === p.wood) ? { file: woods.find((w) => w.code === p.wood).file, dir: undefined } : null)}
+        />
+      )}
+
+      {/* The ceiling tiled whole once the form is answered (TileFillBar). */}
+      {brush && <TileFillBar p={p} />}
 
       {/* NOT OFFERED. A tile ceiling hangs at one height and it is not a
           decision taken per block: asked for as "there will be no suspension

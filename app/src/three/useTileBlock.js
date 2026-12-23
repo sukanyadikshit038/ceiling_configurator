@@ -14,6 +14,7 @@ import {
   tileTextileTexture, tileIsFabric, tilePattern, tileIsPattern,
   tileTypeOf, loadGridSupport, gridSupport, tileFieldLayout, GRID_COLOURS, DEFAULT_GRID_COLOUR,
   revealColourFor, tileGrainCuts, grainCutTexture, PERF_GRAIN_CUTS, tileGrainIndex, tileGrainOf,
+  tileFaceTurn, turnFace,
 } from '../lib/tiles.js'
 import { subscribeTextile } from '../lib/textiles.js'
 import { TILE_BACK_FINISH } from '../lib/catalog.js'
@@ -298,6 +299,10 @@ export function useTileFinishes(block, params, tileMm, grain = null) {
   // A stable string, so the effect re-runs when an override changes but not on
   // every render that happens to rebuild the object.
   const overrideKey = JSON.stringify(params?.tileOverrides ?? {})
+  // THE PRINT'S TURN, in degrees, each tile's face about its own middle (lib/
+  // tiles TILE_FACE_TURNS). On a texture of the tile's own: the shared one is
+  // cloned (its picture is not), a grain cut is one already (turnFace).
+  const faceTurn = tileFaceTurn(params)
   // Bumped when a fabric sheet finishes downloading. A tile that asked for one
   // before it landed has nothing to paint yet, and without this it would keep
   // its base colour until something else happened to re-render it — the same
@@ -367,10 +372,11 @@ export function useTileFinishes(block, params, tileMm, grain = null) {
           const mat = block.materials[i]
           if (!mat) continue
           const was = mat.map
-          mat.map = plain ? grainCutTexture(tex, cuts[i]) : tex
-          // The cut it replaces was this tile's alone (the picture under it is
-          // shared and stays).
-          if (was && was !== mat.map && was.userData?.tileGrainCut) was.dispose()
+          const own = plain ? grainCutTexture(tex, cuts[i]) : faceTurn ? tex.clone() : tex
+          mat.map = turnFace(own, faceTurn)
+          // The cut or turn it replaces was this tile's alone (the picture
+          // under it is shared and stays).
+          if (was && was !== mat.map && (was.userData?.tileGrainCut || was.userData?.tileFaceTurn)) was.dispose()
           // The FINISH decides how the face takes light, not the model. 0.72 is
           // a lacquered veneer and it is what every tile used to get, fabric
           // included — which put a lacquer highlight across a cloth ceiling.
@@ -389,7 +395,7 @@ export function useTileFinishes(block, params, tileMm, grain = null) {
 
     return () => { live = false }
   }, [block, size, wood, perforation, textile, fabric, pattern, patternSet, cols, rows, printed, family,
-    overrideKey, sheets, tileMm?.x, tileMm?.z, grain])
+    overrideKey, sheets, tileMm?.x, tileMm?.z, grain, faceTurn])
 
   // The grid's colour. Set on the field's one rail material, so a change is a
   // repaint and not a rebuild. Unanswered draws black — what a grid was before
@@ -411,7 +417,7 @@ export function useTileFinishes(block, params, tileMm, grain = null) {
   // a veneer (a clone; the picture under it stays).
   useEffect(() => () => {
     block?.materials.forEach((m) => {
-      if (m?.map?.userData?.tileGrainCut) m.map.dispose()
+      if (m?.map?.userData?.tileGrainCut || m?.map?.userData?.tileFaceTurn) m.map.dispose()
       m?.dispose()
     })
     block?.railMat?.dispose()

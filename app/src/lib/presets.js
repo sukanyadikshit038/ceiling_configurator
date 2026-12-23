@@ -433,14 +433,14 @@ function tileDesign({ size = '600x600', grid, gridColour, thickness = 25, faces,
  * the design faces it. Offered on the tiles' bar, which shows nothing else
  * now (PRESET_BARS_HIDDEN).
  */
-function tileComposition({ key, label, hint, ...design }) {
+function tileComposition({ key, label, hint, offered = true, ...design }) {
   const layout = tileDesign(design)
   return {
     key,
     type: 'tiles',
     label,
     hint,
-    offered: true,
+    offered,
     product: (g) => layout(g)[0]?.params ?? tileBlock({ size: design.size ?? '600x600' }),
     arrange: (params, g) => layout(g).map((b) => b.cell),
     vary: (params, cell, i, g) => layout(g)[i]?.params ?? params,
@@ -1345,6 +1345,9 @@ export const PRESETS = [
   // -------------------------------------------------------------------------
   tileComposition({
     key: 'tile-gallery',
+    // "from ceiling tiles, remove gallery frame, teal bands and arabic rings":
+    // hidden as the first five were, still defined (see PRESET_BARS_HIDDEN)
+    offered: false,
     label: 'Gallery frame',
     hint: 'Pale ash framed in walnut, with an inner line of oak, on a 15 mm Shadow Line Grid',
     grid: 'silhouette', gridColour: 'white',
@@ -1391,6 +1394,7 @@ export const PRESETS = [
   }),
   tileComposition({
     key: 'tile-teal-bands',
+    offered: false,   // removed from the bar, see Gallery frame
     label: 'Teal bands',
     hint: 'Pale ash with bands of teal Nest Mirage across it, mirrored about the middle',
     grid: 15, gridColour: 'white',
@@ -1404,6 +1408,7 @@ export const PRESETS = [
   }),
   tileComposition({
     key: 'tile-arabic-rings',
+    offered: false,   // removed from the bar, see Gallery frame
     label: 'Arabic rings',
     hint: 'Arabic medallions in slate and pale blue, ring within ring',
     grid: 24, gridColour: 'white',
@@ -1630,6 +1635,10 @@ export const presetsFor = (type) => PRESETS.filter((p) => (p.type ?? 'baffles') 
 // Perforated ceiling, Aster feature and Nest bands. Hidden the same way: still
 // defined, so a ceiling with one placed still opens; the tiles' bar shows the
 // six (`offered`, tileComposition) and saved layouts.
+//
+// AND THREE OF THE SIX: "from ceiling tiles, remove gallery frame, teal bands
+// and arabic rings". Hidden the same way (`offered: false`); the bar shows
+// Ornate rug, Sculpt coffers and Oak & sage.
 export const PRESET_BARS_HIDDEN = Object.freeze(['fly', 'baffles', 'pebble', 'tiles'])
 
 /**

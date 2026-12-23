@@ -32,7 +32,7 @@ import { ROOMS, getRoom } from './rooms.js'
 import {
   emptyTileParams, tileCells, tileMissingFields, reconcileTile, tileFinishOf, tileIsField,
   tileBlockExtent, tileFacing, tileTypeOf, patternPanelName, migrateTileParams, TILE_SIZES,
-  woodOf, patternOf, TILE_FILL_MAX, tilesOnCeiling, DEFAULT_TILE_SIZE, tileQuantity, tileBatch, tileBlockFit, tileFirstFace,
+  woodOf, patternOf, TILE_FILL_MAX, tileFirstFace, tileFaceTurn,
 } from './tiles.js'
 import {
   emptyCloudParams, cloudCells, cloudMissingFields, reconcileCloud, cloudExtent,
@@ -68,24 +68,12 @@ import { alignPlacements } from './align.js'
 // than assuming baffle.
 
 /** The fields still to be answered, in the order the panel asks them. */
-export const productMissing = (brush, { fill = false, items = [] } = {}) => {
-  // a fill lays tile blocks of its own making, so a tile brush's X x Y count
-  // is not asked of it (tileMissingFields). Placed by hand, it is asked with
-  // the ceiling's tiles of its size counted (`items`): the first block of
-  // 600 x 600 is 8 or more, a 2 x 2 once 8 are up (lib/tiles).
-  if (brush?.type === 'tiles') {
-    const size = brush.params?.size ?? DEFAULT_TILE_SIZE
-    return tileMissingFields(brush.params, {
-      count: !fill,
-      onCeiling: tilesOnCeiling(items, size),
-      // and no block past the quantity — the ceiling with this placement on
-      // it (tileBatch), once there is one
-      quantity: fill ? null : tileBatch(brush.params, tilesOnCeiling(items, size))?.total ?? null,
-      // placed by hand, the brush is asked its quantity and X x Y as well —
-      // nothing is given (tileBrushRequired); a fill lays its own blocks
-      brush: !fill,
-    })
-  }
+export const productMissing = (brush, { fill = false, items = [] } = {}) => { // eslint-disable-line no-unused-vars
+  // A tile brush is asked its print's turn as well as the spec
+  // (tileBrushRequired), and nothing about how many: the ceiling is tiled
+  // whole (tileCeiling), and the count rules went with the Quantity and the
+  // X x Y. (`fill` and `items` were for those.)
+  if (brush?.type === 'tiles') return tileMissingFields(brush.params, { brush: true })
   if (brush?.type === 'clouds') return cloudMissingFields(brush.params)
   if (brush?.type === 'fly') return flyMissingFields(brush.params)
   if (brush?.type === 'pebble') return pebbleMissingFields(brush.params)
@@ -242,6 +230,49 @@ function fillTiles(brush, g, free) {
   return out
 }
 
+/**
+ * THE CEILING TILED WHOLE, from the brush: "when all the fields are filled
+ * just populate the whole cieling with the selection". Decided with the user,
+ * the tiles fill AROUND everything else: `items` (the other products) and the
+ * obstructions stay where they are, and every module of the lattice free of
+ * them takes a tile. The lattice is the one a placed tile snaps to and Fill
+ * lays (fillTiles), from the ceiling's corner, so a tile placed by hand later
+ * lines up with them.
+ *
+ * Each tile its own piece, as a placed block's are (splitTileBlock), and each
+ * carrying its place in the fill (`tileAt`: across, down, and the fill's width
+ * in tiles), so the grain is laid across the whole ceiling with no two
+ * neighbours alike (tileGrainKey), and a set of four (Floral) quarters across
+ * it as it would across one block. Pure: the tiles to lay, without ids or a
+ * set, or [] for a brush not yet complete.
+ */
+export function tileCeilingPlacements(brush, g, { items = [], blocked = new Set() } = {}) {
+  if (brush?.type !== 'tiles' || productMissing(brush).length) return []
+  const block = reconcileTile({ ...structuredClone(brush.params), cols: 1, rows: 1, tileOverrides: {}, rot: 0 })
+  const mod = block.moduleMm
+  if (!(mod?.x > 0 && mod?.z > 0)) return []
+  const mi = Math.max(1, Math.round(mod.x / 1000 / g.pitch))
+  const mj = Math.max(1, Math.round(mod.z / 1000 / g.pitch))
+  const nI = Math.floor(g.cols / mi)
+  const nJ = Math.floor(g.rows / mj)
+  const taken = items.map((it) => footprint(it, g))
+  const cells = tileCells(block, g.pitch)
+  // a set's quarters, as they fall across the whole fill (tileFinishOf)
+  const field = { ...block, cols: nI, rows: nJ }
+  const out = []
+  for (let r = 0; r < nJ; r++) {
+    for (let c = 0; c < nI; c++) {
+      const fp = { i0: c * mi, j0: r * mj, ci: mi, cj: mj }
+      if (!onGrid(fp, g) || maskBlocks(fp, g, blocked) || taken.some((t) => overlaps(t, fp))) continue
+      const params = block.patternSet
+        ? reconcileTile({ ...block, patternSet: null, pattern: tileFinishOf(field, r * nI + c).pattern })
+        : block
+      out.push({ type: 'tiles', params: structuredClone(params), ...cells, cell: [c * mi, r * mj], rot: 0, tileAt: [c, r, nI] })
+    }
+  }
+  return out
+}
+
 /** The cells it would occupy. */
 export const productCells = (brush, pitch) => {
   if (brush?.type === 'tiles') return tileCells(brush.params, pitch)
@@ -350,7 +381,17 @@ export function groupStep(members, g) {
  */
 export function specKey(it) {
   const p = it?.params ?? {}
-  if (it?.type === 'tiles') return `tiles|${p.ttype}|${p.size}|${p.grid}`
+  // TILE BLOCKS OF ONE SIZE ARE ONE FORM, whatever their range or grid. They
+  // were keyed by range and grid too, so a Wood Classics block and a Wood
+  // Perforations one selected together were "not all the same product", with
+  // nothing to edit — "this should not happen", with a picture of just that.
+  // The group's form is the print series, the face and the grid (TileFields
+  // `printOnly gridToo`): where the blocks differ it shows the first one's, and
+  // choosing makes them agree, as a baffle group's colour does. The SIZE stays
+  // in the key: a range is not made in every size (Nest and Arte are 600 x 600
+  // only), so a print series chosen for a 600 x 600 block could strip a 600 x
+  // 1200 one of its range.
+  if (it?.type === 'tiles') return `tiles|${p.size}`
   if (it?.type === 'clouds') return `clouds|${p.shape}|${p.size}`
   // A PRESET IS ITS OWN FORM: its finish is fixed, so it and an ordinary
   // Pebble or Fly have no finish fields in common, and two presets share none
@@ -388,19 +429,6 @@ export function pruneGroups(items, groups) {
 // batch machinery underneath is left whole, for the day the option comes back.
 function brushable(type, params) {
   return type === 'fly' && isHiddenFlySize(params?.size) ? reconcileFly({ ...params, size: null }) : params
-}
-
-// A tile brush's block fitted to what is left of its quantity on this
-// ceiling, and to its size's rule (a size change can leave it one the new
-// size does not allow) — see tileBlockFit. Unchanged when it fits, or nothing
-// does.
-function fitTileBrush(params, items) {
-  // nothing to fit until both are answered: neither is given (tileBrushRequired)
-  if (params?.quantity == null || params?.cols == null || params?.rows == null) return params
-  const size = params?.size ?? DEFAULT_TILE_SIZE
-  const onCeiling = tilesOnCeiling(items, size)
-  const fit = tileBlockFit(params, onCeiling, tileBatch(params, onCeiling).total)
-  return fit ? reconcileTile({ ...params, ...fit }) : params
 }
 
 /** A baffle set's fin overrides with every fin's own height taken out; a fin left with nothing goes. */
@@ -1049,6 +1077,10 @@ export const useStore = create((set, get) => ({
   // Counts Reset settings (and its Undo), so the sidebar's one-question-at-a-
   // time form starts again from the top — see resetBrush.
   brushResets: 0,
+  // THE LAST TILING of the ceiling (tileCeiling): the form it was laid from
+  // and how many went down — so the form can say when it has changed since,
+  // which, filled once, the ceiling does not follow. Null until one.
+  tileFill: null,
 
   /**
    * Which theme is on. Not persisted, and that is on purpose while the light
@@ -1613,28 +1645,14 @@ export const useStore = create((set, get) => ({
         && !!tileTypeOf(s.brush.params.ttype).model
       const base = fromBlock ? { ...s.brush.params, cols: null, rows: null } : s.brush.params
       const reconciled = reconcileTile({ ...base, ...patch })
-      // AN X x Y NOT YET CHOSEN STAYS UNCHOSEN: reconcileTile gives a field
-      // the 4 x 4 a placed block falls back on, and the brush is asked it
-      // instead — "when i select a size, the quantity and tiles xy fields are
-      // coming pre filled, we dont want that" (tileBrushRequired).
-      const unchosen = base.cols == null && !('cols' in patch || 'rows' in patch) && tileIsField(reconciled)
-      let next = unchosen ? { ...reconciled, cols: null, rows: null } : reconciled
-      // A QUANTITY IS HOW MANY TO PUT ON NOW, NOT THE CEILING'S: "the total
-      // (value in quantity field + number on ceiling) should be eligible".
-      // Set (or its size changed), it is held against the tiles of its size
-      // up now (tileQuantity): 40 up, 16 stays 16 (56); 7 up, 8 becomes 9.
-      // Each placement may lay up to it, as often as the total allows
-      // (tileBatch).
-      if (next.quantity != null && ('quantity' in patch || 'size' in patch)) {
-        const size = next.size ?? DEFAULT_TILE_SIZE
-        const asked = 'quantity' in patch ? patch.quantity : base.quantity
-        next = { ...next, quantity: tileQuantity(asked, size, tilesOnCeiling(s.items, size)) }
-      }
-      // A new quantity or size: the block fitted to what is left of it, or
-      // Place hides with its reason folded away (tileBlockFit). A block typed
-      // in the same patch is the user's, and says why if it is too big.
-      const refit = ('quantity' in patch || 'size' in patch) && !('cols' in patch || 'rows' in patch)
-      return { brush: { ...s.brush, params: refit ? fitTileBrush(next, s.items) : next } }
+      // ONE TILE A CLICK: "remove the quantity and xy thing from ceiling
+      // tiles". The ceiling is tiled whole once the form is complete
+      // (answerBrush); Place, still there, lays a single tile where one is
+      // missing. reconcileTile gives a field the 4 x 4 a placed block falls
+      // back on, so the brush's is set. A block asked for by name (cols and
+      // rows in the patch, as the store's own checks do) is kept.
+      const single = base.cols == null && !('cols' in patch || 'rows' in patch) && tileIsField(reconciled)
+      return { brush: { ...s.brush, params: single ? { ...reconciled, cols: 1, rows: 1 } : reconciled } }
     }
     if (s.brush.type === 'fly') {
       return { brush: { ...s.brush, params: reconcileFly({ ...s.brush.params, ...patch }) } }
@@ -1996,8 +2014,8 @@ export const useStore = create((set, get) => ({
     // The count is the brush's, not the set's — see brushBlock. A tile's cols
     // and rows are its own block, and stay.
     if (xyCounted(fields.type)) { delete fields.params.cols; delete fields.params.rows }
-    // A tile's quantity is the brush's order, not the block's.
-    if (fields.type === 'tiles') { fields.params.quantity = null; fields.params.quantityFrom = null }
+    // A brush from before carried a quantity; a placed tile never does.
+    if (fields.type === 'tiles') { delete fields.params.quantity; delete fields.params.quantityFrom }
     // Snapped to what this kind of set lands on — its own module for a tile,
     // 100 mm for everything else. The grid counts millimetres now, so without
     // this a dropped set would sit wherever the pointer happened to be.
@@ -2088,9 +2106,6 @@ export const useStore = create((set, get) => ({
       const tiles = splitTileBlock({ id: uid(), cell: [i0, j0], rot, ...fields }, fp, g)
       get().pushUndo()
       set((s) => landAsGroup(s, tiles, { name: tileGroupName(fields.params), tiles: true }))
-      // what is left of the quantity smaller than the block: the next block
-      // fitted to it, so Place stays (tileBlockFit)
-      set((s) => (s.brush.type === 'tiles' ? { brush: { ...s.brush, params: fitTileBrush(s.brush.params, s.items) } } : {}))
       return tiles[0].id
     }
 
@@ -3230,6 +3245,59 @@ export const useStore = create((set, get) => ({
     return { placed: made.length }
   },
 
+  /**
+   * TILE THE CEILING with the brush (tileCeilingPlacements). Every tile on it
+   * goes first ("old tiles are replaced", decided with the user), and the
+   * ceiling free around the other products takes the brush's, as ONE SET in
+   * one tile group, as a placed block's tiles are (isTileGroup): each tile its
+   * own to edit, Ungroup frees them to move, a delete takes the set. One undo
+   * step; nothing selected. Remembered (`tileFill`). Returns { placed,
+   * replaced }: how many went down and how many came off.
+   */
+  tileCeiling() {
+    const s = get()
+    if (s.brush.type !== 'tiles') return { placed: 0, replaced: 0 }
+    const g = s.grid()
+    const others = s.items.filter((it) => it.type !== 'tiles')
+    const replaced = s.items.length - others.length
+    const tileSet = uid()
+    const made = tileCeilingPlacements(s.brush, g, { items: others, blocked: new Set(s.obstructions) })
+      .map((t) => ({ id: uid(), ...t, tileSet }))
+    if (!made.length && !replaced) return { placed: 0, replaced: 0 }
+    get().pushUndo()
+    set((st) => {
+      const gone = new Set(st.items.filter((it) => it.type === 'tiles').map((it) => it.id))
+      const rest = pruneGroups(st.items.filter((it) => !gone.has(it.id)), st.groups)
+      return {
+        ...landAsGroup(rest, made, { name: 'Ceiling tiles', select: false, tiles: true }),
+        selectedFin: gone.has(st.selectedFin?.id) ? null : st.selectedFin,
+        tileFill: { params: structuredClone(st.brush.params), placed: made.length },
+      }
+    })
+    return { placed: made.length, replaced }
+  },
+
+  /**
+   * THE SIDEBAR'S ANSWER (LeftPanel): the brush changed as setBrush changes
+   * it, and a TILE form that this answer COMPLETES tiles the ceiling
+   * (tileCeiling): "when all the fields are filled just populate the whole
+   * cieling with the selection". Decided with the user, "fill once, then
+   * leave it": an answer to a form that was complete already changes the form
+   * and not the ceiling, until it is filled again — the form's Fill the
+   * ceiling again, or an answer that completes it afresh after one that took
+   * a field below it back (a new range asks its face again). Here and not in
+   * setBrush, which the store's own callers use to set a brush up. Returns the
+   * fill ({ placed, replaced }) when there was one, else null.
+   */
+  answerBrush(patch) {
+    const was = get().brush
+    const open = was.type === 'tiles' && productMissing(was).length > 0
+    get().setBrush(patch)
+    const now = get().brush
+    if (!open || now.type !== 'tiles' || productMissing(now).length) return null
+    return get().tileCeiling()
+  },
+
   applyPreset(presetKey, { add = false } = {}) {
     if (get()._batchGuard(() => get().applyPreset(presetKey, { add }))) return { placed: 0, skipped: 0, asked: true }
     const g = get().grid()
@@ -3968,8 +4036,11 @@ export function buildSchedule(items) {
         // The FACING, whichever kind this range has: a veneer code and a
         // perforation, or a fabric key. Both are in the key so a block of two
         // fabrics is two lines, the same as a block with an accent veneer.
+        // The print's turn too: it is how the tile goes in, so a ceiling of
+        // turned and unturned tiles is two lines for whoever lays them.
+        const turn = tileFaceTurn(p)
         const k = ['tile', p.ttype, p.size, p.thickness, f.wood, f.perforation, f.textile,
-          f.pattern, tile.x, tile.z].join('|')
+          f.pattern, turn, tile.x, tile.z].join('|')
         const row = rows.get(k) ?? {
           key: k,
           members: [],
@@ -4004,7 +4075,8 @@ export function buildSchedule(items) {
           // CT5-NC-01_3 could not be matched back to the panel that was picked.
           // The size as it is SAID — 600×1200, short side first — not the key.
           finishLabel: [TILE_SIZES[p.size]?.label.replace(/ /g, ''), tileFacing(f),
-            patternPanelName(tileTypeOf(p.ttype)?.family, f.pattern)].filter(Boolean).join(' · ') || '—',
+            patternPanelName(tileTypeOf(p.ttype)?.family, f.pattern),
+            turn ? `turned ${turn}°` : null].filter(Boolean).join(' · ') || '—',
           // The facing alone, as it is ordered — what the hover chip names.
           code: tileFacing(f),
           // The panel's own picture, for a swatch that shows it: the artwork of

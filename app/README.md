@@ -2124,6 +2124,9 @@ Filenames with spaces and brackets are fine; the path is URL-encoded.
     - Any answer in the product's form, the X × Y included, puts the tool on
       Place. It lets the selection go (as Place does) and closes an editor
       left open on a placed set.
+    - Not the ceiling tiles' form: answering it tiles the ceiling (see *The
+      ceiling tiled whole, once the form is answered*), and a fill puts
+      Place down.
     - Opening or closing a section doesn't count. Only a change does.
     - `answer` in `ui/LeftPanel.jsx`.
 - **Move** by dragging, or nudge one cell at a time with the arrow keys. A drag
@@ -2300,7 +2303,7 @@ Filenames with spaces and brackets are fine; the path is URL-encoded.
     own fields. **A ceiling tile's editor shows its print and nothing else**
     — "users should only be able to edit the print in a ceiling tile, nothing
     else, in editing modal": the pattern, or the veneer and perforation, or the
-    fabric; not the size, quantity, X × Y, grid, thickness, VMT Print Series or
+    fabric, and its print rotation; not the size, grid, thickness, VMT Print Series or
     Arte collection (`printOnly` on `TileFields`, `TileEditor` and the group's
     tile fields), and one tile has no print series of its own there. Rotate,
     Duplicate and Delete stay (decided with the user). **They look as Isolate
@@ -2325,6 +2328,14 @@ Filenames with spaces and brackets are fine; the path is URL-encoded.
     shift-clicks), Edit holds the group tools instead (group, rename,
     ungroup), plus the fields applied to all of them at once. The chip
     says so (*· 2 selected*).
+    - **Fields for all at once** only when they share a form (`specKey` in
+      `lib/store.js`). **Tile blocks of one size share one**, whatever their
+      range or grid ("this should not happen", with a Wood Classics block and
+      a Wood Perforations one refused as "not all the same product"): the
+      form is the print series, the face and the grid; where they differ it
+      shows the first one's, and choosing makes them agree. Blocks of two
+      sizes do not, since a print series is not made in every size, and the
+      panel says it is the size that differs.
   - **Schedule / BOM**: the bill of materials **of what is being edited** —
     this set, or the several together — not the whole ceiling: "bom should
     only show the bom of the module in the edit modal" (`Schedule`'s `only`).
@@ -2574,152 +2585,16 @@ Filenames with spaces and brackets are fine; the path is URL-encoded.
   2. **Tile size** — 600 × 600 or 600 × 1200. The long one is still keyed
      `1200x600` in files; only the label changed. A fresh tile brush opens on
      this alone.
-  3. **Quantity** — how many tiles of this size you are putting on, not
-     how many the ceiling has. Asked for: "before tiles xy input field, put
-     in a quantity input field where the user puts in the quantity it wants,
-     it will start from minimum 8 and then increase by 4, user can also
-     custom put but these conditions should still apply". How it got here:
-     - It was first the ceiling's total.
-     - Then "no the quantity flow wouldnt be like that, even if there are 40
-       on ceiling, u can still place lesser quantities, it should just be
-       that the total should be eligible". It became a batch, counted down as
-       it went up, with "Place 16 more" to start another.
-     - Then, with a picture of "All 8 placed": "it actually can place 8
-       more" — "the quantity on the input field is NOT the quantity on the
-       ceiling, it just what the user is deciding to put on the screen. it
-       doesnt matter how much quantity is on the ceiling ... the total
-       (value in quanitity field + number on ceiling) should be eligible".
-
-     So nothing is counted down. Each click lays the X × Y block (no bigger
-     than the Quantity), again and again, as long as the ceiling's count
-     plus the Quantity is eligible (`tileBatch` in `lib/tiles.js`).
-     - **The total stays eligible:** what is up plus the Quantity is the
-       size's minimum (8) or more, in its multiples. With 40 of 600 × 600 up,
-       16 is fine (56); with 40 of 600 × 1200 up, 4 is (44); with 7 of
-       600 × 600 up (one deleted), 8 is taken to 9, so the total is 16.
-     - **The stepper:** a stepper with − / +, starting at the least that may
-       go up now — 8 on an empty ceiling, for either size ("the minimum
-       quantity for ceiling tiles is 8, so we will start from 8 only";
-       600 × 1200 started at 4 before) — and moving by the size's step: 8 for
-       600 × 600, 4 for 600 × 1200. A number typed between is taken up to the
-       next it may be (on an empty ceiling 10 becomes 16 of 600 × 600 and 12
-       of 600 × 1200; 4 or 5 becomes 8 of either). **It starts empty**: "when i select a size,
-       the quantity and tiles xy fields are coming pre filled, we dont want
-       that". It opened at 16 (and the X × Y at 4 × 4); now the first − or +
-       lands on the size's minimum, 8 (`tileQuantity` in `lib/tiles.js`; 8 is
-       also what an unreadable number falls back on, `TILE_QUANTITY_DEFAULT`,
-       which was 16).
-     - **Held against the ceiling as it is now:** set, it is held so that it
-       and the tiles up make a total that may be. It is held again as tiles
-       go up: with 7 up, 8 becomes 9 (16); placed, 16 up, the field shows 16.
-       The spec itself keeps the number as typed (`reconcileTile` only makes
-       it a whole number).
-     - **The field says where it takes the ceiling:** "16 on the ceiling —
-       8 more makes 24. Each click lays the X × Y block below." The notice
-       over the canvas while placing says "Ceiling tiles: 40 on the ceiling —
-       a click lays 8".
-     - **Nothing left to place** can't happen now. Its empty state stays in
-       the X × Y modal ("No tiles to place now", in the room the presets
-       take) for a block nothing can take.
-     - **No block past it:** with Quantity 8, a 2 × 8 warns "more than the
-       quantity, 8, allows — make the block 8 or fewer", and a click lays
-       nothing.
-     - **The block follows it** (`tileBlockFit`). Asked, with a picture of a
-       sidebar all answered and no Place: "why no place button here". The
-       quantity had been stepped down to 8 under the opening 4 × 4, and the
-       reason sat in the folded X × Y step. Now the block is fitted to what
-       is left of the quantity, so Place stays: when the quantity or the
-       size changes, 8 makes the 4 × 4 a 4 × 2 (and, of 600 × 1200, 12
-       makes it 4 × 3). After a block goes down it stays as it is: the
-       Quantity is not counted down.
-
-       It keeps the most tiles the count rule allows, keeping X, then Y, as
-       near as it can. A block typed bigger than what is left is left as
-       typed, and the X × Y says why.
-
-       **And a block the new size does not allow.** Reported: "i choose
-       600x1200 size and chose 20 as quantity ... and then i changed the
-       size to 600x600 but the 20 in tile x 4 remained and then ofc the
-       place option vanished, can u have it change in x y thing too".
-       600 × 1200 goes in fours and 600 × 600 in eights, so the quantity went
-       up to 24 but the 5 × 4 (20) stayed: within the quantity, but not a
-       count 600 × 600 allows. Now a block is fitted when the rule refuses it
-       too: 5 × 4 becomes 6 × 4 (24), and 12 as 3 × 4 becomes 16 as 4 × 4.
-       Going the other way needs nothing, since every count in eights is
-       also in fours.
-     - **What counts:** the ceiling's tiles of this size, every range
-       together, as the minimum is counted. The brush's own: a placed block
-       carries no quantity, and the Fill buttons lay their own blocks
-       without it.
-  4. **Tiles X × Y** (each block) — a table picker in a modal, as every
-     product's X × Y is (see *The X × Y as a table picker, in a modal*): the
-     Quantity each way, whatever it is (24 gives 24 × 24), a block green when
-     it can be placed and red when it can't; Presets and Custom tabs; Confirm
-     sets it. **Asked, not given:** it waits for the Quantity and opens with
-     nothing chosen ("Not chosen", Choose…), and Place stays off until a block
-     is confirmed. The brush's chain is `tileBrushRequired` (the size, the
-     Quantity, the X × Y, then the rest); the store keeps an unanswered X × Y
-     unanswered rather than taking the 4 × 4 a placed block falls back on.
-     Fill, which lays its own blocks, asks neither. Then it stays open. A block may be as long
-     as the Quantity (`TILE_FIELD.max`, 2,000, the Quantity's own limit); one
-     too big for the ceiling isn't placed. Fill still lays blocks of at most
-     16 a side (`TILE_FILL_MAX`).
-     - **How many, counted on the whole ceiling, starting 4 × 4.** Asked
-       for in turn:
-       - "in ceiling tiles, u should only be able to put minimum 8 tiles plus
-         multiples of 4 ... keep the x y default as 4 by 4";
-       - by size: "600x600: has to be 8, and then they can increase it by 4
-         at a time; 600x1200: has to be 4 and then they can keep on
-         increasing by 4; print has no limit, can be varied for all";
-       - then, as the ceiling's total: "we want minimum 8 and if there are 8
-         total ceiling ones on the ceiling then only u can do stuff like 2x2,
-         total should be multiple of 4";
-       - then "600x600 ceiling tiles will have tiles in multiples of 8 and
-         1200 ones in multiples of 4". The 600 × 600 step is 8 now;
-       - then "the minimum quantity for ceiling tiles is 8, so we will start
-         from 8 only". 600 × 1200 is 8 at least now too, still in fours.
-
-       | Tile size | The ceiling's total of that size |
-       |---|---|
-       | 600 × 600 | a multiple of 8: 8, 16, 24 …. So the first block is 8 or more, and with 8 up the next is 8 or 16 (a 2 × 4, not a 2 × 2). With 7 up (one deleted) a single tile brings it back to 8. |
-       | 600 × 1200 | 8 at least, then a multiple of 4: 8, 12, 16 …. So the first block is 8 or more (a 2 × 4, not a 2 × 2), and with 8 up the next may be a 2 × 2. |
-
-       - **Every range counts, printed too.** "Print has no limits means the
-         prints of each tile can be changed after placing them": the
-         printed ranges' freedom is each tile's own artwork, not the count.
-       - **The two sizes are counted apart**; within a size, every range
-         adds up.
-       - **Before the size is chosen,** the 600 × 600 rule applies.
-       - **Where it lives:** `TILE_COUNT_RULES`, `tileCountRule`,
-         `tilesOnCeiling`, `tileCountAllowed(n, rule, onCeiling)` and
-         `tileShortfall` in `lib/tiles.js`. The store's `productMissing` /
-         `productReady` take the ceiling's items.
-     - **On the brush:** a count that can't go up yet stays typed, with a
-       note naming why: "4 tiles can't be placed: the ceiling needs 8 of
-       600 × 600 at least and has none — the first block is 8 or more", or
-       "4 tiles can't be placed: the ceiling's tiles of 600 × 600 go in
-       multiples of 8 — with 8 up, a block of 8, 16, 24 …". "Tiles X × Y" is then still to answer, so the product view says
-       "Next: Tiles X × Y", and a click on the ceiling lays nothing.
-     - **Deleting is allowed below the minimum:** "they can delete, but
-       there will be reminder saying place X more to continue". While the
-       ceiling has some tiles of a size but fewer than its minimum, a notice
-       over the canvas says so: "Ceiling tiles: 12 of 600 × 600 on the ceiling
-       — place 4 more to continue (8 at least, in multiples of 8)"
-       (`TileMinimum`). It shows for a total that isn't a multiple of the step
-       too. It goes once
-       they're up, or the last is taken down.
-     - **On a placed block:** only its size's multiple is held (8s for
-       600 × 600, 4s for 600 × 1200).
-       - A count change that isn't one is refused ("Not changed: 6 tiles —
-         a block of 600 × 600 is in multiples of 8 …"), and so is a size or
-         range change that would leave one. The range viewer and the paint
-         tool refuse the same.
-       - A smaller block may take the total under the minimum; the reminder
-         then says so.
-     - **A new block** opens at 4 × 4 (`TILE_FIELD.default`), 16 tiles.
-     - **Exempt:** a range whose file is already a block keeps its own count.
-       The Fill buttons and the tile layout presets lay their own wall-to-wall
-       blocks, so the count isn't asked of them.
+  3–4. **No Quantity, no Tiles X × Y.** These two asked how many tiles of
+     the size to put on and in what block a click laid them. They were held
+     to count rules (the ceiling's 600 × 600 tiles 8 at least, in eights;
+     600 × 1200 8 at least, in fours), and a reminder over the canvas said
+     "place X more to continue" when a delete left the total short. All of
+     it went with "remove the quantity and xy thing from ceiling tiles, and
+     when all the fields are filled just populate the whole cieling with the
+     selection". Decided with the user, the count rules and the reminder went
+     too ("Drop them"): the materials list gives the exact count. See *The
+     ceiling tiled whole, once the form is answered*, below.
   5. **Grid type** — one dropdown: **15 mm Exposed T Grid, 24 mm Exposed T
      Grid, 15 mm Shadow Line Grid**. They were Tegular 15 mm, Tegular 24 mm
      and Silhouette 15 mm: "tegular name change to 15/25mm exposed t grid"
@@ -2764,17 +2639,78 @@ Filenames with spaces and brackets are fine; the path is URL-encoded.
        Classics, Wood Perforations and Nest. The range viewer (View in detail)
        lists them in the same order, under "Arte" and "Other ranges".
 
+  9. **Print rotation**, last: "add one more option for rotation of print too
+     ceiling tiles". Every range's face turns, a print's artwork and a
+     veneer's grain alike (decided with the user: "Every range,
+     0/90/180/270°"), each tile about its own middle, the tile staying where
+     it is in the grid.
+     - **Which turns:** any quarter of a 600 × 600 tile. A 600 × 1200 turns
+       end for end only (0° and 180°): a quarter turn would lay its long
+       picture across the short side, squashed or cut, and the tile cannot
+       turn in a grid whose modules run the other way. A 90° chosen at
+       600 × 600 and then made 600 × 1200 is asked again
+       (`TILE_FACE_TURNS`, `tileFaceTurnsFor`, `reconcileTile`).
+     - **Asked, not given:** the brush's last question (`tileBrushRequired`),
+       so answering it is what tiles the ceiling. A placed tile is not asked
+       it: one with none (a preset's, or one saved before this) wears its face
+       unturned (`tileFaceTurn`).
+     - **Shown turned:** four pictures, each the print, veneer or fabric chosen
+       above turned that way, with an arrow over it so a print that looks the
+       same turned still shows which way (`FaceTurnField` in
+       `ui/TileFields.jsx`).
+     - **Clockwise as the room sees it**, as the pictures turn. Measured in the
+       browser, looking up at a Floral quarter: a positive texture rotation
+       turned the picture anticlockwise, so the angle goes in negated
+       (`turnFace` in `lib/tiles.js`).
+     - **Drawn on a texture of the tile's own** (`useTileFinishes`): a grain cut
+       is one already; a shared texture is cloned (its picture is not), and the
+       clone is let go with the tile.
+     - **In the editor too:** a group of tiles (all of a fill, say) turns
+       together, and one tile turns alone.
+     - **On the materials list:** a turned tile's line says "turned 90°", and
+       turned and unturned tiles are lines of their own, since they go in
+       differently.
+
   Because the range comes last, a range not made in the chosen size or board
   is greyed out in the list with the reason: Floral "600 × 600 only".
   Changing the size or board under a range that no
-  longer fits drops the range and its artwork, not the size. Changing the
-  range keeps the X × Y count. Grid type and colour are per block, like every
-  other answer. The edit modal asks the same questions in the same order.
+  longer fits drops the range and its artwork, not the size. Grid type and
+  colour are per block, like every other answer. The edit modal asks the same questions in the same order.
   **A tile group's editor offers its Grid type too** ("when ceiling tiles are
   in a group, have the option to change the grid type too"): above its range
   and print (`TileFields` `gridToo`, from `GroupPanel`), applied to every tile
   of the group at once; Shadow Line takes white, as everywhere. One tile's
   editor still offers only its range and print.
+- **The ceiling tiled whole, once the form is answered.** Asked: "remove the
+  quantity and xy thing from ceiling tiles, and when all the fields are filled
+  just populate the whole cieling with the selection". Decided with the user:
+  - **Around the other products:** every tile on the ceiling goes ("old tiles
+    are replaced"), and every module free of the other products and the
+    obstructions takes one. Nothing else moves.
+  - **Fill once, then leave it:** the answer that completes the form tiles the
+    ceiling. A later change to the complete form changes the form, not the
+    ceiling, and the form says so: "Changed since the ceiling was tiled".
+    It is tiled again by **Fill the ceiling again** under the form, or by an
+    answer that completes the form afresh (a new range asks its face again,
+    and answering that tiles it).
+  - **How it is laid:** one tile a module, on the lattice a placed tile snaps
+    to, from the ceiling's corner, so a tile placed by hand later lines up.
+    A strip narrower than a tile along two walls stays bare: the app has no
+    cut tiles. Each tile is its own piece, and all of one fill are ONE SET in
+    one tile group, "Ceiling tiles": each tile edited alone, Ungroup frees
+    them to move, and a delete takes the set, as a placed block's tiles do.
+    Each tile carries its place in the fill (`tileAt`), so no two neighbours
+    are cut from the same grain, and a Floral set is quartered across the
+    whole fill as it would be across one block. One undo step.
+  - **Where:** `tileCeilingPlacements` (pure), `tileCeiling` and `answerBrush`
+    in `lib/store.js`; `TileFillBar` in `ui/TileFields.jsx`. The sidebar's
+    `answer` calls `answerBrush`. `setBrush` never tiles: the store's own
+    callers set brushes up with it.
+  - **Place is not taken up by the tile form,** as every other product's form
+    takes it up: the fill is how the ceiling gets its tiles. Place, picked by
+    hand, lays one tile a click where one is missing, any number.
+  - **Speed:** the largest room, 14 × 10 m, is 368 tiles, worked out in about
+    2 ms and drawn at about 44 frames a second in a headless browser.
 - **Three grids: the 15 and 24 mm Exposed T Grids and the 15 mm Shadow Line
   Grid** (Tegular and Silhouette before the rename above), each at
   600 × 600 and 600 × 1200, in black or white. The grid models are the three files in
@@ -3313,7 +3249,7 @@ picture has two clouds in it.
   - **Answered from the start (1 × 1),** so its section is folded to a
     header saying what one click places ("1 run"); click it to change.
   - **An ⓘ beside the picker,** by its first line, in every product's X × Y
-    and the tiles':
+    (the tiles' too, until their X × Y went):
     "add info button in X Y section". The label's tooltip shows only to a
     mouse resting on it; the ⓘ is pressed, by mouse, touch or keyboard (Tab
     to it, then Enter).
@@ -3322,8 +3258,8 @@ picture has two clouds in it.
       baffle run's fin spacing; a tile block's true module), that each lands
       on its own and Group makes several one, how the grid is used (a click
       sets the count and moves on; the arrow keys and Enter too), and what
-      the two Fill buttons do. For tiles it adds the count rules,
-      taken from `TILE_COUNT_RULES`, and the Quantity.
+      the two Fill buttons do. (For tiles it added the count rules and the
+      Quantity; both went with the tiles' X × Y.)
     - **It chooses nothing,** so pressing it leaves the X × Y open; pressed
       again it shuts.
     - **Code:** `InfoToggle` in `ui/bits.jsx` (its button is
@@ -3352,11 +3288,11 @@ picture has two clouds in it.
     height is reckoned with the caption and its gap now
     (`PREVIEW_H − 2 × PREVIEW_PAD − CAPTION_H − CAPTION_GAP`), and the picture
     never shrinks (`shrink-0`) and would scale rather than clip (a `viewBox`).
-  - **The grid is fixed,** the same size from the moment it opens: the tiles'
-    Quantity each way, whatever it is ("the rows and columns will be the same
-    as the quantity i told u"): 8 shows 8 × 8, 16 shows 16 × 16, 24 shows
-    24 × 24, 200 shows 200 × 200. 12 × 12 for clouds, runs, Flys and Pebbles,
-    which have no quantity. `pickerSpan` in `lib/xy.js`.
+  - **The grid is fixed,** the same size from the moment it opens: 12 × 12
+    for clouds, Flys and Pebbles. The tiles' was their Quantity each way
+    ("the rows and columns will be the same as the quantity i told u") until
+    the Quantity and their X × Y went. `pickerSpan` in `lib/xy.js` still
+    takes a quantity for whoever has one.
   - **Drawn as a pattern; the modal grows with it:** the grid is one SVG,
     the squares a repeating pattern and the lit block one rect over its
     corner, so a 200 × 200 grid is as light as a 4 × 4 one. The squares are
@@ -3429,17 +3365,15 @@ picture has two clouds in it.
     at the top**, beside the title, where the × was ("have the confirm cancel
     button on top of modal"); what Confirm will set is under the grid
     ("Selected: 4 × 4 · 16 tiles").
-  - **What's green:** for the tiles' brush, a block no bigger than what's left
-    of the Quantity that keeps the ceiling's total of its size at the minimum
-    or more, in its multiples (`tileCountAllowed`). At a quantity of 16 with
-    none up, 4 × 2, 2 × 4 and 4 × 4 are green; 3 × 3 (9, not in eights) and
-    5 × 4 (past the 16) are red. A placed block keeps to the multiples alone.
-    The other products have no such rule, so their whole grid is green.
+  - **What's green:** every square, now. Only the tiles had a rule (a block no
+    bigger than what was left of the Quantity, keeping the ceiling's total in
+    its multiples), and it went with their X × Y. The picker still takes an
+    `eligible` and a `why` for whoever brings one.
   - **Touch and keys:** a tap selects the square tapped. The arrow keys move
     the lit block, Home goes to 1 × 1, Space selects it, Enter confirms (the
     lit block if it's green, else the selection). Tab stays inside.
   - **Code:** `ui/TablePicker.jsx` (`blocksOf` lists a count's blocks), used
-    by `XYField` and `TileFields`. The modal is a portal; it stops every
+    by `XYField` (and by `TileFields` until the tiles' X × Y went). The modal is a portal; it stops every
     press, click and focus change at its edge, so the form's section doesn't
     read a click in it as its answer. Confirm calls `steps.chose` itself.
 - **Placed ungrouped; presets grouped.** First asked for as "whenever we
@@ -5025,7 +4959,7 @@ picture has two clouds in it.
     split evenly, edge to edge, so every whole 600 mm module that fits is
     laid. A chequer or a band is counted over the whole ceiling, so it
     carries on across the joins between blocks.
-  - **Ceiling tiles: six designed ceilings, first in the bar.** Asked for:
+  - **Ceiling tiles: three designed ceilings in the bar, of six made.** Asked for:
     "can u make some good aesthetic preset for ceiling tiles". Chosen from
     flat mock-ups of the real faces on the default 12 × 11 ceiling (14 tried,
     the weakest dropped):
@@ -5056,7 +4990,11 @@ picture has two clouds in it.
       feature and Nest bands. The same way as the baffles', Fly's and
       Pebble's: `'tiles'` is in `PRESET_BARS_HIDDEN`, the six are
       `offered`, and the five are still defined, so a ceiling with one placed
-      still opens. The tiles' bar shows the six and saved layouts.
+      still opens.
+    - **Three of the six hidden too** ("from ceiling tiles, remove gallery
+      frame, teal bands and arabic rings"): `offered: false` on Gallery
+      frame, Teal bands and Arabic rings, still defined. The tiles' bar shows
+      Ornate rug, Sculpt coffers and Oak & sage, and saved layouts.
   - **Fly — hidden for now.** Asked for: "remove all the presets currently
     in the fly", then "just hide them all for now, or save them somewhere in
     the local directory, statement solutions colors should not go". **And then

@@ -30,7 +30,7 @@
 // on, and that a picked tile keeps its size.
 
 import { COLOUR_FAMILIES, BAFFLE_TYPES, modelFinFamilies, borrowsModel, finFinish, blendLabel, baffleSwatches } from './catalog.js'
-import { tileTypeOf, tileFinishOf, tileRangeMisfit, tileTypesOffered, TILE_SIZES, tileCountOk, tileCountWhy, reconcileTile } from './tiles.js'
+import { tileTypeOf, tileFinishOf, tileRangeMisfit, tileTypesOffered, TILE_SIZES } from './tiles.js'
 import { CLOUD_FAMILIES } from './clouds.js'
 import { FLY_OWN_FAMILIES, FLY_FABRICS, flyColourAt } from './fly.js'
 import { PEBBLE_OWN_FAMILIES, PEBBLE_FABRICS, pebbleColourAt } from './pebble.js'
@@ -246,12 +246,8 @@ export function paintFor(paint, item, reconcileOf, part = null) {
         why: `One tile can't change range — this block is ${tileTypeOf(p.ttype).label}. Paint the whole block on the ceiling instead.`,
       }
     }
-    // A range whose blocks are not this block's count: a 1 x 1 printed block
-    // painted Wood Classic would be one tile of a range sold 8 at least.
-    if (part == null && f.ttype && f.ttype !== p.ttype && tileCountOk(p, Infinity)) {
-      const why = tileCountWhy(reconcileTile({ ...p, ttype: f.ttype }), Infinity)
-      if (why) return { ok: false, why: `${tileTypeOf(f.ttype).label}: this block is ${why}.` }
-    }
+    // (A block's count was held here too, to its range's multiples, until the
+    // count rules went: see lib/tiles, the note above tilesOnCeiling.)
   }
   if (item.type === 'fly' && f.family === 'designer-textiles' && !FLY_FABRICS.includes(f.colour)) {
     return { ok: false, why: 'A Fly\'s Designer Textiles are its ten FB3 shades, and this is not one of them.' }

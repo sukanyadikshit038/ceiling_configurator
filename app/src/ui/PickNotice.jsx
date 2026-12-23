@@ -41,7 +41,6 @@
 import { useLayoutEffect, useRef, useState } from 'react'
 import { useStore } from '../lib/store.js'
 import { isSingleFly, singleFlyHalf, singleFlyCount, singleFlyBatchMin, singleFliesOn } from '../lib/fly.js'
-import { tileBatch, tilesOnCeiling, DEFAULT_TILE_SIZE } from '../lib/tiles.js'
 
 const GAP = 8
 
@@ -65,22 +64,12 @@ export default function PickNotice() {
     ?? singleFlyCount(s.brush.params?.batch, singleFlyBatchMin(singleFliesOn(s.items))))
   const batchPlaced = useStore((s) => (s.flyBatch ? s.items.filter((it) => it.batchId === s.flyBatch.id).length : 0))
   const mirroredPlaced = useStore((s) => (s.flyBatch ? s.items.filter((it) => it.batchId === s.flyBatch.id && it.params.mirrored).length : 0))
-  // CEILING TILES: how many of the quantity are up — the order's total of the
-  // brush's size, laid in X x Y blocks (lib/tiles tileQuantity). Numbers, so
-  // the selectors settle.
-  // (how many are up, and what a click lays: the X × Y, or the Quantity
-  // until it is chosen — as "up/lays", a string, so the selector settles. The
-  // Quantity is what is put on, not the ceiling's: nothing is counted down.)
-  const tilesSize = useStore((s) => (s.brush.type === 'tiles' && s.brush.params?.size ? s.brush.params.size : null))
-  const tileCount = useStore((s) => {
-    if (s.brush.type !== 'tiles' || !s.brush.params?.size) return null
-    const up = tilesOnCeiling(s.items, s.brush.params.size ?? DEFAULT_TILE_SIZE)
-    const b = tileBatch(s.brush.params, up)
-    if (!b) return null
-    const p = s.brush.params
-    return `${up}/${p.cols != null && p.rows != null ? Math.min(p.cols * p.rows, b.quantity) : b.quantity}`
-  })
-  const [tilesPlaced, tileQty] = tileCount ? tileCount.split('/').map(Number) : [0, null]
+  // CEILING TILES: how many are up. The ceiling is tiled whole from the form
+  // (the store's tileCeiling); Place lays one tile a click where one is
+  // missing. (It counted a Quantity down in X × Y blocks until "remove the
+  // quantity and xy thing from ceiling tiles".) A number, so it settles.
+  const tilesBrush = useStore((s) => s.brush.type === 'tiles')
+  const tilesPlaced = useStore((s) => s.items.reduce((n, it) => n + (it.type === 'tiles' ? 1 : 0), 0))
   const flyNext = useStore((s) => s.flyNext)
   const setFlyNext = useStore((s) => s.setFlyNext)
   const box = useRef(null)
@@ -99,8 +88,8 @@ export default function PickNotice() {
       ? ['space', 'Space is held — dragging pans the view, and sets can\'t be selected.', 'Release', () => setSpacePan(false)]
       : placing && single
         ? ['place', `Single flies: ${batchPlaced} of ${batchTotal} placed, half of them mirrored — next:`, 'Stop', () => setTool('select')]
-        : placing && tilesSize && tileQty
-          ? ['place', `Ceiling tiles: ${tilesPlaced} on the ceiling — a click lays ${tileQty}. Esc or`, 'Exit Place', () => setTool('select')]
+        : placing && tilesBrush
+          ? ['place', `Ceiling tiles: ${tilesPlaced} on the ceiling — a click lays one where a tile is missing. Esc or`, 'Exit Place', () => setTool('select')]
         : placing
           ? ['place', 'You\'re in Place mode — press Esc or', 'Exit Place', () => setTool('select')]
           : pasting

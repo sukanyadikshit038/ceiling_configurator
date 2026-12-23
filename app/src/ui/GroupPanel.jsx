@@ -24,6 +24,7 @@ import CloudFields from './CloudFields.jsx'
 import FlyFields from './FlyFields.jsx'
 import PebbleFields from './PebbleFields.jsx'
 import { shownType } from '../lib/pebblePresets.js'
+import { TILE_SIZES } from '../lib/tiles.js'
 
 const LABEL = { baffles: 'baffle set', tiles: 'tile block', clouds: 'cloud', fly: 'Fly', pebble: 'Pebble' }
 
@@ -229,8 +230,21 @@ export default function GroupPanel() {
       ) : (
         <Panel title="Editing together">
           <Note tone="warn">
-            These are not all the same product, so there is no one set of fields to
-            offer. They can still be moved, grouped and deleted together.
+            {/* tile blocks are one form at one size (specKey): say that, not
+                "not the same product", when it is only the size that differs */}
+            {items.every((i) => i.type === 'tiles') ? (
+              <span data-group-tile-sizes>
+                These are tile blocks of different sizes
+                ({[...new Set(items.map((i) => TILE_SIZES[i.params.size]?.label ?? i.params.size))].join(' and ')}), so
+                there is no one set of fields to offer: a print series is not made in every size. They can still be
+                moved, grouped and deleted together.
+              </span>
+            ) : (
+              <>
+                These are not all the same product, so there is no one set of fields to
+                offer. They can still be moved, grouped and deleted together.
+              </>
+            )}
           </Note>
         </Panel>
       )}

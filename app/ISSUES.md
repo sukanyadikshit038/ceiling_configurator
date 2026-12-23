@@ -30052,6 +30052,157 @@ Asked for: "remove arte serires in ceiling tiles from 600x1200 size".
 - **Break test:** 2 faults, both caught (Sculpt at 600 × 1200 again; Arte
   kept at 600 × 1200, asking for a collection none of which can be had).
 
+---
+
+## Tile presets: Gallery frame, Teal bands and Arabic rings off the bar
+
+Asked for: "from ceiling tiles , remove ,gallery frame ,teal bands and arabic
+rings".
+
+**Done** (`lib/presets.js`): the three are hidden the way the first five tile
+presets were: `offered: false` (`tileComposition` takes it now; it was always
+`true`), still defined, so a ceiling with one placed still opens. The tiles'
+bar shows Ornate rug, Sculpt coffers and Oak & sage, and saved layouts.
+
+**Checked:**
+- **`verify.mjs`:** the bar shows the three; the three hidden still defined
+  and still building on a ceiling; the two bar counts (tiles 3). 6667
+  passed, 9 failed, the 9 known.
+- **In the browser** (`tileBar3.mjs`): the tiles' presets bar has Ornate rug,
+  Sculpt coffers and Oak & sage, and none of the three; no page errors.
+- **Break test:** 2 faults, both caught (Gallery frame back on the bar; the
+  three's `offered` ignored, all six shown).
+
+---
+
+## Tile blocks of one size edited together, whatever their range
+
+Asked for: "this should not happen", with a screenshot: a Wood Classics block
+and a Wood Perforations block, both 600 × 1200, selected together, and the
+editor saying "These are not all the same product, so there is no one set of
+fields to offer".
+
+**Why:** what lets a selection be edited at once is that its sets share one
+form (`specKey`, `lib/store.js`). A tile block's was its range, size and grid,
+so blocks of two ranges, or of one range on two grids, were "not the same
+product". But the group's form for tiles is the print series, the face and
+the grid (`TileFields printOnly gridToo`): range and grid are its fields, not
+reasons to refuse it.
+
+**Done:**
+- `specKey` for a tile block is its size alone. Where the blocks differ, the
+  form shows the first one's, and choosing makes them agree, as a baffle
+  group's colour does.
+- The size stays: a print series is not made in every size (Nest and Arte are
+  600 × 600 only), so one chosen for a 600 × 600 block could strip a 600 ×
+  1200 one of its range. For blocks of two sizes the panel now says so ("These
+  are tile blocks of different sizes (600 × 600 and 600 × 1200) …") instead of
+  "not all the same product".
+
+**Checked:**
+- **`verify.mjs`** (5 new): two 600 × 1200 blocks, Wood Classics and Wood
+  Perforations, on two grids, are one form; edited together, both take one
+  print series, one perforation and one grid; blocks of two sizes are not one
+  form; the panel's message for them. 6672 passed, 9 failed, the 9 known.
+- **In the browser** (`tileTogether.mjs`): the two blocks placed and
+  selected, the editor reads "All 16 — same product" (each block's tiles are
+  items of its tile group) with Grid type, VMT Print Series and Base colour,
+  and not "not all the same product"; no page errors.
+- **Break test:** 3 faults, all caught (keyed by range and grid again; two
+  sizes one form; the panel's old message for two sizes).
+
+---
+
+## Ceiling tiles: no Quantity, no X × Y; the ceiling tiled whole; a print rotation
+
+Asked for: "remove the quantity and xy thing from ceiling tiles, and when all
+the fields are filled just populate the whole cieling with the selection. Also
+add one more option for rotation of print too ceiling tiles."
+
+Decided with the user:
+- **Fill:** the tiles fill around the other products. The old tiles are
+  replaced; everything else stays.
+- **After the fill:** fill once, then leave it. Later changes to the form
+  don't touch the ceiling until it is filled again.
+- **Rotation:** every range, 0/90/180/270°.
+- **Count rules:** drop them, and the "place X more" reminder with them.
+
+**Done:**
+- **The Quantity and Tiles X × Y fields are gone** from the tile form, the
+  brush's chain and the editor. So is everything that held them:
+  - the count rules (`TILE_COUNT_RULES` and their helpers in `lib/tiles.js`);
+  - the brush's block fitting (`tileBlockFit`, `fitTileBrush`);
+  - the reminder over the canvas (`ui/TileMinimum.jsx`, deleted);
+  - the paint tool's count refusal, the Place notice's counter, and the X × Y
+    info lines and tips about them.
+- **The ceiling is tiled whole once the form is answered.**
+  - The sidebar's answers go through a new store action, `answerBrush`. When
+    an answer completes the tile form, it calls `tileCeiling`: every tile comes
+    off, and every free module around the other products and the obstructions
+    takes one (`tileCeilingPlacements`).
+  - The fill is one set in one tile group, "Ceiling tiles". Each tile carries
+    its place in the fill, so the grain is laid across the whole ceiling, and a
+    Floral set is quartered across it.
+  - An answer to a form that was already complete changes only the form, and
+    the form says so ("Changed since the ceiling was tiled"). **Fill the
+    ceiling again** under the form, or completing the form afresh (a new range
+    asks its face again), tiles it again.
+  - The tile form no longer turns Place on. Place, picked by hand, lays one
+    tile a click.
+  - `setBrush` never tiles, so the store's own callers (and the suite) set
+    brushes up without it.
+- **Print rotation, the brush's last question.**
+  - Any quarter for a 600 × 600 tile, end for end (0°/180°) for a 600 × 1200,
+    since a quarter turn would squash or cut a long picture.
+  - Shown as the chosen face turned each way, and also in the group panel and
+    one tile's editor.
+  - Drawn on a texture of each tile's own, turned about its middle
+    (`turnFace`).
+  - On the materials list a turned tile says "turned 90°" and is a line of
+    its own.
+- **The turn first went the wrong way.** Looking up at a Floral quarter in the
+  browser, the ceiling's 90° matched the form's 270°: a positive texture
+  rotation turns the picture anticlockwise as the room sees it. The angle goes
+  in negated now, and a check holds the direction.
+
+**Checked:**
+- **`verify.mjs`:**
+  - A new section of 29 checks: the fill (every free module, around a cloud
+    and an obstruction, one set, one undo, the old tiles replaced, Floral
+    quarters, unique grain, the largest room's 368 tiles); fill once versus
+    completing the form afresh; Fill again; the turns, reconcile, the texture
+    maths and its direction; the materials list; the form; the count rules
+    gone.
+  - Six whole sections that tested only the count rules, the Quantity or the
+    block fitting were retired (they are named where they stood). The checks
+    that set up a tile brush now answer its print rotation.
+  - 6630 passed, 9 failed, the 9 known.
+- **In the browser** (`tileFill.mjs`, `tileFill2.mjs`, `tileTurnLook.mjs`):
+  - no Quantity or X × Y in the sidebar;
+  - clicking the last answer tiles a 7.2 × 6 m ceiling with 120 tiles, Place
+    not taken up, and the form says so;
+  - a later change leaves the ceiling, and Fill the ceiling again lays it;
+  - 600 × 1200 offers 0° and 180° only;
+  - the 14 × 10 m room takes 368 tiles at about 44 frames a second;
+  - the group panel turns all of them and one tile's editor turns one;
+  - the turn matches the form's pictures looking up at the ceiling;
+  - no page errors.
+- **Break test:** 15 faults, all caught:
+  - the fill: one that fills a form already answered, keeps the old tiles,
+    ignores the other products or the obstructions, isn't one set, or isn't
+    remembered; one that isn't quartered across a Floral set;
+  - the brush: one not asked its rotation, or laying a 4 × 4 a click; the
+    sidebar answering without tiling;
+  - the rotation: a quarter turn kept at 600 × 1200, the crop not kept, the
+    turn going anticlockwise, the renderer never turning, the materials list
+    ignoring the turn.
+  - The first run "missed" the fill not being remembered: three checks read
+    it unguarded and crashed the suite instead of failing. They are guarded
+    now, and the rerun caught it.
+
+**Limits:** a strip narrower than a tile along two walls stays bare, since the
+app has no cut tiles (the 14 × 10 m room reads 95% covered).
+
 ## Process notes
 
 **`app/src` is not in version control.** Thirty-odd source files with no history

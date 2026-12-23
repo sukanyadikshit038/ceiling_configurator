@@ -386,16 +386,24 @@ export default function LeftPanel() {
   const marquee = useStore((s) => s.marquee)
   const toggle = useStore((s) => s.toggle)
   const brush = useStore((s) => s.brush)
-  const setBrush = useStore((s) => s.setBrush)
   // ANSWERING THE FORM TURNS PLACE ON — "ON the place mode automatically
   // whenever u change something on the sidebar". The form is for the next
   // set, so a change to it is getting ready to place one: Place goes on (the
   // selection is let go, as Place always does), and an editor left open on a
   // placed set closes, since the sidebar is not what it edits.
+  //
+  // NOT FOR TILES: the ceiling is tiled whole the moment their form is
+  // answered (answerBrush) — "when all the fields are filled just populate
+  // the whole cieling with the selection" — so Place, which lays one tile a
+  // click into a gap, is theirs to pick, and a fill that is on puts it down.
   const answer = (patch) => {
-    setBrush(patch)
+    const filled = useStore.getState().answerBrush(patch)
     const s = useStore.getState()
     if (s.editId != null) s.closeEditor()
+    if (s.brush.type === 'tiles') {
+      if (filled && s.tool === 'place') s.setTool('select')
+      return
+    }
     if (s.tool !== 'place') s.setTool('place')
   }
   const autoLayout = useStore((s) => s.autoLayout)

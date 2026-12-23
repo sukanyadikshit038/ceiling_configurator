@@ -10,7 +10,6 @@ import BomTiles from './ui/BomTiles.jsx'
 import HardwareNote from './ui/HardwareNote.jsx'
 import PickNotice from './ui/PickNotice.jsx'
 import SingleFlyBatch from './ui/SingleFlyBatch.jsx'
-import TileMinimum from './ui/TileMinimum.jsx'
 import SelectionBar from './ui/SelectionBar.jsx'
 import PaintBar from './ui/PaintBar.jsx'
 import ProductLanding from './ui/ProductLanding.jsx'
@@ -266,8 +265,6 @@ export default function App({ startup = null }) {
           {/* Single flies: the question when leaving part-placed, and a word
               when a batch is done, deleted whole or refused a copy. */}
           <SingleFlyBatch />
-          {/* Ceiling tiles short of their minimum (after a delete): how many more. */}
-          <TileMinimum />
         </main>
         {/* A swatch, zoomed in, while it is hovered — every picker's (SwatchZoom). */}
         <SwatchZoom />

@@ -60,12 +60,12 @@ export const PRODUCT_TIPS = Object.freeze({
   ]),
   tiles: Object.freeze([
     { id: 't-series', text: 'The VMT Print Series is Arte, Wood Classics, Wood Perforations and Nest; Arte has collections of its own.' },
-    { id: 't-quantity', text: 'Tile quantity goes in steps: the field says the least you can have and the step, for the tile size chosen.' },
-    { id: 't-block', text: 'Tiles X × Y is the block one click places; placing stops once the quantity is up.' },
+    { id: 't-fill', text: 'Answer every field and the whole ceiling is tiled with it, around anything already up. Fill the ceiling again lays a changed form.' },
+    { id: 't-turn', text: 'Print rotation turns every tile’s print or veneer: any quarter on 600 × 600, end for end on 600 × 1200.' },
     { id: 't-grid', text: 'Tiles sit in a 15 mm or 24 mm Exposed T Grid, or a 15 mm Shadow Line Grid, in a colour you choose.' },
     { id: 't-editor', text: 'A placed block’s editor changes its print; nothing else about it moves.' },
     { id: 't-detail', text: 'View in detail on the Print Series shows every tile face, big.' },
-    { id: 't-minimum', text: 'Delete tiles below the minimum and the app says how many more you need.' },
+    { id: 't-set', text: 'The tiles of one fill are one set: deleting one takes them all, and Undo brings them back.' },
   ]),
   clouds: Object.freeze([
     { id: 'c-shapes', text: 'Clouds come circle, hexagon, square or triangle, each in three sizes.' },

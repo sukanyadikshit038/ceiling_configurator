@@ -6,10 +6,9 @@
 //
 // Asked for first as "put the x, y thing in clouds too", like the tiles' — and
 // then "the xy thing needs to be added for all products": Baffles, Fly and
-// Pebble have it too. A ceiling tile's X × Y is something else, the tiles in
-// its own block (see tileCells), and stays that.
-
-import { TILE_FIELD, TILE_COUNT_RULES, TILE_SIZES } from './tiles.js'
+// Pebble have it too. A ceiling tile's X × Y was something else, the tiles in
+// its own block (see tileCells), until "remove the quantity and xy thing from
+// ceiling tiles": the ceiling is tiled whole now, and the tiles have none.
 
 /** One to twelve each way, one by default. */
 export const XY_FIELD = { min: 1, max: 12, default: 1 }
@@ -52,7 +51,7 @@ export const XY_OFFERED = Object.freeze([])
 export const xyOffered = (type) => XY_OFFERED.includes(type)
 
 /** What each product's X × Y counts, as its field says it (XY_WORDS). */
-const XY_MANY = { clouds: 'clouds', fly: 'Flys', pebble: 'Pebbles', tiles: 'tiles' }
+const XY_MANY = { clouds: 'clouds', fly: 'Flys', pebble: 'Pebbles' }
 
 /**
  * What the ⓘ beside each product's X × Y says, a short sentence a line:
@@ -63,33 +62,15 @@ const XY_MANY = { clouds: 'clouds', fly: 'Flys', pebble: 'Pebbles', tiles: 'tile
  * how to set the count, and what the two Fill buttons under it do.
  */
 export function xyInfo(type) {
-  const tiles = type === 'tiles'
   const many = XY_MANY[type]
   if (!many) return []
-  const max = tiles ? TILE_FIELD.max : XY_FIELD.max
-  const sits = {
-    clouds: 'They sit edge to edge, with no gap between them.',
-    fly: 'They sit edge to edge, with no gap between them.',
-    pebble: 'They sit edge to edge, with no gap between them.',
-    tiles: 'Inside a block the tiles sit at the true module, so there is no joint between them.',
-  }[type]
-  // A tile example the rules let go up first: 4 × 2 is 8, a 600 × 600's least.
-  const [ex, ey] = tiles ? [4, 2] : [3, 2]
-  const rule = (size) => TILE_COUNT_RULES[size]
   return [
     // non-breaking spaces: "3 × 2" and "1 to 12" are one thing each, not to be
     // broken over a line
-    `X is how many across, Y how many down: ${ex}\u00a0×\u00a0${ey} places ${ex * ey} ${many} in one click. ${tiles ? 'Each can be 1 up to the Quantity.' : `Each can be 1\u00a0to\u00a0${max}.`}`,
-    sits,
-    tiles
-      ? 'Each tile is its own piece, to edit or move alone. Select several and Group, in the bar at the top right, makes them one.'
-      : 'Each lands as a set of its own, to edit or move alone. Select several and Group, in the bar at the top right, makes them one.',
-    ...(tiles ? [
-      `The ceiling's tiles go in multiples of ${rule('600x600').step} for ${TILE_SIZES['600x600'].label} and of ${rule('1200x600').step} for ${TILE_SIZES['1200x600'].label}. Placing stops once the Quantity above is reached, and when a block can't be placed the note under the boxes says why.`,
-    ] : []),
-    tiles
-      ? `Click the X\u00a0×\u00a0Y to choose it: how many, starting at what is left of the Quantity, and every block of that many, 1\u00a0×\u00a016 to 16\u00a0×\u00a01 for 16, with a picture of the one picked and what it measures. Confirm sets it and moves on to the next question.`
-      : `Click the X\u00a0×\u00a0Y to choose it: how many, and every block of that many, 1\u00a0×\u00a06, 2\u00a0×\u00a03, 3\u00a0×\u00a02 and 6\u00a0×\u00a01 for 6, with a picture of the one picked. Confirm sets it and moves on to the next question.`,
+    `X is how many across, Y how many down: 3\u00a0×\u00a02 places 6 ${many} in one click. Each can be 1\u00a0to\u00a0${XY_FIELD.max}.`,
+    'They sit edge to edge, with no gap between them.',
+    'Each lands as a set of its own, to edit or move alone. Select several and Group, in the bar at the top right, makes them one.',
+    `Click the X\u00a0×\u00a0Y to choose it: how many, and every block of that many, 1\u00a0×\u00a06, 2\u00a0×\u00a03, 3\u00a0×\u00a02 and 6\u00a0×\u00a01 for 6, with a picture of the one picked. Confirm sets it and moves on to the next question.`,
     'Fill rest of the ceiling lays as many more as fit around what is already there, in the same pattern. Fill whole ceiling replaces everything on the ceiling.',
   ]
 }
