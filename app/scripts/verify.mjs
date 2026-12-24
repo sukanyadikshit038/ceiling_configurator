@@ -15952,7 +15952,7 @@ section('NOTHING BELOW AN UNANSWERED QUESTION — AND LAYOUT PRESETS WITHOUT ITS
   ok('and keeps its cards, its buttons and what answers an action',
     /<Card\s*key=\{c\.id\}/.test(presets)
     && /smaller \? \(/.test(presets) && /msg \? \(\s*<span data-preset-msg/.test(presets)
-    && /Replaces the \{items\.length\} set/.test(presets)
+    && /It replaces the \{sets\} on the ceiling\. Ctrl\+Z undoes it\./.test(presets)
     && />Replace<\/button>/.test(presets) && />Cancel<\/button>/.test(presets)
     && /onClick=\{doExport\}/.test(presets) && />Import<\/button>/.test(presets),
     'a control or a reply went with the text')
@@ -16312,7 +16312,9 @@ section('LAYOUT PRESETS: A CAROUSEL ALONG THE BOTTOM, EACH A DRAWING FROM BELOW'
     /const chip = 'rounded-md bg-surface\/90 px-1\.5 leading-\[18px\] shadow-sm'/.test(car)
     && /data-preset-fold[\s\S]{0,500}?\$\{chip\}`\}/.test(car)
     && /data-preset-msg className=\{`[^`]*\$\{chip\}`\}/.test(car) && /data-preset-smaller className=\{`[^`]*\$\{chip\}`\}/.test(car)
-    && /data-preset-confirm className=\{`[^`]*\$\{chip\}`\}/.test(car))
+    // (the saved layout's Replace was a chip too; it is a popup now, see
+    // THE QUESTION A PRESET ASKS, IN A POPUP)
+    && !/data-preset-confirm className=/.test(car))
   // The BOM's lines clear it: the carousel reports where it stands, live —
   // how tall, and how far in from the canvas's left edge, watching the canvas
   // too, since the canvas widening moves it without resizing it.
@@ -28024,6 +28026,46 @@ section('CLOUDS PRESETS: REPLACE THE CEILING, OR ADD TO IT; DESIGNER TEXTILE FAB
     && /data-preset-replace[^>]*onClick=\{\(\) => runPreset\(asked\.key\)\}/.test(car)
     && /data-preset-add[^>]*onClick=\{\(\) => runPreset\(asked\.key, true\)\}/.test(car)
     && /const \{ placed, skipped \} = applyPreset\(k, \{ add \}\)/.test(car))
+  // THE QUESTION IN A POPUP: "when u select a preset, u have two options right,
+  // replace or place them, have it like when u select a preset it poopus up
+  // with those options rather than those buttons just being there where they
+  // are right now". A saved layout's Replace too.
+  const pq = car.slice(car.indexOf('function PresetQuestion('), car.indexOf('export default function PresetCarousel'))
+  ok('  the question is a popup: an alertdialog over a scrim, drawn on document.body (the strip is scaled by a transform)',
+    /return createPortal\(\s*<div\s*data-preset-question=\{id\}\s*className="fixed inset-0 z-\[90\] flex items-center justify-center bg-scrim\/40 px-4"/.test(pq)
+    && /role="alertdialog" aria-modal="true" aria-labelledby="preset-question-title"/.test(pq) && /document\.body,\s*\)/.test(pq)
+    && /import \{ createPortal \} from 'react-dom'/.test(car))
+  ok('  with the preset\'s picture, its name, and the question; Cancel, then Add (focused), then Replace in the soft red',
+    /card=\{cards\.find\(\(c\) => c\.id === asked\.key\)\}\s*title=\{asked\.label\}/.test(car)
+    && /\{card && \(\s*<div data-preset-question-picture[^>]*>\s*\{card\.shot\s*\? <img src=\{card\.shot\}[^>]*\/>\s*: <div[^>]*><PlanThumb plan=\{card\.plan\} \/><\/div>\}/.test(pq)
+    && /There \{n === 1 \? 'is' : 'are'\} \{sets\} on the ceiling\. Replace \{them\} with this preset, or add it beside \{them\}\?/.test(car)
+    && /data-preset-cancel[\s\S]{0,200}?Cancel\s*<\/button>\s*\{actions\}/.test(pq)
+    && /data-preset-add data-preset-default className=\{`\$\{qbtn\} bg-accent text-on-accent/.test(car)
+    && /data-preset-replace className=\{`\$\{qbtn\} bg-danger\/15 text-danger hover:bg-danger\/25`\}/.test(car))
+  ok('  a saved layout over sets up asks in the same popup: Replace alone, focused, and the smaller-ceiling warning when it applies',
+    /if \(!items\.length\) commitLayout\(k\)\s*else setConfirming\(k\)/.test(car)
+    && /data-preset-confirm=\{confirmed\.id\}/.test(car) && /onCancel=\{\(\) => setConfirming\(null\)\}/.test(car)
+    && /data-preset-confirm-replace data-preset-default[^>]*onClick=\{\(\) => commitLayout\(confirmed\.id\)\}/.test(car)
+    && /data-preset-question-smaller/.test(car))
+  ok('  the page behind inert while it is up, no key reaching the ceiling\'s shortcuts, Escape or the backdrop cancelling, focus back on the card',
+    /if \(root\) root\.inert = true/.test(pq) && /if \(root\) root\.inert = false/.test(pq)
+    && /const onKey = \(e\) => \{\s*e\.stopPropagation\(\)\s*if \(e\.key === 'Escape'\) \{ e\.preventDefault\(\); cancel\.current\(\) \}/.test(pq)
+    && /window\.addEventListener\('keydown', onKey, true\)/.test(pq)
+    && /onMouseDown=\{\(e\) => \{ e\.stopPropagation\(\); if \(e\.target === e\.currentTarget\) cancel\.current\(\) \}\}/.test(pq)
+    && /const \[back\] = useState\(\(\) => document\.activeElement\)/.test(pq) && /back\.focus\(\{ preventScroll: true \}\)/.test(pq))
+  ok('  its default button focused in the effect, after the page goes inert, not by autoFocus (a twice-run effect handed focus back)',
+    /if \(root\) root\.inert = true\s*box\.current\?\.querySelector\('\[data-preset-default\]'\)\?\.focus\(\{ preventScroll: true \}\)/.test(pq)
+    && !/autoFocus/.test(pq) && !/data-preset-(add|confirm-replace)[^>]*autoFocus/.test(car))
+  ok('  its events end at its edge, not bubbling through the strip and the view it is written in',
+    ['onPointerDown', 'onClick', 'onWheel', 'onContextMenu'].every((h) => new RegExp(`${h}=\\{\\(e\\) => e\\.stopPropagation\\(\\)\\}`).test(pq)))
+  ok('  no buttons left on the strip: the old row over the header is gone, the popup only while the strip shows',
+    !/data-preset-ask=\{asked\.key\} className=/.test(car) && /\{question\}/.test(car) && !/\{ask\}/.test(car)
+    && /const asked = shows && asking \? mine\.find\(\(x\) => x\.key === asking\) \?\? null : null/.test(car)
+    && /const confirmed = shows && confirming \? layouts\.find\(\(l\) => l\.id === confirming\) \?\? null : null/.test(car))
+  ok('  a card ringed once it is run, not when it asks (Cancel places nothing)',
+    /setAsking\(null\)\s*if \(!p\) return\s*setRan\(k\)/.test(car)
+    && /const commitLayout = \(id\) => \{\s*setRan\(id\)/.test(car)
+    && !/const run = \(k\) => \{\s*setRan\(k\)/.test(car))
   const tcp = codeOf(fs.readFileSync('src/ui/TextileColourPicker.jsx', 'utf8'))
   ok('the Designer Textile fabrics zoom on hover, as the colours do, named',
     /data-zoom-label=\{`\$\{f\} · \$\{shadeId\}`\}[\s\S]{0,200}className=\{`swatch-zoom block aspect-square w-full rounded/.test(tcp)

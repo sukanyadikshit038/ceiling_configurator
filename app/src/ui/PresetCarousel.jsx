@@ -37,6 +37,7 @@
 // a saved one is and why it lives in this browser.
 
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
+import { createPortal } from 'react-dom'
 import { useStore, roomZone, presetPlacements } from '../lib/store.js'
 import { gridOf } from '../lib/grid.js'
 import { presetsShownFor } from '../lib/presets.js'
@@ -160,6 +161,88 @@ const btn = 'h-5 shrink-0 rounded-md border px-1.5 text-[10px] font-medium trans
 const outline = `${btn} border-line bg-surface text-txt-2 hover:border-accent hover:text-accent`
 // A word in the header on a chip of its own — the carousel has no panel.
 const chip = 'rounded-md bg-surface/90 px-1.5 leading-[18px] shadow-sm'
+
+/**
+ * THE QUESTION A PRESET ASKS, IN A POPUP: "when u select a preset, u have two
+ * options right, replace or place them, have it like when u select a preset it
+ * poopus up with those options rather than those buttons just being there
+ * where they are right now". The clouds' Replace or Add, and a saved layout's
+ * Replace, were a strip of small buttons over the carousel's header; now they
+ * are a dialog over the view, with the preset's picture.
+ *
+ * - DRAWN ON document.body: the strip is scaled by a transform, and a fixed
+ *   box inside a transformed one is fixed to it, not to the window.
+ * - THE PAGE BEHIND IS INERT while it is up (#root), so Tab stays in it, and
+ *   no key reaches the ceiling's shortcuts: a Delete on a focused button
+ *   would have deleted the selection behind it.
+ * - Escape, Cancel or a click on the backdrop leaves the ceiling as it was;
+ *   focus goes back to the card that asked.
+ */
+const qbtn = 'inline-flex h-8 shrink-0 items-center justify-center rounded-md px-3 text-[12px] font-medium transition-colors'
+function PresetQuestion({ id, card, title, children, actions, onCancel, ...data }) {
+  const cancel = useRef(onCancel)
+  cancel.current = onCancel
+  // What had focus before it (the card): read while rendering, before the
+  // dialog's own button takes focus.
+  const [back] = useState(() => document.activeElement)
+  const box = useRef(null)
+  // Its default button focused HERE, after the page is made inert, not by
+  // autoFocus: React's development run mounts an effect twice, and the
+  // cleanup between handed focus back to the card.
+  useLayoutEffect(() => {
+    const root = document.getElementById('root')
+    if (root) root.inert = true
+    box.current?.querySelector('[data-preset-default]')?.focus({ preventScroll: true })
+    const onKey = (e) => {
+      e.stopPropagation()
+      if (e.key === 'Escape') { e.preventDefault(); cancel.current() }
+    }
+    window.addEventListener('keydown', onKey, true)
+    return () => {
+      window.removeEventListener('keydown', onKey, true)
+      if (root) root.inert = false
+      if (back?.isConnected && typeof back.focus === 'function') back.focus({ preventScroll: true })
+    }
+  }, [back])
+  return createPortal(
+    <div
+      data-preset-question={id}
+      className="fixed inset-0 z-[90] flex items-center justify-center bg-scrim/40 px-4"
+      // A portal's events still bubble through the React tree it is written
+      // in (the strip, the view): they end here.
+      onPointerDown={(e) => e.stopPropagation()}
+      onClick={(e) => e.stopPropagation()}
+      onWheel={(e) => e.stopPropagation()}
+      onContextMenu={(e) => e.stopPropagation()}
+      onMouseDown={(e) => { e.stopPropagation(); if (e.target === e.currentTarget) cancel.current() }}
+    >
+      <div
+        ref={box} role="alertdialog" aria-modal="true" aria-labelledby="preset-question-title" aria-describedby="preset-question-text"
+        className="w-full max-w-[360px] rounded-xl border border-line bg-surface p-4 shadow-xl"
+        {...data}
+      >
+        {/* The preset's picture: the shot at its own shape (no grey band
+            either side of it), or the drawing, until the shot is taken. */}
+        {card && (
+          <div data-preset-question-picture className="mb-3 flex h-[132px] justify-center">
+            {card.shot
+              ? <img src={card.shot} alt="" draggable={false} className="h-full w-auto max-w-full select-none rounded-lg border border-line object-contain" />
+              : <div className="h-full w-full overflow-hidden rounded-lg bg-fill"><PlanThumb plan={card.plan} /></div>}
+          </div>
+        )}
+        <h2 id="preset-question-title" className="font-display text-[15px] font-semibold text-txt">{title}</h2>
+        <div id="preset-question-text" className="mt-1.5 text-[12px] leading-relaxed text-txt-2">{children}</div>
+        <div className="mt-4 flex justify-end gap-2">
+          <button type="button" data-preset-cancel className={`${qbtn} border border-line text-txt-2 hover:bg-fill hover:text-txt`} onClick={() => cancel.current()}>
+            Cancel
+          </button>
+          {actions}
+        </div>
+      </div>
+    </div>,
+    document.body,
+  )
+}
 const arrow = 'absolute top-1/2 z-[120] flex h-6 w-6 -translate-y-1/2 items-center justify-center rounded-full border border-line bg-surface/95 text-[12px] text-txt-2 shadow-sm transition-colors hover:border-accent hover:text-accent'
 
 /**
@@ -584,12 +667,15 @@ export default function PresetCarousel() {
     const p = mine.find((x) => x.key === k)
     setAsking(null)
     if (!p) return
+    // Ringed once it is run, not when it asks: Cancel places nothing.
+    setRan(k)
     const { placed, skipped } = applyPreset(k, { add })
     say(placed
       ? `${p.label}${add ? ' added' : ''}: ${placed} set${placed === 1 ? '' : 's'}${skipped ? `, ${skipped} did not fit` : ''}`
       : add ? `${p.label} has no room beside what is up` : `${p.label} does not fit this ceiling`)
   }
   const commitLayout = (id) => {
+    setRan(id)
     const { placed, skipped } = applyLayout(id)
     const l = layouts.find((x) => x.id === id)
     say(placed
@@ -598,7 +684,6 @@ export default function PresetCarousel() {
     setConfirming(null)
   }
   const run = (k) => {
-    setRan(k)
     setConfirming(null)
     setAsking(null)
     if (mine.some((p) => p.key === k)) {
@@ -667,30 +752,57 @@ export default function PresetCarousel() {
   // It opens on what was last applied, if that is here, else on the first.
   const start = Math.max(0, cards.findIndex((c) => c.on))
 
+  // THE QUESTIONS, IN A POPUP (PresetQuestion): a clouds preset with sets up
+  // asks Replace or Add; a saved layout over sets up asks before it replaces
+  // them. Only while the strip is showing: in Preview it is away.
+  const asked = shows && asking ? mine.find((x) => x.key === asking) ?? null : null
+  const confirmed = shows && confirming ? layouts.find((l) => l.id === confirming) ?? null : null
+  const n = items.length
+  const sets = `${n} set${n === 1 ? '' : 's'}`
+  const them = n === 1 ? 'it' : 'them'
+  const question = asked ? (
+    <PresetQuestion
+      id={asked.key} data-preset-ask={asked.key}
+      card={cards.find((c) => c.id === asked.key)}
+      title={asked.label}
+      onCancel={() => setAsking(null)}
+      actions={(
+        <>
+          <button type="button" data-preset-add data-preset-default className={`${qbtn} bg-accent text-on-accent hover:bg-accent-600`} onClick={() => runPreset(asked.key, true)}>Add</button>
+          {/* Replace in the danger colour's soft form (bits' Button
+              "danger"): in the light theme the accent is the brand red, and
+              two solid reds side by side read as one button twice. */}
+          <button type="button" data-preset-replace className={`${qbtn} bg-danger/15 text-danger hover:bg-danger/25`} onClick={() => runPreset(asked.key)}>Replace</button>
+        </>
+      )}
+    >
+      There {n === 1 ? 'is' : 'are'} {sets} on the ceiling. Replace {them} with this preset, or add it beside {them}?
+      <span className="mt-1 block text-[11px] text-txt-3">Ctrl+Z undoes either.</span>
+    </PresetQuestion>
+  ) : confirmed ? (
+    <PresetQuestion
+      id={confirmed.id} data-preset-confirm={confirmed.id}
+      card={cards.find((c) => c.id === confirmed.id)}
+      title={confirmed.name}
+      onCancel={() => setConfirming(null)}
+      actions={(
+        <button type="button" data-preset-confirm-replace data-preset-default className={`${qbtn} bg-danger text-on-accent hover:bg-danger/90`} onClick={() => commitLayout(confirmed.id)}>Replace</button>
+      )}
+    >
+      It replaces the {sets} on the ceiling. Ctrl+Z undoes it.
+      {(() => {
+        const z = zoneOf(confirmed)
+        return z && (z.w > zone.w + 0.01 || z.l > zone.l + 0.01) ? (
+          <span data-preset-question-smaller className="mt-1 block text-[11px] text-amber-500">
+            This ceiling is smaller than the one it was laid out in: expect some sets not to fit.
+          </span>
+        ) : null
+      })()}
+    </PresetQuestion>
+  ) : null
   // One line at the top, for whatever answers what was just done.
   // Each on a chip of its own: there is no panel behind them any more.
-  const asked = asking ? mine.find((x) => x.key === asking) : null
-  // ON A ROW OF ITS OWN, over the header: in the header's line, between its
-  // title and Save as preset, the question was cut to "Green trio: repl…"
-  const ask = asked ? (
-    <div className="mb-1.5 flex justify-center px-1">
-      <span data-preset-ask={asked.key} className={`flex min-w-0 max-w-full items-center gap-1.5 text-[11px] text-txt ${chip}`}>
-        <span className="truncate">
-          <b className="font-semibold">{asked.label}</b>: replace the {items.length} set{items.length === 1 ? '' : 's'} up, or add it beside?
-        </span>
-        <button type="button" data-preset-replace className={`${btn} border-danger bg-danger text-on-accent`} onClick={() => runPreset(asked.key)}>Replace</button>
-        <button type="button" data-preset-add className={`${btn} border-accent bg-accent text-on-accent`} onClick={() => runPreset(asked.key, true)}>Add</button>
-        <button type="button" className={outline} onClick={() => setAsking(null)}>Cancel</button>
-      </span>
-    </div>
-  ) : null
-  const line = confirming ? (
-    <span data-preset-confirm className={`flex w-fit min-w-0 max-w-full items-center gap-1.5 text-[11px] text-amber-400/80 ${chip}`}>
-      <span className="truncate">Replaces the {items.length} set{items.length === 1 ? '' : 's'} on the ceiling — Ctrl+Z undoes it.</span>
-      <button type="button" className={`${btn} border-danger bg-danger text-on-accent`} onClick={() => commitLayout(confirming)}>Replace</button>
-      <button type="button" className={outline} onClick={() => setConfirming(null)}>Cancel</button>
-    </span>
-  ) : smaller ? (
+  const line = smaller ? (
     <span data-preset-smaller className={`inline-block max-w-full truncate align-middle text-[11px] text-amber-400/80 ${chip}`}>
       This ceiling is smaller than the one it was laid out in — expect some sets not to fit.
     </span>
@@ -732,7 +844,7 @@ export default function PresetCarousel() {
           itself, the slide's transition eased every change of size in — a
           grow on every load — and the strip was measured mid-way. */}
       <div ref={drawn} data-preset-drawn className="origin-bottom" style={{ transform: `scale(${scale})` }}>
-        {ask}
+        {question}
         {/* THE HEADER'S WORDS ON CHIPS, like its buttons beside them: with no
             panel behind them they stood on whatever the view showed there, and
             the dark theme's pale text was faint on a light ceiling. A halo was

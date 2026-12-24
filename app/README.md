@@ -4724,10 +4724,11 @@ picture has two clouds in it.
       they read as fine lines. Clouds show their artwork.
   - **Clicking a card** turns it to the middle and runs it. It replaces the
     layout, and Ctrl+Z restores what was there. The last one run is ringed in
-    red. A product's dial opens on that card if it is one of its own, and
-    otherwise on its first. A saved layout asks
-    before it replaces a ceiling with sets on it, and warns while the pointer
-    or keyboard is on it if it was saved on a bigger ceiling.
+    red, once it has run (a question cancelled rings nothing). A product's
+    dial opens on that card if it is one of its own, and otherwise on its
+    first. A saved layout asks, in the preset popup below, before it replaces
+    a ceiling with sets on it, and warns while the pointer or keyboard is on
+    it, and in the popup, if it was saved on a bigger ceiling.
   - **The header line:** *Layout presets* (which folds the strip to that one
     line, remembered in this browser), what was just done (*Blade field: 6
     sets*, *Saved as …*, *Deleted …*), and **Save as preset**, with Export
@@ -4799,10 +4800,25 @@ picture has two clouds in it.
   - **Replace the ceiling, or add to it:** "in clouds presets, when they are
     clicking a preset, it should ask if you want to replace the enitre
     ceiling with it or u just want to add it as another set with the
-    existing ceiling". With sets up, a clouds card asks on a row over the
-    bar — "Green trio: replace the 5 sets up, or add it beside?" —
-    **Replace**, **Add** or **Cancel**. On an empty ceiling it places
-    straight away.
+    existing ceiling". With sets up, a clouds card asks **Cancel**, **Add**
+    or **Replace**. On an empty ceiling it places straight away.
+  - **The question is a popup** ("have it like when u select a preset it
+    poopus up with those options rather than those buttons just being there
+    where they are right now"). It was a row of small buttons over the bar.
+    - **A dialog over the view:** the preset's picture, its name, how many
+      sets are up ("There are 5 sets on the ceiling. Replace them with this
+      preset, or add it beside them?"), and "Ctrl+Z undoes either".
+    - **Add is focused,** so Enter adds. Replace is in the soft red: in the
+      light theme the accent is the brand red, and two solid reds read as one
+      button twice. A saved layout's popup has Replace alone, focused.
+    - **Escape, Cancel or a click outside** leave the ceiling as it was, and
+      focus goes back to the card.
+    - **While it is up the page behind is inert:** Tab stays in it, and no
+      key reaches the ceiling's shortcuts. A Delete on a focused button
+      would have deleted the selection behind it.
+    - **Drawn on the page itself** (`PresetQuestion`, a portal to
+      `document.body`): the strip is scaled by a transform, which would pin a
+      fixed box to the strip rather than the window.
     - **Add** keeps what is up and lands the preset as a group of its own.
       Every composition is drawn for the middle of the ceiling, so it is
       moved whole, as designed, to the nearest place it fits clear of the

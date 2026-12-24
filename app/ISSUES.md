@@ -30395,6 +30395,56 @@ question floating over the room.
 
 ---
 
+## Layout presets: the question in a popup
+
+Asked for: "when u select a preset, u have two options right, replace or
+place them, have it like when u select a preset it poopus up with those
+options rather than those buttons just being there where they are right now".
+
+**Done** (`ui/PresetCarousel.jsx`, `PresetQuestion`):
+- **A clouds preset with sets up asks in a popup** over the view: the
+  preset's picture, its name, "There are 5 sets on the ceiling. Replace them
+  with this preset, or add it beside them?", and "Ctrl+Z undoes either".
+  Cancel, Add, Replace. The row of small buttons over the bar is gone.
+- **A saved layout over sets up asks in the same popup,** Replace alone, with
+  the smaller-ceiling warning when it applies. It was the same kind of strip.
+- **Add is focused,** so Enter adds; Replace is in the soft red, since in the
+  light theme the accent is the brand red and two solid reds looked like one
+  button twice.
+- **Escape, Cancel or a click outside** leave the ceiling as it was; focus
+  goes back to the card.
+- **The page behind is inert while it is up** (#root), and no key reaches the
+  ceiling's shortcuts. Without that, a Delete on a focused button would have
+  deleted the selection behind it.
+- **Drawn on document.body:** the strip is scaled by a transform, which
+  would pin a fixed box to the strip, not the window.
+- **A card is ringed once it has run,** not when it asks. Before, Cancel left
+  a card ringed with nothing placed.
+
+**Found on the way:** React's development run mounts an effect twice. The
+popup's cleanup handed focus back to the card, and the second mount then made
+the page inert under it, so focus fell to the page. The default button is now
+focused in the effect, after the page goes inert, not by autoFocus.
+
+**Checked:**
+- **In the browser** (`presetPopup.mjs`), all 16 passed:
+  - the popup over the window's middle, on the page itself, with the picture,
+    the count and the three buttons; no buttons left on the strip;
+  - Add focused, the page behind inert, the card not ringed yet;
+  - Delete and Ctrl+Z with it up touch nothing;
+  - Escape, a click outside and Cancel each leave the ceiling as it was,
+    focus back on the card;
+  - Add lands the trio beside the hive, Replace leaves only the trio, an
+    empty ceiling places with no popup;
+  - a saved layout's popup, Replace focused, Enter replaces;
+  - the dark theme; no page errors.
+- **`verify.mjs`:** 8 new checks; 2 old ones changed from the strip's wording
+  and chip to the popup's. 6657 passed, 9 failed, the 9 known.
+- **Break test,** 13 faults, all caught. The one at first missed, a saved
+  layout replacing without asking, had never been checked; it is now.
+
+---
+
 ## Process notes
 
 **`app/src` is not in version control.** Thirty-odd source files with no history
