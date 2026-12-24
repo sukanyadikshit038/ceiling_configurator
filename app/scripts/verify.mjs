@@ -25038,16 +25038,37 @@ section('THE CHOOSER AT THE ROOT — THE WALL AT /wall, THE CEILING AT /ceiling'
     && (home.match(/<span class="go"><svg viewBox="0 0 16 16" aria-hidden="true">/g) ?? []).length === 2 && !/&rarr;/.test(home))
   ok('  the pin\'s middle is the spot, in the CSS and in the fit alike (15 px)',
     /transform: translate\(-50%, -15px\);/.test(home) && /\.pin \{ position: relative; width: 30px; height: 30px;/.test(home)
-    && /var EDGE = 8, R = 15, W = 2000, H = 1125;/.test(home) && /return \{ x: x, y: y, l: w \/ 2, r: w \/ 2, t: R, b: h - R \};/.test(home))
+    && /var EDGE = 8, R = 15, W = 2000, H = 1125;/.test(home) && /return \{ x: x, y: y, l: w \/ 2, r: w \/ 2, t: R, b: h - R,\s*pw: pin \? pin\.offsetWidth \/ 2 : w \/ 2, cut: tag \? tag\.offsetTop - R : h - R \};/.test(home))
   ok('  the question bottom RIGHT, where neither marker is (bottom left it covered the wall\'s label on a short laptop window)',
     /\.ask \{ right: 20px; bottom: 20px; width: min\(452px, calc\(100vw - 40px\)\); \}/.test(home) && /\.ask \{ right: 12px; bottom: 12px;/.test(home))
   ok('  hovered or focused, the label lifts by transform alone; focus a white and ink ring',
     /\.spot:hover \.stem, \.spot:focus-visible \.stem \{ transform: scaleY\(1\.09\); \}/.test(home) && !/transition: height/.test(home)
     && /\.spot:focus-visible \.tag \{ box-shadow: 0 0 0 2px var\(--paper\), 0 0 0 4px var\(--ink\), var\(--lift-hi\); \}/.test(home)
     && /\.tag \{ animation: rise \.8s var\(--ease\) \.95s backwards; \}/.test(home))
-  ok('  the wordmark and favicon are the ceiling app\'s own, where it serves them',
-    /src="\/ceiling\/brand\/wordmark\.png"/.test(home) && /href="\/ceiling\/favicon\.png"/.test(home)
-    && fs.existsSync('public/brand/wordmark.png') && fs.existsSync('public/favicon.png'))
+  // "remove the configurators from top and write the intended tagline under
+  // the logo": the brand's whole lockup, the supplied artwork, never retyped.
+  {
+    const png = fs.existsSync('public/brand/lockup.png') ? fs.readFileSync('public/brand/lockup.png') : null
+    const [pw, ph] = png ? [png.readUInt32BE(16), png.readUInt32BE(20)] : [0, 0]
+    const tag = home.match(/<div class="lockup">\s*(<img [^>]*>)\s*<\/div>/)?.[1] ?? ''
+    const [w, h] = [Number(tag.match(/width="(\d+)"/)?.[1]), Number(tag.match(/height="(\d+)"/)?.[1])]
+    ok('  the logo is the whole lockup, its tagline under the wordmark, served by the ceiling app; the favicon too',
+      /src="\/ceiling\/brand\/lockup\.png"/.test(tag) && /alt="UniVicoustic: Makes Sound Sense"/.test(tag)
+      && /href="\/ceiling\/favicon\.png"/.test(home) && !!png && fs.existsSync('public/favicon.png'), tag)
+    ok('  no "Configurators" label beside it any more, and no bare wordmark',
+      !!tag && !/\.lockup span/.test(home) && !/brand\/wordmark\.png/.test(home)
+      && !/<span>Configurators<\/span>/.test(home))
+    ok('  big enough for the tagline to read: 240 px, 216 on a short window, 200 on a phone',
+      /\.lockup img \{ width: 240px; height: auto; display: block; \}/.test(home)
+      && /\.lockup img \{ width: 216px; \}/.test(home) && /\.lockup img \{ width: 200px; \}/.test(home))
+    ok('  its width and height in the page are the picture\'s own shape (no jump as it loads)',
+      pw === 720 && w === 240 && Math.abs(h - w * ph / pw) < 1, `${pw}x${ph}, page ${w}x${h}`)
+    const py = fs.readFileSync('scripts/build-brand.py', 'utf8')
+    ok('  build-brand.py makes it from the supplied lockup, and refuses one without the tagline or the orange',
+      /LOCKUP_PX = 720/.test(py) && /whole = shrink\(trim\(lockup\), LOCKUP_PX\)/.test(py)
+      && /if len\(bands\(whole\)\) < 2:\s*sys\.exit\('lockup: the strapline is not in it'\)/.test(py)
+      && /sys\.exit\('lockup: the brand orange is not in it'\)/.test(py))
+  }
   ok('  the domain\'s own page: canonical at the root, with a title and a description',
     /<link rel="canonical" href="https:\/\/configurator\.univicoustic\.com\/">/.test(home)
     && /<title>UniVicoustic Configurators/.test(home) && /<meta name="description"/.test(home))
@@ -25059,26 +25080,46 @@ section('THE CHOOSER AT THE ROOT — THE WALL AT /wall, THE CEILING AT /ceiling'
     && /<img class="shot" src=/.test(home) && spots.length === 2)
   // the second script, run for windows of every shape, against a stand-in page
   // whose markers are the sizes they are drawn at (measured on the live page:
-  // 160 and 178 px wide with a desktop's labels, 139 and 156 on a phone's)
+  // 203 and 223 px wide, 96 high, with a desktop's labels; 179 and 198, 88
+  // high, on a phone's; the label's top 52 px under the marker's), and, with
+  // `over`, the logo and the question where they are drawn (measured too: the
+  // question 272, 221 or 137 px high as it sheds its lines, 192, 150 or 75 on
+  // a short window, 212, 171 or 98 on a phone)
   const fitJs = [...home.matchAll(/<script>([\s\S]*?)<\/script>/g)][1]?.[1] ?? ''
   const EDGE = Number(/var EDGE = (\d+)/.exec(fitJs)?.[1])
+  const PIN = Number(/var EDGE = \d+, R = (\d+)/.exec(fitJs)?.[1])
   const spotStyle = (who) => /left:[\d.]+%;top:[\d.]+%/.exec(new RegExp(`data-choose="${who}" style="([^"]+)"`).exec(home)?.[1] ?? '')?.[0] ?? ''
-  const fitFor = (vw, vh) => {
-    const phone = vw <= 520
-    const mk = (who, w) => { const [, l, t] = /left:([\d.]+)%;top:([\d.]+)%/.exec(spotStyle(who)) ?? []; return { style: { left: `${l}%`, top: `${t}%` }, offsetWidth: w, offsetHeight: phone ? 57 : 63 } }
-    const spots = [mk('wall', phone ? 139 : 160), mk('ceiling', phone ? 156 : 178)]
+  const fitFor = (vw, vh, over = false) => {
+    const phone = vw <= 520, short = !phone && vh <= 720
+    const parts = { '.pin': { offsetWidth: 30 }, '.tag': { offsetTop: 52 } }
+    const mk = (who, w) => { const [, l, t] = /left:([\d.]+)%;top:([\d.]+)%/.exec(spotStyle(who)) ?? []; return { style: { left: `${l}%`, top: `${t}%` }, offsetWidth: w, offsetHeight: phone ? 88 : 96, ...(over ? { querySelector: (q) => parts[q] ?? null } : {}) } }
+    const spots = [mk('wall', phone ? 179 : 203), mk('ceiling', phone ? 198 : 223)]
     const frame = { style: {}, querySelectorAll: (q) => (q === '.spot' ? spots : []) }
     const room = { classList: { add() {} } }
-    const doc = { querySelector: (q) => (q === '[data-room]' ? room : q === '[data-frame]' ? frame : null) }
+    const cls = new Set(), heights = phone ? [212, 171, 98] : short ? [192, 150, 75] : [272, 221, 137]
+    const panelH = () => heights[cls.has('tighter') ? 2 : cls.has('tight') ? 1 : 0]
+    const inset = phone ? 12 : 20, pw = phone ? vw - 24 : Math.min(452, vw - 40)
+    const lockup = { offsetLeft: 0, offsetTop: 0, offsetWidth: phone ? 226 : short ? 248 : 276, offsetHeight: phone ? 56 : short ? 60 : 68 }
+    const brand = { offsetLeft: inset, offsetTop: inset, querySelector: (q) => (q === '.lockup' ? lockup : null) }
+    const panel = { offsetLeft: 0, offsetTop: 0, offsetWidth: pw, get offsetHeight() { return panelH() } }
+    const ask = { get offsetLeft() { return vw - inset - pw }, get offsetTop() { return vh - inset - panelH() },
+      querySelector: (q) => (q === '.panel' ? panel : null), classList: { toggle: (c, on) => (on ? cls.add(c) : cls.delete(c)), contains: (c) => cls.has(c) } }
+    const doc = { querySelector: (q) => (q === '[data-room]' ? room : q === '[data-frame]' ? frame : over && q === '.brand' ? brand : over && q === '.ask' ? ask : null) }
     const win = { innerWidth: vw, innerHeight: vh, addEventListener() {} }
-    new Function('document', 'window', fitJs)(doc, win)
+    // a fit that throws fails the checks below, not the suite
+    try { new Function('document', 'window', fitJs)(doc, win) } catch (e) {
+      return { x: NaN, y: NaN, w: NaN, h: NaN, boxes: [[NaN, NaN, NaN, NaN], [NaN, NaN, NaN, NaN]], under: true, state: `threw: ${e.message}` }
+    }
     const [x, y, w, h] = ['left', 'top', 'width', 'height'].map((k) => parseFloat(frame.style[k]))
     // each marker's box on the window: its dot's middle at its point, its label under it
-    const boxes = spots.map((m) => {
-      const px = x + (parseFloat(m.style.left) / 100) * w, py = y + (parseFloat(m.style.top) / 100) * h
-      return [px - m.offsetWidth / 2, py - 11, px + m.offsetWidth / 2, py - 11 + m.offsetHeight]
-    })
-    return { x, y, w, h, boxes }
+    const at = (m) => [x + (parseFloat(m.style.left) / 100) * w, y + (parseFloat(m.style.top) / 100) * h]
+    const boxes = spots.map((m) => { const [px, py] = at(m); return [px - m.offsetWidth / 2, py - PIN, px + m.offsetWidth / 2, py - PIN + m.offsetHeight] })
+    // and its pin (with the stem) and its label apart, against the logo and the
+    // question: under neither, 8 px clear of both
+    const blocks = over ? [[inset, inset, inset + lockup.offsetWidth, inset + lockup.offsetHeight], [ask.offsetLeft, ask.offsetTop, ask.offsetLeft + pw, ask.offsetTop + panelH()]] : []
+    const under = spots.flatMap((m) => { const [px, py] = at(m); return [[px - 15, py - PIN, px + 15, py - PIN + 52], [px - m.offsetWidth / 2, py - PIN + 52, px + m.offsetWidth / 2, py - PIN + m.offsetHeight]] })
+      .some((p) => blocks.some((b) => p[0] < b[2] + 7.5 && b[0] - 7.5 < p[2] && p[1] < b[3] + 7.5 && b[1] - 7.5 < p[3]))
+    return { x, y, w, h, boxes, under, state: cls.has('tighter') ? 'tighter' : cls.has('tight') ? 'tight' : 'full' }
   }
   const fits = [[1920, 1080], [1366, 768], [1024, 768], [2560, 1080], [375, 812], [360, 740], [320, 568], [812, 375]].map(([vw, vh]) => {
     const f = fitFor(vw, vh)
@@ -25093,6 +25134,54 @@ section('THE CHOOSER AT THE ROOT — THE WALL AT /wall, THE CEILING AT /ceiling'
   const r43 = fits.find((r) => r.vw === 1024).f
   ok('  centred as composed where the markers allow it: a 4:3 window shows the middle of the picture, not its left',
     Math.abs(r43.x - (1024 - r43.w) / 2) < 1 && Math.abs(r43.y) < 1, JSON.stringify({ x: r43.x, y: r43.y, w: r43.w, h: r43.h }))
+  // Found in "do a bug check on ur own": the question covered the wall's label
+  // on a short phone screen (375 × 548, an iPhone SE in Safari), and cut both
+  // labels on a phone held sideways. The fit now keeps the markers clear of
+  // the logo and the question.
+  {
+    const SW = [320, 360, 375, 390, 414, 430, 480, 520, 521, 600, 667, 740, 768, 844, 896, 932, 1024, 1280, 1366, 1440, 1920, 2560]
+    const SH = [320, 360, 375, 390, 414, 430, 480, 540, 568, 600, 640, 667, 720, 721, 768, 800, 900, 1080, 1440]
+    const grid = SW.flatMap((vw) => SH.map((vh) => ({ vw, vh, f: fitFor(vw, vh, true) })))
+    // Two windows too small for any phone (320 and 360 wide, 320 high) have
+    // no placement that clears everything: there the fit keeps its own, the
+    // question at its least, the markers whole and apart.
+    const TOO_SMALL = ['320x320', '360x320']
+    const whole = ({ vw, vh, f }) => f.boxes.every(([l, t, r, b]) => l >= EDGE - 0.5 && t >= EDGE - 0.5 && r <= vw - EDGE + 0.5 && b <= vh - EDGE + 0.5)
+    const bad = grid.filter((g) => !whole(g) || (g.f.under && !TOO_SMALL.includes(`${g.vw}x${g.vh}`)))
+    ok(`  never under the logo or the question, 8 px clear, at ${grid.length} window sizes from 320 × 320 to 2560 × 1440, every marker still whole (but for ${TOO_SMALL.join(' and ')}, where the question is at its least)`,
+      grid.length > 400 && bad.length === 0 && TOO_SMALL.every((k) => grid.find((g) => `${g.vw}x${g.vh}` === k)?.f.state === 'tighter'),
+      bad.slice(0, 6).map(({ vw, vh, f }) => `${vw}x${vh} ${f.state}${f.under ? ' under' : ' cut'}`).join(', '))
+    // drawn smaller, the two markers come nearer: never over each other
+    const apart = (b1, b2) => b1[2] <= b2[0] || b2[2] <= b1[0] || b1[3] <= b2[1] || b2[3] <= b1[1]
+    const met = grid.filter(({ f }) => {
+      const [wl, cl] = f.boxes, [wpx, cpx] = [(wl[0] + wl[2]) / 2, (cl[0] + cl[2]) / 2]
+      const pin = (b, px) => [px - 15, b[1], px + 15, b[1] + 52], tag = (b) => [b[0], b[1] + 52, b[2], b[3]]
+      return [pin(wl, wpx), tag(wl)].some((p) => [pin(cl, cpx), tag(cl)].some((q) => !apart(p, q)))
+    })
+    ok('  and the two markers never over each other, at all of them', met.length === 0, met.slice(0, 6).map(({ vw, vh }) => `${vw}x${vh}`).join(', '))
+    const same = [[1920, 1080], [1440, 900], [1366, 768], [1024, 768], [2560, 1440]].filter(([vw, vh]) => {
+      const a = fitFor(vw, vh), b = fitFor(vw, vh, true)
+      return b.state === 'full' && ['x', 'y', 'w', 'h'].every((k) => Math.abs(a[k] - b[k]) < 0.01)
+    })
+    ok('  where nothing is under them, the room exactly where it was and the question whole (1920 × 1080, 1440 × 900, 1366 × 768, 1024 × 768, 2560 × 1440)',
+      same.length === 5, `${same.length} of 5`)
+    const se = fitFor(375, 548, true), se0 = fitFor(375, 548)
+    ok('  a short phone screen (375 × 548): the room moved up, as large as before, the question whole',
+      !se.under && se.state === 'full' && Math.abs(se.w - se0.w) < 0.01 && se.y < se0.y - 1, JSON.stringify({ y: [se0.y, se.y], state: se.state, under: se.under }))
+    const side = fitFor(667, 375, true)
+    ok('  a phone held sideways (667 × 375): the question sheds its motto and its lead, the room still covering the window',
+      !side.under && side.state === 'tighter' && side.x <= 0.5 && side.y <= 0.5 && side.x + side.w >= 667 - 0.5 && side.y + side.h >= 375 - 0.5,
+      JSON.stringify({ state: side.state, under: side.under }))
+    const tiny = fitFor(640, 320, true), tiny0 = fitFor(640, 320)
+    ok('  and only where even that is not enough (640 × 320), the room drawn smaller, the blurred copy behind',
+      !tiny.under && tiny.state === 'tighter' && tiny.w < tiny0.w - 1, JSON.stringify({ w: [tiny0.w, tiny.w], state: tiny.state }))
+    ok('  the logo and the question measured from their layout (offsets), so the entrance does not move them; the order: the room moved, then the motto shed, then the lead, then the room smaller',
+      /var over = \[\[document\.querySelector\('\.brand'\), '\.lockup'\], \[ask, '\.panel'\]\];/.test(fitJs)
+      && /var x = o\[0\]\.offsetLeft \+ el\.offsetLeft, y = o\[0\]\.offsetTop \+ el\.offsetTop;/.test(fitJs) && !/getBoundingClientRect/.test(fitJs)
+      && /for \(var i = 0; i < 3 && !got; i\+\+\) \{\s*if \(ask && ask\.classList\) \{ ask\.classList\.toggle\('tight', i >= 1\); ask\.classList\.toggle\('tighter', i >= 2\); \}/.test(fitJs)
+      && /for \(var k = 1; k <= 12 && !got; k\+\+\) got = place\(ms, s \* \(1 - k \* 0\.04\), xs, ys, bs\);/.test(fitJs)
+      && /\.ask\.tight \.motto, \.ask\.tighter \.lead \{ display: none; \}/.test(home))
+  }
   // Taken over from the wall app's root, which the chooser now is.
   const robots = fs.readFileSync('../home/robots.txt', 'utf8')
   const sitemap = fs.readFileSync('../home/sitemap.xml', 'utf8')

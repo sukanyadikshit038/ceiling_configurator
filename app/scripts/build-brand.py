@@ -11,6 +11,8 @@ OUTPUTS, all regenerated:
     public/brand/wordmark-reversed.png  the same, dark ink lifted for dark UI
     public/brand/mark.png               the monogram, trimmed
     public/brand/mark-reversed.png      the same, lifted
+    public/brand/lockup.png             the whole lockup, strapline and all,
+                                        trimmed: the landing page only
 
 WHY DERIVE ANYTHING AT ALL. Two reasons, and neither is taste.
 
@@ -18,6 +20,12 @@ The strapline. The supplied lockup sets "MAKES SOUND SENSE" at about a third the
 wordmark's height. In a 56 px top bar the wordmark can be 18 px, which puts the
 strapline near 7 px — present but unreadable. A logo too small to read is worse
 than one that stops at the wordmark, so the header takes the wordmark band only.
+
+The landing page is the exception ("remove the configurators from top and write
+the intended tagline under the logo"). Its logo floats on a white card with room
+to spare, so it is shown at 240 px, where the strapline is about 9 px high and
+reads. That is the lockup.png below: the supplied artwork whole, never retyped,
+since the strapline is part of the logo.
 
 The dark theme. The logo is two colours: a near-black and the brand orange. On
 #0e1116 the black is gone and the wordmark reads as a floating "V/". The obvious
@@ -50,6 +58,7 @@ LIFTED_INK = (0xf2, 0xf4, 0xf6)   # not pure white: matches the UI's own off-whi
 # they stay crisp on a retina screen without shipping the 5417 px original.
 WORDMARK_PX = 640
 MARK_PX = 192
+LOCKUP_PX = 720   # the landing page shows it at 240 px at most
 
 
 def trim(im):
@@ -164,6 +173,20 @@ def build():
             total += kb
             print(f'  {fn:24} {img.width}x{img.height}  {kb:5.1f} KB')
         print(f'     brand orange held at {share:.1%} of the ink, both variants')
+
+    # The whole lockup, for the landing page's white card: no reversed variant,
+    # since the card is always white. Both bands must be in it, or it is just
+    # the wordmark again.
+    whole = shrink(trim(lockup), LOCKUP_PX)
+    if len(bands(whole)) < 2:
+        sys.exit('lockup: the strapline is not in it')
+    if not dict(solid_colours(whole)).get(BRAND_ORANGE):
+        sys.exit('lockup: the brand orange is not in it')
+    path = os.path.join(OUT, 'lockup.png')
+    whole.save(path)
+    kb = os.path.getsize(path) / 1024
+    total += kb
+    print(f'  {"lockup.png":24} {whole.width}x{whole.height}  {kb:5.1f} KB')
 
     print(f'\n{total:.0f} KB in public/brand — the supplied files are untouched')
 

@@ -1200,6 +1200,17 @@ does that half; this side's half is done.
 - **Full screen, never scrolling** ("we need to make it full screen"). The
   room is the whole window; the logo (top left) and the question (bottom
   right) float over it on white panels.
+- **The logo is the brand's whole lockup:** the wordmark over its tagline,
+  "MAKES SOUND SENSE" ("remove the configurators from top and write the
+  intended tagline under the logo").
+  - **The supplied artwork, never retyped.** `scripts/build-brand.py` trims it
+    into `public/brand/lockup.png` (720 px), beside the wordmark it cuts for
+    the app's own header.
+  - **Big enough for the tagline to read:** 240 px wide, where the tagline is
+    about 9 px high; 216 on a short window, 200 on a phone. The app's header
+    leaves the tagline out, since at its size the tagline would be about 7 px.
+  - **The "Configurators" label** that sat beside the wordmark is gone. The
+    browser tab's title still says "UniVicoustic Configurators".
 - **The look, white and quiet** ("make the landing page UI more refined,
   modern and more elegant, u dont have to use the univicoustic's color scheme
   for this landing page, tho we will use white mostly"):
@@ -1233,9 +1244,25 @@ does that half; this side's half is done.
   - **A phone held upright** is too narrow for that: the picture is drawn as
     large as keeps both markers whole, and a blurred copy of it fills the
     rest.
+  - **Never under the logo or the question,** 8 px clear of both, and never
+    one marker over the other. Where the placement above would put a marker
+    under one, the fit tries in turn:
+    - the room moved as little as it can, still covering the window;
+    - the question without its motto, then without its lead too (a phone
+      held sideways shows the heading alone);
+    - the room drawn smaller, 4% at a time.
+
+    Where nothing was under them, the room sits exactly where it did. The
+    logo and the question are measured from their layout, so the entrance's
+    movement does not fool it. Two windows smaller than any phone's (320 and
+    360 wide by 320 high) have no placement that clears everything: there the
+    question is at its least and covers the wall's label.
+  - **Where covering the window and keeping the markers 8 px in cannot both
+    be had** (a 320 px phone, the picture 8 px wider than it), the markers
+    win and a sliver of the blurred copy shows.
   - **Without JavaScript** the plain cover crop (CSS), with both markers.
-- **One file, about 15 KB,** the picture beside the app, and two Google
-  fonts.
+- **One file, about 19 KB,** the picture and the logo beside the app, and
+  two Google fonts.
 - **A second small script, the hand-off to the wall app**, which the wall
   side asked for. Its sign-up tracking reads where a visitor came from, and
   arriving through the chooser would make every visitor come from the
@@ -1248,8 +1275,7 @@ does that half; this side's half is done.
   - **The ceiling marker is never touched.**
 - **Generated:** edit `home/build.mjs` and run `node home/build.mjs`. To look
   at it, use `node home/preview.mjs` (http://localhost:4291/), which also
-  serves the wordmark and the pictures from `/ceiling/` as the live site
-  does.
+  serves the logo and the pictures from `/ceiling/` as the live site does.
 - **Beside it,** the root's `robots.txt`, a sitemap listing `/`, `/wall/` and
   `/ceiling/`, and the Google verification file, carried over from the wall
   app's root.

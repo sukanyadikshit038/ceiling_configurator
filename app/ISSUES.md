@@ -30294,6 +30294,107 @@ Asked for: "donot put print rotation field in the sidebar".
 
 ---
 
+## The landing page: the logo with its tagline, no "Configurators"
+
+Asked for: "remove the configurators from top and write the intended tagline
+under the logo", with the brand's lockup as the example (the wordmark over
+"MAKES SOUND SENSE").
+
+**Done:**
+- **The logo card holds the whole lockup,** the supplied artwork
+  (`public/univicoustic-logo.png`) trimmed by `scripts/build-brand.py` into
+  `public/brand/lockup.png`, 720 × 121. The tagline is not retyped: it is part
+  of the logo.
+- **Shown 240 px wide,** where the tagline is about 9 px high; 216 on a short
+  window, 200 on a phone. The app's own header still leaves the tagline out,
+  since there it would be about 7 px.
+- **The "Configurators" label** beside the wordmark is gone. The browser tab's
+  title still says "UniVicoustic Configurators".
+- **The script refuses** a lockup without the tagline band or the brand
+  orange. The three images it already made came out byte for byte the same.
+
+**Checked:**
+- **In the browser,** at 1024 × 768, 1440 × 900, 1920 × 1080, 1366 × 640,
+  768 × 1024 and 375 × 812: the card (276 × 68 on a desktop) clear of both
+  markers and the question, both markers whole, no console errors.
+- **`verify.mjs`:** 5 checks, replacing the one for the wordmark: the lockup
+  and its alt text, no label and no bare wordmark, the three widths, the
+  page's width and height matching the picture's shape, and the script's
+  gates. 6642 passed, 9 failed, the 9 known.
+- **Break test,** 5 faults, all caught: the label back, the bare wordmark,
+  the logo at 160 px, the wrong height in the page, the script's tagline
+  gate removed.
+
+---
+
+## The landing page: no marker under the logo or the question
+
+Found in a bug check of the logo change, asked for as "do a bug check on ur
+own". The bigger logo was clear at every size, but a sweep of 800 window
+sizes, 320 × 320 to 3440 × 1440, found the page as committed (`ea4af9a`,
+live) failing at 190 of them:
+- **The question over a marker at 163.** On a small iPhone in Safari (375 ×
+  548) it covered the wall's label, which could not be tapped. On a phone
+  held sideways (667 × 375) it cut both labels.
+- **A marker closer than 8 px to the window's edge at 25,** all 320 px wide.
+  The fit's last step kept the picture covering the window, and that undid
+  the markers' margin. The wall's label sat about 2 px from the edge.
+- **The logo over the ceiling's pin at 2** (521 and 560 × 320).
+
+The cause: the fit knew only the window's edges, not the logo or the
+question floating over the room.
+
+**Done** (`home/build.mjs`, the fit):
+- **The logo and the question are obstacles,** 8 px clear, measured from
+  their layout (offsets), so the entrance's rise does not move them. Where
+  the placement would put a marker under one, the fit tries in turn:
+  - the room moved as little as it can, still covering the window;
+  - the question without its motto, then without its lead (a phone held
+    sideways shows the heading alone);
+  - the room drawn smaller, 4% at a time.
+- **Nor one marker over the other.** Drawing the room smaller brings them
+  nearer: without this rule, at 340 × 320 the ceiling's label ran 14 px into
+  the wall's pin.
+- **The markers win over covering:** where both cannot be had, a sliver of
+  the blurred copy shows instead.
+- **Where nothing was under them, nothing moved:** the room sits exactly
+  where it did at every size that was clean before.
+- **Left:** 320 × 320 and 360 × 320, smaller than any phone's window, have
+  no placement that clears everything. There the question is at its least
+  and covers the wall's label (before, the full question covered it).
+
+**Checked:**
+- **The 800-size sweep in the browser** (headless Chrome): 0 sizes with a
+  marker under the logo or the question, 0 with one within 8 px of the edge,
+  but for the two above; the two markers never meet; the room unchanged
+  wherever it was clean; no page errors. Screenshots at 375 × 548, 667 ×
+  375, 320 × 568 and 1440 × 900. A fit takes under 1 ms.
+- **`verify.mjs`:**
+  - The stand-in page the fit runs against had outdated markers (160 and
+    178 px wide, 63 high; they are 203 and 223 wide, 96 high, since the
+    restyle), which hid the 320 px fault. It now uses the drawn sizes.
+  - With `over`, the stand-in also has the logo and the question, sized as
+    measured. 7 new checks:
+    - 418 sizes clear but for the two named;
+    - the markers never over each other;
+    - the room unchanged at 5 desktop sizes;
+    - 375 × 548 moved up, the question whole;
+    - 667 × 375 with the heading alone;
+    - 640 × 320 drawn smaller;
+    - the order of the steps, and the measuring from offsets.
+  - A fit that throws now fails these checks instead of stopping the suite.
+  - 6649 passed, 9 failed, the 9 known.
+- **Break test,** 8 faults, all caught:
+  - the fit blind to the question, or to the logo;
+  - the question never shedding a line;
+  - the markers allowed to meet;
+  - covering winning over the markers again;
+  - the shedding CSS gone;
+  - measured with transforms;
+  - the room shrunk before the question sheds.
+
+---
+
 ## Process notes
 
 **`app/src` is not in version control.** Thirty-odd source files with no history

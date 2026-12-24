@@ -42,6 +42,14 @@
 //
 // Reduced motion: no entrance, and the pins do not pulse.
 //
+// THE LOGO, top left: the brand's whole lockup, the wordmark over its tagline
+// "MAKES SOUND SENSE" ("remove the configurators from top and write the
+// intended tagline under the logo"). The supplied artwork, trimmed
+// (app/scripts/build-brand.py writes public/brand/lockup.png), never retyped:
+// the tagline is part of the logo. 240 px wide, where the tagline is about
+// 9 px high and reads; 216 on a short window, 200 on a phone. The
+// "Configurators" label that sat beside the wordmark is gone.
+//
 // THE HAND-OFF TO THE WALL APP, asked for by its side: its sign-up tracking
 // reads where a visitor came from, and a visitor who reaches /wall/ through
 // this page would otherwise come from HERE, counted as direct. So when this
@@ -161,11 +169,8 @@ body { font-family: var(--sans); color: var(--ink); -webkit-font-smoothing: anti
 .over { position: fixed; z-index: 3; pointer-events: none; }
 .over > * { pointer-events: auto; }
 .brand { top: 20px; left: 20px; }
-.lockup { display: inline-flex; align-items: center; gap: 12px; padding: 11px 16px 11px 15px; border-radius: 6px;
-  background: var(--paper); box-shadow: var(--lift); }
-.lockup img { height: 15px; width: auto; display: block; }
-.lockup span { padding-left: 12px; border-left: 1px solid var(--hair); font-size: 11px; font-weight: 500;
-  letter-spacing: .14em; text-transform: uppercase; color: var(--ink-3); white-space: nowrap; line-height: 15px; }
+.lockup { display: inline-block; padding: 14px 18px; border-radius: 6px; background: var(--paper); box-shadow: var(--lift); }
+.lockup img { width: 240px; height: auto; display: block; }
 /* Bottom RIGHT: the window, the plant and the table, where neither marker is
    however the room is cropped. Bottom left, over the sofa, it covered the
    wall's label on a short laptop window. */
@@ -178,6 +183,9 @@ h1 em { font-style: italic; }
 .motto { margin: 22px 0 0; padding-top: 14px; border-top: 1px solid var(--hair); font-size: 12px; letter-spacing: .01em;
   color: var(--ink-3); }
 .motto b { font-weight: 600; color: var(--ink-2); }
+/* Where the full question would sit over a marker (a phone held sideways, a
+   short phone screen), the fit sheds its motto, then its lead. */
+.ask.tight .motto, .ask.tighter .lead { display: none; }
 /* One entrance, as the page opens: the question settles, then the pins and
    their labels, in turn. Held only until each has played (backwards), so a
    label's hover is its own again after. */
@@ -194,6 +202,8 @@ h1 em { font-style: italic; }
 .spot + .spot .stem { animation-delay: .95s; }
 .spot + .spot .tag { animation-delay: 1.1s; }
 @media (max-height: 720px) and (min-width: 521px) {
+  .lockup { padding: 12px 16px; }
+  .lockup img { width: 216px; }
   .panel { padding: 22px 24px 18px; }
   h1 { font-size: 34px; }
   .lead { margin-top: 10px; font-size: 14px; }
@@ -201,9 +211,8 @@ h1 em { font-style: italic; }
 }
 @media (max-width: 520px) {
   .brand { top: 12px; left: 12px; }
-  .lockup { gap: 10px; padding: 9px 12px; }
-  .lockup img { height: 13px; }
-  .lockup span { padding-left: 10px; font-size: 10px; }
+  .lockup { padding: 11px 13px; }
+  .lockup img { width: 200px; }
   .ask { right: 12px; bottom: 12px; width: calc(100vw - 24px); }
   .panel { padding: 20px 20px 16px; }
   h1 { font-size: 30px; }
@@ -237,8 +246,7 @@ h1 em { font-style: italic; }
 </main>
 <header class="over brand">
   <div class="lockup">
-    <img src="/ceiling/brand/wordmark.png" alt="UniVicoustic" width="160" height="15">
-    <span>Configurators</span>
+    <img src="/ceiling/brand/lockup.png" alt="UniVicoustic: Makes Sound Sense" width="240" height="40">
   </div>
 </header>
 <section class="over ask">
@@ -264,7 +272,9 @@ h1 em { font-style: italic; }
 // The room fitted to the window (see home/build.mjs): covering it, centred,
 // moved only as far as keeps both markers whole in view (labels and all, as
 // drawn, EDGE px from the edges); where the window is too narrow for that, as
-// large as keeps them in view, the blurred copy behind.
+// large as keeps them in view, the blurred copy behind. Never under the logo or
+// the question: where that would put a marker under one, the room moves, then
+// the question sheds its last lines, then the room is drawn smaller.
 (function () {
   var EDGE = ${EDGE}, R = ${PIN_R}, W = 2000, H = 1125;
   var room = document.querySelector('[data-room]'), frame = document.querySelector('[data-frame]');
@@ -278,7 +288,11 @@ h1 em { font-style: italic; }
     return spots.map(function (a) {
       var x = parseFloat(a.style.left) / 100, y = parseFloat(a.style.top) / 100;
       var w = a.offsetWidth, h = a.offsetHeight;
-      return { x: x, y: y, l: w / 2, r: w / 2, t: R, b: h - R };
+      // the pin and its stem are narrow; the label under them is wide (cut:
+      // from the point down to the label's top)
+      var pin = a.querySelector && a.querySelector('.pin'), tag = a.querySelector && a.querySelector('.tag');
+      return { x: x, y: y, l: w / 2, r: w / 2, t: R, b: h - R,
+        pw: pin ? pin.offsetWidth / 2 : w / 2, cut: tag ? tag.offsetTop - R : h - R };
     });
   }
   // on one axis: the scale that keeps the markers in view, and the offset
@@ -288,16 +302,81 @@ h1 em { font-style: italic; }
     var pad = 2 * EDGE + lo + hi;
     return b > a ? (view - pad) / ((b - a) * size) : Infinity;
   }
-  function offset(view, size, at) {
-    if (size <= view) return (view - size) / 2;
-    // the frame's offset: centred, but every marker whole, EDGE from the edges
+  // on one axis: the offsets that keep every marker whole, EDGE from the edges
+  function bounds(view, size, at) {
     var low = -Infinity, high = Infinity;
     at.forEach(function (m) {
       low = Math.max(low, EDGE + m[1] - m[0] * size);
       high = Math.min(high, view - EDGE - m[2] - m[0] * size);
     });
-    var off = clamp((view - size) / 2, low, high);
-    return clamp(off, view - size, 0);
+    return [low, high];
+  }
+  // ...of those, the ones that keep the picture covering the window (or,
+  // smaller than it, inside it). Where both cannot be had (a 320 px phone, the
+  // picture 8 px wider than it), the markers win, and a sliver of the blurred
+  // copy shows.
+  function span(view, size, at) {
+    var m = bounds(view, size, at), lo = Math.min(view - size, 0), hi = Math.max(view - size, 0);
+    if (m[0] > m[1]) return null;
+    return Math.max(m[0], lo) <= Math.min(m[1], hi) ? [Math.max(m[0], lo), Math.min(m[1], hi)] : m;
+  }
+  // the frame's offset: centred, as near as those allow
+  function offset(view, size, at) {
+    var r = span(view, size, at), mid = (view - size) / 2;
+    if (r) return clamp(mid, r[0], r[1]);
+    var m = bounds(view, size, at);
+    return clamp(clamp(mid, m[0], m[1]), Math.min(view - size, 0), Math.max(view - size, 0));
+  }
+  // THE LOGO AND THE QUESTION float over the room, and no marker may be under
+  // either. Where each sits, GAP px round it, from its layout (offsets, so the
+  // entrance's transforms do not move it).
+  var GAP = 8, ask = document.querySelector('.ask');
+  var over = [[document.querySelector('.brand'), '.lockup'], [ask, '.panel']];
+  function blocks() {
+    var out = [];
+    over.forEach(function (o) {
+      var el = o[0] && o[0].querySelector ? o[0].querySelector(o[1]) : null;
+      if (!el) return;
+      var x = o[0].offsetLeft + el.offsetLeft, y = o[0].offsetTop + el.offsetTop;
+      out.push([x - GAP, y - GAP, x + el.offsetWidth + GAP, y + el.offsetHeight + GAP]);
+    });
+    return out;
+  }
+  // clear: no marker under the logo or the question, and (the room drawn
+  // smaller draws them nearer) neither marker over the other
+  function meets(p, b) { return p[0] < b[2] && b[0] < p[2] && p[1] < b[3] && b[1] < p[3]; }
+  function clear(ms, s, x, y, bs) {
+    var ps = [];
+    ms.forEach(function (m, i) {
+      var px = x + m.x * W * s, py = y + m.y * H * s;
+      [[px - m.pw, py - m.t, px + m.pw, py + m.cut, i], [px - m.l, py + m.cut, px + m.r, py + m.b, i]].forEach(function (p) {
+        if (p[2] > p[0] && p[3] > p[1]) ps.push(p);
+      });
+    });
+    return !ps.some(function (p, i) {
+      return bs.some(function (b) { return meets(p, b); }) || ps.some(function (q, j) { return j > i && q[4] !== p[4] && meets(p, q); });
+    });
+  }
+  function steps(r) {
+    var n = Math.min(48, Math.ceil((r[1] - r[0]) / 4)), out = [];
+    for (var i = 0; i <= n; i++) out.push(r[0] + (r[1] - r[0]) * (n ? i / n : 0));
+    return out;
+  }
+  // at scale s: the placement above if it is clear, else the clear one
+  // nearest it, else none
+  function place(ms, s, xs, ys, bs) {
+    var vw = window.innerWidth, vh = window.innerHeight, w = W * s, h = H * s;
+    var x0 = offset(vw, w, xs), y0 = offset(vh, h, ys);
+    if (clear(ms, s, x0, y0, bs)) return [s, x0, y0];
+    var rx = span(vw, w, xs), ry = span(vh, h, ys), best = null, bd = Infinity;
+    if (!rx || !ry) return null;
+    steps(rx).forEach(function (x) {
+      steps(ry).forEach(function (y) {
+        var d = Math.abs(x - x0) + Math.abs(y - y0);
+        if (d < bd && clear(ms, s, x, y, bs)) { best = [s, x, y]; bd = d; }
+      });
+    });
+    return best;
   }
   function fit() {
     var vw = window.innerWidth, vh = window.innerHeight, ms = reach();
@@ -305,11 +384,20 @@ h1 em { font-style: italic; }
     var left = ms.reduce(function (p, m) { return m.x < p.x ? m : p; }), right = ms.reduce(function (p, m) { return m.x > p.x ? m : p; });
     var top = ms.reduce(function (p, m) { return m.y < p.y ? m : p; }), bottom = ms.reduce(function (p, m) { return m.y > p.y ? m : p; });
     var s = Math.min(Math.max(vw / W, vh / H), most(vw, W, xs, left.l, right.r), most(vh, H, ys, top.t, bottom.b));
-    var w = W * s, h = H * s;
-    frame.style.width = w + 'px';
-    frame.style.height = h + 'px';
-    frame.style.left = offset(vw, w, xs) + 'px';
-    frame.style.top = offset(vh, h, ys) + 'px';
+    // the room moved first; then the question without its motto, then
+    // without its lead too; then the room drawn smaller, 4% at a time
+    var got = null, bs = [];
+    for (var i = 0; i < 3 && !got; i++) {
+      if (ask && ask.classList) { ask.classList.toggle('tight', i >= 1); ask.classList.toggle('tighter', i >= 2); }
+      bs = blocks();
+      got = place(ms, s, xs, ys, bs);
+    }
+    for (var k = 1; k <= 12 && !got; k++) got = place(ms, s * (1 - k * 0.04), xs, ys, bs);
+    if (!got) got = [s, offset(vw, W * s, xs), offset(vh, H * s, ys)];
+    frame.style.width = W * got[0] + 'px';
+    frame.style.height = H * got[0] + 'px';
+    frame.style.left = got[1] + 'px';
+    frame.style.top = got[2] + 'px';
   }
   fit();
   window.addEventListener('resize', fit);
