@@ -719,7 +719,7 @@ export default function Scene() {
       data-view-home
       onClick={home}
       aria-label="Home view — eye level"
-      title="Home — eye level"
+      title="Home resets the view to eye level. Drag to rotate, scroll to zoom, Space + drag to pan."
       className="pointer-events-auto flex h-8 w-8 items-center justify-center rounded-md border border-line bg-surface/90 text-txt-2 shadow-sm transition-colors hover:border-accent hover:text-accent"
     >
       <svg viewBox="0 0 16 16" className="h-4 w-4" aria-hidden="true" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round">
@@ -736,8 +736,8 @@ export default function Scene() {
       onClick={() => toggle('ortho')}
       aria-pressed={ortho}
       title={ortho
-        ? 'Orthographic: no perspective, sizes stay true at any distance. Click for perspective.'
-        : 'Perspective. Click for orthographic: no perspective, sizes stay true at any distance.'}
+        ? 'Ortho: a view without perspective, sizes true at any distance. Click for perspective.'
+        : 'Ortho gives a view without perspective, sizes true at any distance. Drag to rotate, scroll to zoom, Space + drag to pan.'}
       className={`pointer-events-auto flex h-8 items-center justify-center rounded-md border px-2 text-[11px] font-semibold shadow-sm transition-colors ${
         ortho
           ? 'border-accent bg-accent text-on-accent'

@@ -57,7 +57,10 @@ const SCHEMA = `
     email      TEXT NOT NULL UNIQUE,
     password   TEXT NOT NULL,
     role       TEXT NOT NULL DEFAULT 'user',
-    created_at TEXT NOT NULL
+    created_at TEXT NOT NULL,
+    -- where the account came from: see SIGNUP_FIELDS
+    signup_source TEXT, signup_medium TEXT, signup_campaign TEXT, signup_content TEXT,
+    signup_landing_url TEXT, signup_referrer TEXT, signup_at TEXT
   );
 
   CREATE TABLE IF NOT EXISTS sessions (
@@ -90,8 +93,61 @@ export function openDb(file = path.join('server', 'data', 'univ.db')) {
   if (file !== ':memory:') fs.mkdirSync(path.dirname(file), { recursive: true })
   const db = new DatabaseSync(file)
   db.exec(SCHEMA)
+  addSignupColumns(db)
   promoteAdmins(db)
   return db
+}
+
+// ---------------------------------------------------------------------------
+// where an account came from
+// ---------------------------------------------------------------------------
+//
+// THE WALL APP'S FIRST-TOUCH RECORD, kept on the account as the wall app keeps
+// it (its auth.py): the campaign or referrer that brought this browser first
+// (app/src/lib/attribution), sent with the sign-up. On the ACCOUNT so it is
+// right on every device after, and set ONCE: a returning address keeps the
+// source it was created with. The same column names as the wall's users table,
+// so the two read alike in a report.
+
+/** The record's keys, and the column each is kept in. */
+export const SIGNUP_FIELDS = Object.freeze({
+  source: 'signup_source',
+  medium: 'signup_medium',
+  campaign: 'signup_campaign',
+  content: 'signup_content',
+  landing: 'signup_landing_url',
+  referrer: 'signup_referrer',
+  at: 'signup_at',
+})
+/** The wall app's limit for one value. */
+export const SIGNUP_MAX = 500
+
+/**
+ * Only the record's own keys, each trimmed and cut to SIGNUP_MAX; anything
+ * else in it is dropped. Every column present, null where there was nothing.
+ */
+export function cleanSource(raw) {
+  const out = Object.fromEntries(Object.values(SIGNUP_FIELDS).map((col) => [col, null]))
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return out
+  for (const [key, col] of Object.entries(SIGNUP_FIELDS)) {
+    const v = raw[key]
+    if (v == null || typeof v === 'object') continue
+    const s = String(v).trim()
+    out[col] = s ? s.slice(0, SIGNUP_MAX) : null
+  }
+  return out
+}
+
+/**
+ * The columns, on a database from before them (a new one has them from
+ * SCHEMA): ADD COLUMN is cheap in SQLite (the rows are not rewritten), and an
+ * older account simply has none.
+ */
+function addSignupColumns(db) {
+  const have = new Set(db.prepare('PRAGMA table_info(users)').all().map((c) => c.name))
+  for (const col of Object.values(SIGNUP_FIELDS)) {
+    if (!have.has(col)) db.exec(`ALTER TABLE users ADD COLUMN ${col} TEXT`)
+  }
 }
 
 /**
@@ -123,17 +179,19 @@ export function findUserById(db, id) {
   return db.prepare('SELECT * FROM users WHERE id = ?').get(String(id)) ?? null
 }
 
-export function createUser(db, { email, password }) {
+export function createUser(db, { email, password, source = null }) {
   const row = {
     id: randomUUID(),
     email: normaliseEmail(email),
     password,
     role: roleFor(email),
     created_at: new Date().toISOString(),
+    ...cleanSource(source),
   }
+  const cols = Object.values(SIGNUP_FIELDS)
   db.prepare(
-    'INSERT INTO users (id, email, password, role, created_at) VALUES (?, ?, ?, ?, ?)',
-  ).run(row.id, row.email, row.password, row.role, row.created_at)
+    `INSERT INTO users (id, email, password, role, created_at, ${cols.join(', ')}) VALUES (?, ?, ?, ?, ?, ${cols.map(() => '?').join(', ')})`,
+  ).run(row.id, row.email, row.password, row.role, row.created_at, ...cols.map((c) => row[c]))
   return row
 }
 
@@ -188,8 +246,14 @@ export function sweepSessions(db) {
 }
 
 /** What the browser is allowed to know about an account. Never the password. */
+// With where the account came from — its own, so nothing new to its owner —
+// for the browser's analytics to name (app/src/lib/auth.js), as the wall's
+// user object does.
 export const publicUser = (row) =>
-  (row ? { id: row.id, email: row.email, role: row.role } : null)
+  (row ? {
+    id: row.id, email: row.email, role: row.role,
+    signup_source: row.signup_source ?? null, signup_campaign: row.signup_campaign ?? null,
+  } : null)
 
 // ---------------------------------------------------------------------------
 // drafts — the rules are in drafts.mjs; these are only the statements

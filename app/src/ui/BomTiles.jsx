@@ -151,7 +151,7 @@ export default function BomTiles() {
         data-bom-show
         aria-expanded="false"
         onClick={() => toggle(false)}
-        title="Show the bill of materials"
+        title="Show the bill of materials: the overall BOM in the workspace."
         className={`${tile} absolute left-3 top-3 z-[15] flex h-6 items-center gap-1.5 px-2 text-[11px] font-medium text-txt-2 hover:border-accent hover:text-accent`}
       >
         <span className="font-semibold">BOM</span>

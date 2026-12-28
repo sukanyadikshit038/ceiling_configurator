@@ -39,6 +39,18 @@ import { readLink, decodeConfig } from './lib/share.js'
 import { readSession, clearSession, keepSession } from './lib/session.js'
 import { loadLayouts } from './lib/layouts.js'
 import { loadSession } from './lib/auth.js'
+import { initAnalytics, loadTagManager } from './lib/analytics.js'
+import { captureSource } from './lib/attribution.js'
+import { startTracking } from './lib/tracking.js'
+
+// ANALYTICS, before anything else (lib/analytics): where this visitor came
+// from is read off the address before anything can change it, events can be
+// recorded from here on (sent only once the banner is accepted), and the
+// release build loads the wall app's Tag Manager container. All of it does
+// nothing in a build without analytics — development, tests, `npm run share`.
+captureSource()
+initAnalytics()
+loadTagManager()
 
 // Everything the first render depends on is read before mounting:
 //   rooms     — the store needs one to have a grid at all
@@ -271,6 +283,10 @@ async function boot() {
   // restore so the restore is not raced by its own save, and after the brush so
   // the first thing written is what is actually on screen.
   keepSession(useStore)
+
+  // The ceiling's own events (lib/tracking), now the ceiling is what it will
+  // be on screen: a restore or a link is not somebody placing their first set.
+  startTracking({ openedFrom })
 
   // Before the first paint. The token blocks key off <html data-theme>, so
   // rendering first would show one theme's surfaces for a frame.

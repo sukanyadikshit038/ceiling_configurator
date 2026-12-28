@@ -217,6 +217,8 @@ export default function BuildPreview() {
       <section
         data-build-preview={away ? 'away' : folded ? 'folded' : resting ? 'resting' : 'open'}
         aria-label="Product view of the set being built"
+        // the walkthrough review's words for it ("Review the set")
+        title="Review the set: drag within the preview to rotate it; use the arrow to collapse the panel."
         inert={shown ? undefined : true}
         // Going in to rest is slow, the fade and the slide together; coming out,
         // and a fold by hand, are quick.

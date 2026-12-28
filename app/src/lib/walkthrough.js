@@ -4,11 +4,14 @@
 // baffle and use that for walkthrough, go through its fields and all the
 // options and stuff, then edit modal too and all."
 //
-// So it BUILDS ONE: a VMT baffle run, its questions answered one by one with
-// what each is for and what it offers, placed on the ceiling, selected, and
-// opened in its editor — then the rest of the screen. The user's own ceiling
-// and form are set aside while it runs and put back as they were when it ends
-// (lib/walkthroughStage). Started only from the button — never on its own.
+// So it BUILDS ONE: a VMT baffle run, answered, placed on the ceiling, opened
+// in its editor, then saved. The user's own ceiling and form are set aside
+// while it runs and put back as they were when it ends (lib/walkthroughStage).
+// Started from the button, and once by itself for a new account (App).
+//
+// SHORTENED by the walkthrough review (24 December 2026): ten cards, the
+// review's own words; what the other 23 cards said is now hover help on the
+// controls themselves. See WALKTHROUGH_STEPS.
 //
 // What is here is plain data and plain sums: the steps, and where the card
 // goes. Each step's `stage` says what the app is showing at that step — how
@@ -17,7 +20,6 @@
 // either way (Next or Back) and look the same.
 
 import { create } from 'zustand'
-import { SHOW_FILL, PAINT_OFFERED } from './catalog.js'
 
 /**
  * The example's answers, in the order the form asks them (BaffleFields). The
@@ -41,6 +43,16 @@ const ALL = BAFFLE_ANSWERS.length
 
 /**
  * The steps, in order.
+ *
+ * TEN CARDS, from the walkthrough review ("Ceiling Configurator — walkthrough
+ * content", its right-hand column, decided with the user as the tour, with
+ * the rest of its wording moved onto the controls as hover help): Welcome, the
+ * eight numbered steps, and You're ready. It was 33, a card for every baffle
+ * question and every corner of the screen; those words are now tooltips where
+ * the thing they describe is (the fields' help, the buttons' titles).
+ *
+ * - `n`: the step's number, 1 to 8, shown as "Step n of 8"; Welcome and the
+ *   last card have none.
  * - `targets`: the parts of the screen a step is about, as selectors — every
  *   one there is lit, as one box; none, the card in the middle.
  * - `place`: where the card goes first, if it fits ('right', 'left',
@@ -56,284 +68,97 @@ export const WALKTHROUGH_STEPS = Object.freeze([
   {
     id: 'welcome',
     stage: { answers: 0 },
-    title: 'A quick tour',
-    body: 'Create an acoustically designed baffle ceiling with UniVicoustic, step by step. Use Next, Back or arrow keys through the tour. Esc exits.',
+    title: 'Welcome — Let’s get started',
+    body: 'Let’s build your acoustic ceiling. Use Next or Back to move, Esc to exit. Your current design is automatically stored for your next visit.',
   },
   {
     id: 'product',
+    n: 1,
     targets: ['[data-product-switcher]'],
     place: 'bottom',
     stage: { answers: 0 },
-    title: 'Choose a product',
-    body: 'Pick Baffles, Clouds, Fly, Pebble or Ceiling Tiles. Each has its own questions. Switching later keeps what’s already on your ceiling. We’ve picked Baffles for the tour.',
+    title: 'Choose product',
+    body: 'Select a ceiling product. (This tour uses Baffles.)',
   },
   {
     id: 'ceiling',
+    n: 2,
     targets: ['[data-tour="ceiling"]'],
     place: 'right',
     stage: { answers: 0 },
-    title: 'Set your ceiling size',
-    body: 'Enter the width and length of your ceiling. You can also drag the arrows on its edges in the 3D view.',
-  },
-  {
-    id: 'form',
-    targets: ['[data-tour="form"]'],
-    place: 'right',
-    stage: { answers: 0 },
-    title: 'Answer a few choices',
-    body: 'Each answer opens the next question with specifications. Reset settings clears everything so you can start over.',
+    title: 'Set your ceiling zone',
+    body: 'Enter the width and length of the area to design. The room size stays the same.',
   },
   {
     id: 'type',
+    n: 3,
     targets: field('Baffle type'),
     place: 'right',
     stage: { answers: 1, field: 'Baffle type' },
-    title: 'Baffle type',
-    body: 'VMT is available in edge band and wood finishes. Blade comes in 44 solid PET colours. Changing type restarts the questions.',
+    title: 'Choose the baffle type',
+    // The review's "VMT Wrap" and "Color Core" are the two types the list
+    // offers, named here as the list names them.
+    body: 'VMT Baffles: Wood Classic prints on all exposed sides. Blade: available in 44 solid PET shades.',
   },
   {
-    id: 'shape',
-    targets: field('Shape'),
-    place: 'right',
-    stage: { answers: 2, field: 'Shape' },
-    title: 'Shape',
-    body: 'Linear baffles are straight. Tapered and Flow are deeper at one end, and can alternate for a mirrored pattern. For the tour, we’re choosing Linear.',
-  },
-  {
-    id: 'thickness',
-    targets: field('Thickness'),
-    place: 'right',
-    stage: { answers: 3, field: 'Thickness' },
-    title: 'Thickness',
-    body: 'VMT comes 20 mm HD or 40 mm PET Wool; the Blade, 12 or 25 mm. We’ll take 20 mm HD.',
-  },
-  {
-    id: 'length',
-    targets: field('Baffle length'),
-    place: 'right',
-    stage: { answers: 4, field: 'Baffle length' },
-    title: 'Baffle length',
-    body: 'Each baffle’s length: 1200, 2400 or 2780 mm. We’ll take 2400.',
-  },
-  {
-    id: 'height',
-    targets: field('Baffle height'),
-    place: 'right',
-    stage: { answers: 4, field: 'Baffle height' },
-    title: 'Baffle height',
-    body: 'How deep each baffle is. The options depend on the length you chose. We’ll pick 200 mm.',
-  },
-  {
-    id: 'direction',
-    targets: field('Direction'),
-    place: 'right',
-    stage: { answers: 5, field: 'Direction' },
-    title: 'Direction',
-    body: 'Choose which way the baffles lie across the ceiling.',
-  },
-  {
-    id: 'fins',
-    targets: field('No. of baffles'),
-    place: 'right',
-    stage: { answers: 5, field: 'No. of baffles' },
-    title: 'No. of baffles',
-    body: 'The number of baffles in one baffle set is 2 to 24 for VMT. We’ll start with 8. A small ceiling may limit this, and tells you if so.',
-  },
-  {
-    id: 'spacing',
-    targets: field('Baffle spacing'),
-    place: 'right',
-    stage: { answers: 6, field: 'Baffle spacing' },
-    title: 'Spacing',
-    body: 'The gap between baffles are considered from edge to edge. Choose 50, 100, 150 or 200 mm, or type your own. We’ll pick 100 mm.',
-  },
-  {
-    id: 'series',
-    targets: field('Series'),
-    place: 'right',
-    stage: { answers: 7, field: 'Series' },
-    title: 'Series',
-    body: 'The finish range: Wood Classic for VMT, Coloured HD PET for Blade. Choosing a series also selects its first colour.',
-  },
-  {
-    id: 'colour',
-    targets: field('Colour'),
-    place: 'right',
-    stage: { answers: ALL, field: 'Colour' },
-    title: 'Colour',
-    body: 'Wood Classic has eight veneers. Hover over a swatch to enlarge it. We’ll pick WD-NC-21.',
-  },
-  {
-    id: 'viewer',
-    targets: ['[data-finish-viewer] [role="dialog"]'],
-    place: 'inside',
-    stage: { answers: ALL, field: 'Colour', viewer: true },
-    title: 'View in detail',
-    body: 'Click any finish to select it.',
-  },
-  {
-    id: 'suspension',
-    targets: field('Suspension height'),
-    place: 'right',
-    stage: { answers: ALL, field: 'Suspension height' },
-    title: 'Hanging height',
-    body: 'Distance from the ceiling slab down to the top of the baffles: 50 to 1200 mm, starting at 300. The field shows the minimum allowed.',
-  },
-  {
-    id: 'product-view',
-    targets: ['[data-build-preview]'],
-    place: 'right',
-    // held out while this step is up (previewHold): out of use it tucks
-    // itself away, and the step was passed over coming back to it
-    stage: { answers: ALL, productView: true },
-    title: 'Product view',
-    // "Preview your run before placing it" as written; a baffle set, as the
-    // baffle section says everywhere ("call it a 'baffle set'")
-    body: 'Preview your baffle set before placing it. Drag to turn it.',
-  },
-  // Only while the Fill buttons are shown (SHOW_FILL): hidden, the step was
-  // always passed over, and the count jumped a number there.
-  ...(SHOW_FILL ? [{
-    id: 'fill',
-    targets: ['[data-steps] [data-fill]'],
+    id: 'options',
+    n: 4,
+    targets: ['[data-tour="form"]'],
     place: 'right',
     stage: { answers: ALL },
-    title: 'Fill the ceiling',
-    body: 'Now that everything is chosen: Fill rest of the ceiling lays baffle sets across the free ceiling; Fill whole ceiling replaces what is there. Undo brings it back.',
-  }] : []),
+    title: 'Complete all the options',
+    body: 'Choose shape, size, spacing, finish and suspension height.',
+  },
   {
     id: 'place',
+    n: 5,
     targets: ['[data-tour="tool"]'],
     place: 'right',
     stage: { answers: ALL, tool: 'place' },
-    title: 'Place a baffle set',
-    body: 'Click anywhere on the ceiling to add a baffle set. Drag to select the area. We’ll place one in the middle.',
-  },
-  {
-    id: 'placed',
-    targets: ['[data-selection-bar]'],
-    place: 'bottom',
-    stage: { answers: ALL, items: true, select: true },
-    title: 'Your baffle set is placed',
-    body: 'It’s selected. Use the bar to Duplicate, Rotate or Delete it. Drag to move it, or nudge it with the arrow keys.',
-  },
-  {
-    id: 'hover',
-    targets: ['[data-edit-chip]'],
-    place: 'bottom',
-    stage: { answers: ALL, items: true, hover: true },
-    title: 'Edit any baffle set',
-    body: 'Hover over a baffle set and click Edit to change its details.',
-  },
-  {
-    id: 'editor',
-    targets: ['[data-edit-modal]'],
-    place: 'right',
-    stage: { answers: ALL, items: true, editor: 'edit' },
-    title: 'The baffle set editor',
-    body: 'Change anything about this baffle set and watch the ceiling update live. Every change can be undone. Drag the header to move the panel.',
-  },
-  {
-    id: 'editor-actions',
-    targets: ['[data-tour="edit-actions"]'],
-    place: 'right',
-    stage: { answers: ALL, items: true, editor: 'edit' },
-    title: 'Rotate, Duplicate, Delete',
-    body: 'Turn it a quarter, copy it alongside, or remove it. A turn that would hit a neighbouring baffle set is blocked, and you’re told why.',
-  },
-  {
-    id: 'edit-finish',
-    targets: ['[data-tour="edit-finish"]'],
-    place: 'right',
-    stage: { answers: ALL, items: true, editor: 'edit' },
-    title: 'Finish',
-    body: 'Change the series and colour for every baffle in this baffle set.',
-  },
-  {
-    id: 'edit-dimensions',
-    targets: ['[data-tour="edit-dimensions"]'],
-    place: 'right',
-    stage: { answers: ALL, items: true, editor: 'edit' },
-    title: 'Size and layout',
-    body: 'Change this baffle set’s type, shape, size, number of baffles, spacing and hanging height. Changes that won’t fit the ceiling are blocked.',
-  },
-  {
-    id: 'schedule',
-    targets: ['[data-edit-modal] [role="tabpanel"]'],
-    place: 'right',
-    stage: { answers: ALL, items: true, editor: 'schedule' },
-    title: 'Schedule / BOM',
-    body: 'The bill of materials (BOM) for this baffle set: items, quantities, baffle count and total baffle length.',
-  },
-  {
-    id: 'done',
-    targets: ['[data-edit-done]'],
-    place: 'bottom',
-    stage: { answers: ALL, items: true, editor: 'edit' },
-    title: 'Done',
-    body: 'Click Done, press Esc, or click an empty part of the ceiling to close the editor.',
-  },
-  {
-    id: 'view-controls',
-    targets: ['[data-view-controls]'],
-    extend: [112, 28, 0, 28],
-    place: 'left',
-    stage: { answers: ALL, items: true },
-    title: 'Move around',
-    // the bucket only while it is there (PAINT_OFFERED)
-    body: PAINT_OFFERED
-      ? 'Drag to turn, scroll to zoom, Space + drag to pan. The cube jumps to any side, Home resets the view, Ortho flattens perspective, and the bucket copies a finish onto other baffle sets. The person icon shows or hides the person for scale.'
-      : 'Drag to turn, scroll to zoom, Space + drag to pan. The cube jumps to any side, Home resets the view, and Ortho flattens perspective. The person icon shows or hides the person for scale.',
-  },
-  {
-    id: 'bom',
-    targets: ['[data-bom-totals]', '[data-bom-show]'],
-    place: 'bottom',
-    stage: { answers: ALL, items: true },
-    title: 'Running totals',
-    body: 'Units, ceiling area, area covered and total baffle length, updated as you build. The full materials list is in each baffle set’s editor and your download.',
-  },
-  {
-    id: 'presets',
-    targets: ['[data-preset-strip]'],
-    place: 'top',
-    stage: { answers: ALL, items: true },
-    title: 'Layouts',
-    body: 'Save as preset stores your design to reuse in one click. Ready-made layouts for a product also appear here.',
-  },
-  {
-    id: 'view-buttons',
-    targets: ['[data-tour="view-buttons"]'],
-    place: 'bottom',
-    stage: { answers: ALL, items: true, select: true },
-    title: 'Measure, Preview, Walls',
-    body: 'Measure draws a dotted box round what is selected, with its length and breadth. Preview is a view-only mode. Walls adds the room around the ceiling.',
+    title: 'Place the baffle set',
+    body: 'Click the ceiling to place your baffle set. Press Esc to finish.',
   },
   {
     id: 'edit',
-    targets: ['[data-undo]', '[data-redo]', '[data-cleanup]', '[data-clear-all]'],
+    n: 6,
+    targets: ['[data-edit-chip]'],
     place: 'bottom',
-    stage: { answers: ALL, items: true },
-    title: 'Undo, tidy, start over',
-    body: 'Undo or redo any change. Arrange lines baffle sets up in even rows. Clear all empties the ceiling, after your confirmation.',
+    stage: { answers: ALL, items: true, hover: true },
+    title: 'Edit',
+    body: 'Hover over a set and select Edit to change, rotate, duplicate or delete it.',
+  },
+  {
+    id: 'bom',
+    n: 7,
+    targets: ['[data-edit-modal] [role="tabpanel"]'],
+    place: 'right',
+    stage: { answers: ALL, items: true, editor: 'schedule' },
+    title: 'Review BOM',
+    body: 'Open Schedule / BOM to check materials, quantities and total baffle length.',
   },
   {
     id: 'keep',
+    n: 8,
     targets: ['[data-save-draft]', '[data-copy-link]', '[data-download]'],
     place: 'bottom',
     stage: { answers: ALL, items: true },
-    title: 'Save, share, download',
-    body: 'Save draft stores it in your account. Copy link gives a link that reopens it. Download gives a to-scale plan with materials list, in your choice of file.',
+    title: 'Save and download',
+    // The review lists "an image, DXF or SketchUp model"; SketchUp is not
+    // offered (SHOW_SKETCHUP), 3ds Max is.
+    body: 'Save your draft, share a link, or download an image, a DXF or a 3ds Max model.',
   },
   {
     id: 'again',
     targets: ['[data-walkthrough]'],
     place: 'bottom',
     stage: { answers: ALL, items: true },
-    title: 'That’s the tour',
-    body: 'Your own design returns exactly as you left it. Restart the tour any time from this button.',
+    title: 'You’re ready',
+    body: 'Replay this tour anytime from Walkthrough. Your own design comes back as you left it.',
   },
 ])
+
+/** How many steps are numbered: "Step n of" this. */
+export const WALKTHROUGH_NUMBERED = WALKTHROUGH_STEPS.filter((x) => x.n).length
 
 /** The card's gap from what it points at, and from the window's edge. */
 export const CARD_GAP = 14

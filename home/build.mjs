@@ -57,8 +57,14 @@
 // as ?uv_ref=, and any query this page was opened with (a campaign's utm_*,
 // a ?dl=). CloudFront normally sends a query on / straight to /wall/ (the
 // site-root function), so that half is the fallback. Only the host is passed:
-// it is all a browser sends another site anyway. The ceiling marker is left
-// alone; the ceiling app has no such tracking.
+// it is all a browser sends another site anyway.
+//
+// AND THE FIRST TOUCH ITSELF, for both apps: the ceiling app keeps where a
+// visitor first came from as the wall app does, in uv_src (one origin, so one
+// localStorage), and a visitor who went on to /ceiling/ from here would
+// otherwise have come from this page. So this page records it, by the same
+// rules (app/src/lib/attribution.js): a campaign always; otherwise only the
+// first visit, from the referrer. Nothing is sent; it is read at a sign-up.
 //
 // Look at it with: node home/preview.mjs (http://localhost:4291/).
 import fs from 'node:fs'
@@ -257,7 +263,8 @@ h1 em { font-style: italic; }
   </div>
 </section>
 <script>
-// Where this visitor came from, handed on to the wall app (see home/build.mjs).
+// Where this visitor came from: handed on to the wall app, and kept for both
+// apps (see home/build.mjs).
 (function () {
   var wall = document.querySelector('a[data-choose="wall"]');
   var add = location.search.slice(1) ? [location.search.slice(1)] : [];
@@ -266,6 +273,22 @@ h1 em { font-style: italic; }
     if (from && from !== location.host) add.push('uv_ref=' + encodeURIComponent(from));
   } catch (e) { /* an unreadable referrer is no referrer */ }
   if (wall && add.length) wall.href = wall.getAttribute('href') + '?' + add.join('&');
+  // The first touch, as both apps keep it (uv_src; see home/build.mjs).
+  try {
+    var q = new URLSearchParams(location.search), camp = q.get('utm_source') || q.get('utm_campaign');
+    if (camp || !localStorage.getItem('uv_src')) {
+      var host = '';
+      try { host = document.referrer ? new URL(document.referrer).hostname : ''; } catch (e) { host = ''; }
+      var own = !host || host === location.hostname;
+      var rec = camp
+        ? { source: q.get('utm_source') || '', medium: q.get('utm_medium') || '', campaign: q.get('utm_campaign') || '', content: q.get('utm_content') || '' }
+        : { source: own ? 'direct' : host.slice(-16) === 'univicoustic.com' ? 'website' : 'referral', medium: own ? 'none' : 'referral', campaign: '', content: '' };
+      rec.landing = location.href.split('#')[0];
+      rec.referrer = document.referrer || '';
+      rec.at = new Date().toISOString();
+      localStorage.setItem('uv_src', JSON.stringify(rec));
+    }
+  } catch (e) { /* no storage, no record */ }
 })();
 </script>
 <script>

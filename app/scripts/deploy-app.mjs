@@ -34,6 +34,19 @@ const dist = path.join(app, 'dist-release')
 const BUCKET = process.env.CEILING_BUCKET || 'univicoustic-ceiling'
 const DISTRIBUTION = process.env.CEILING_DISTRIBUTION_ID || ''
 const ASSET_BASE = '/ceiling/files'
+// ANALYTICS, in the release build and nowhere else (src/lib/analytics): the
+// wall app's events store. Development, the test servers and `npm run share`
+// build without it, so they never send to the live data.
+//
+// TAG MANAGER OFF FOR NOW — "events only", decided with the user and the wall
+// side (28 December 2026). The ceiling's events share the wall's names, so the
+// wall's existing GTM tags would fire for them from day one: wall-worded Brevo
+// follow-ups to ceiling users, ceiling emails into Brevo. Once marketing has
+// added a "uv.app is not ceiling" condition to the wall-only tags, set GTM_ID
+// to the wall's container, 'GTM-MKPS77QV' (public: it is in every page that
+// loads it), and deploy.
+const GTM_ID = ''
+const ANALYTICS = { VITE_ANALYTICS: 'on', ...(GTM_ID ? { VITE_GTM_ID: GTM_ID } : {}) }
 const go = process.argv.includes('--go')
 const say = (s) => console.log(`  [deploy] ${s}`)
 
@@ -46,10 +59,10 @@ const aws = (...args) => run('aws', go ? args : [...args, '--dryrun'])
 
 try {
   // Vite's own script, run by this node: no shell, so nothing to quote.
-  say(`building with VITE_ASSET_BASE=${ASSET_BASE}`)
+  say(`building with VITE_ASSET_BASE=${ASSET_BASE}, analytics on, Tag Manager ${GTM_ID || 'off'}`)
   run(process.execPath, [path.join(app, 'node_modules/vite/bin/vite.js'), 'build', '--outDir', dist, '--emptyOutDir'], {
     cwd: app,
-    env: { ...process.env, VITE_ASSET_BASE: ASSET_BASE },
+    env: { ...process.env, VITE_ASSET_BASE: ASSET_BASE, ...ANALYTICS },
   })
   if (!fs.existsSync(path.join(dist, 'index.html'))) throw new Error('the build wrote no index.html')
 

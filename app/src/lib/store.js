@@ -389,9 +389,9 @@ export function specKey(it) {
   // The group's form is the print series, the face and the grid (TileFields
   // `printOnly gridToo`): where the blocks differ it shows the first one's, and
   // choosing makes them agree, as a baffle group's colour does. The SIZE stays
-  // in the key: a range is not made in every size (Nest and Arte are 600 x 600
-  // only), so a print series chosen for a 600 x 600 block could strip a 600 x
-  // 1200 one of its range.
+  // in the key: a range is not made in every size (Arte is 600 x 600 only),
+  // so a print series chosen for a 600 x 600 block could strip a 600 x 1200
+  // one of its range.
   if (it?.type === 'tiles') return `tiles|${p.size}`
   if (it?.type === 'clouds') return `clouds|${p.shape}|${p.size}`
   // A PRESET IS ITS OWN FORM: its finish is fixed, so it and an ordinary

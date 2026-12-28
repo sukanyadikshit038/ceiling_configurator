@@ -340,23 +340,32 @@ export const PATTERN_THICKNESSES = {}
 /**
  * Where a printed family is made in more than the one square panel.
  *
- * Everything supplied is drawn for a 595 square, and the families are sold as
- * that and nothing else. NONE IS OFFERED AT 600 x 1200 NOW: "remove arte
- * series in ceiling tiles from 600x1200 size". Sculpt (CT6, once Embossed)
- * was the one Arte collection also pressed as a 600 x 1200 board; at 600 x
- * 1200 the Range list now greys Arte out, "600 × 600 only", as it does Nest.
+ * NEST IS, AND NO ARTE COLLECTION: "nest is available in 600x1200 ceiling
+ * tiles as well, all arte tiles are only available in 600x600" (and before
+ * it, "remove arte series in ceiling tiles from 600x1200 size"). At 600 x
+ * 1200 the Range list greys Arte out, "600 × 600 only", and offers Nest.
+ * Sculpt (CT6, once Embossed) was the one Arte collection pressed long.
  *
- * The long panel still works should a family be given it again here — e.g.
- * CT6: ['600x600', '1200x600'] — which this catalogue calls 1200 x 600,
- * because applyTileModels keys every grid file long edge first and carries
- * the other orientation as a quarter turn (Grid_600x1200 and Grid_1200x600
- * are the same panel; a placed tile is turned rather than a different size).
+ * Nest's artwork is supplied as a 595 square, like every family's. On the
+ * long panel it repeats along it at the size it is printed (see
+ * tilePatternTexture), never stretched. Measured before choosing that: the
+ * images do not tile seamlessly (the edges differ about three times as much
+ * as neighbouring pixels), but in wood wool this busy the join is a few cut
+ * fibres, hard to find even close up; mirroring the second copy was worse,
+ * a kaleidoscope down the middle of every tile.
  *
- * Beside the labels and the boards for the same reason: a folder named CT6
+ * The long panel is what this catalogue calls 1200 x 600, because
+ * applyTileModels keys every grid file long edge first and carries the other
+ * orientation as a quarter turn (Grid_600x1200 and Grid_1200x600 are the same
+ * panel; a placed tile is turned rather than a different size).
+ *
+ * Beside the labels and the boards for the same reason: a folder named CT7
  * does not know what shapes it is pressed in, and a family with no entry here
  * is the square alone.
  */
-export const PATTERN_SIZES = {}
+export const PATTERN_SIZES = {
+  CT7: ['600x600', '1200x600'],
+}
 
 // THE ARTE GRID TILES' NAMES, from the catalogue page ("these will be the
 // names for arte grid tiles"): Paisley, Aster, Ornate, Sculpt — CT1, CT5, CT3,

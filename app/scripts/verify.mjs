@@ -4235,7 +4235,7 @@ section("FLOW'S HEIGHT — one profile, 75 at the shorter end and 300 at the lon
   ok('  at most three across, so the one button is a taper\'s size, not a bar',
     /cols=\{Math\.min\(5, Math\.max\(3, widths\.length\)\)\}/.test(bf))
   ok('  and its help says what the two ends are',
-    /p\.shape === 'flow'\s*\? 'How far each fin hangs: 75 mm at its shorter end, 300 mm at its longer end\.'/.test(bf))
+    /p\.shape === 'flow'\s*\? ' A Flow baffle is 75 mm deep at one end and 300 mm at the other\.'/.test(bf))
   ok('the Flow run preset is written at the profile',
     (() => { const fr = PR_FLOW.getPreset('ombre-run').product(S().grid()); return fr.width === '75-300' && reconcile(fr).width === '75-300' })())
 }
@@ -9712,7 +9712,8 @@ section('EDGE TO EDGE ONLY — the centre-to-centre box taken out')
     && /<Stepper\s+value=\{p\.spacing\}/.test(spacingSrc),
     `${(spacingSrc.match(/<Stepper/g) ?? []).length} steppers in SpacingField`)
   ok('  and neither its help nor the ceiling\'s limit speaks of centre to centre',
-    /help="The clear gap between fins, edge to edge\."/.test(spacingSrc)
+    /help="Spacing is the clear gap between baffles, measured edge to edge\. Baffle count and spacing affect the set’s footprint; the ceiling size may limit the count\."/.test(spacingSrc)
+    && !/centre to centre/.test(spacingSrc)
     && /Limited by the ceiling: this baffle set allows up to \{max\} mm edge to edge\./.test(spacingSrc))
 
   // ONE STORED NUMBER.
@@ -9944,7 +9945,7 @@ section('MEASURE ON A SWITCH — off to start with')
     (bar.match(/toggle\('showMeasures'\)/g) ?? []).length === 1
     && /const anySelected = useStore\(\(s\) => s\.selectedIds\.length > 0\)/.test(bar)
     && /active=\{showMeasures && !preview && anySelected\}\s*disabled=\{preview \|\| !anySelected\}/.test(bar)
-    && /'Select one or more models, then Measure: a dotted box round them, with its length and breadth\.'/.test(bar))
+    && /'Select one or more sets, then use Measure to see their overall length and width\.'/.test(bar))
   const share = codeOf(fs.readFileSync('src/lib/share.js', 'utf8'))
   const session = codeOf(fs.readFileSync('src/lib/session.js', 'utf8'))
   ok('a BOX: its top the ceiling, its bottom the lowest thing selected as drawn (not a set\'s invisible pick box), uprights between; dashed',
@@ -9957,8 +9958,8 @@ section('MEASURE ON A SWITCH — off to start with')
     /\{measureLabel\('Length', box\.length\.mm\)\}/.test(mb) && /\{measureLabel\('Breadth', box\.breadth\.mm\)\}/.test(mb)
     && /const along = \(side\) => \(side\.axis === 'x' \? \[midX, y, box\.maxZ\] : \[box\.maxX, y, midZ\]\)/.test(mb)
     && /export const measureLabel = \(side, mm\) => `\$\{side\} \$\{mm\} mm`/.test(mb))
-  ok('  and the tour and the tip say what it is now',
-    /Measure draws a dotted box round what is selected, with its length and breadth\./.test(fs.readFileSync('src/lib/walkthrough.js', 'utf8'))
+  ok('  and its tooltip and the tip say what it is now (the tour, ten cards since the walkthrough review, has no card for it)',
+    /'Select one or more sets, then use Measure to see their overall length and width\.'/.test(bar)
     && /Select one or more models and press Measure: a dotted box round them, with its length and breadth\./.test(fs.readFileSync('src/lib/tips.js', 'utf8')))
   ok('a view flag: not in the share link nor the session', !/showMeasures/.test(share) && !/showMeasures/.test(session))
   reset()
@@ -10371,8 +10372,8 @@ section('PRINTED TILE FAMILIES — CT1, CT2, …')
     // CT6 given it for the length of these checks.
     if (PATTERNS.families.CT6) {
       const PS = (await import('../src/lib/tiles.js')).PATTERN_SIZES
-      ok('Sculpt (once Embossed) is the square alone now: no Arte collection at 600 × 1200',
-        sizesForType('CT6').join(',') === '600x600' && Object.keys(PS).length === 0, sizesForType('CT6').join(','))
+      ok('Sculpt (once Embossed) is the square alone now: no Arte collection at 600 × 1200 — Nest is the one family given the long panel',
+        sizesForType('CT6').join(',') === '600x600' && Object.keys(PS).join() === 'CT7', `${sizesForType('CT6').join(',')} / ${Object.keys(PS).join()}`)
       PS.CT6 = ['600x600', '1200x600']
       try {
         ok('  a family given the long panel is pressed square and long',
@@ -11506,7 +11507,7 @@ section('A PENCIL ON HOVER — and the editor is a modal, not the right panel')
       S().tool === 'select' && S().selectedIds.length === 0)
     const left = fs.readFileSync('src/ui/LeftPanel.jsx', 'utf8')
     // On the button's tooltip now: its description is kept to one line.
-    ok('the Place button says so', /help: 'Click the ceiling to add a set · Esc to leave Place'/.test(left))
+    ok('the Place button says so', /help: 'Click to select the position and add the set\. Each click places another set\. Press Esc to exit Place mode\.'/.test(left))
     // Found testing it: Escape in a number box is meant to put the number
     // back, and it COMMITTED what was typed — its own blur fired before the
     // cleared draft rendered, and read the typed text out of the input.
@@ -12521,7 +12522,7 @@ section('WALLS — the floor, and the walls that face you; the rest a ghost')
     && Math.abs(Math.sin(Math.atan2(1, 0)) - 1) < 1e-9)
 
   // --- the switch ---------------------------------------------------------------------------
-  ok('a Walls button in the top bar toggles it', /onClick=\{\(\) => toggle\('showWalls'\)\}/.test(bar)
+  ok('a Walls button in the top bar toggles it', /onClick=\{\(\) => \{ trackEvent\('view_toggled', \{ view: 'walls', on: !showWalls \}\); toggle\('showWalls'\) \}\}/.test(bar)
     && /aria-pressed=\{showWalls\}/.test(bar) && />\s*◧\s*<\/span>\s*<span className=\{VIEW_WORD\}>Walls<\/span>/.test(fs.readFileSync('src/ui/TopBar.jsx', 'utf8')))
   ok('the scene draws it only when on', /\{showWalls && <CutawayRoom room=\{room\} \/>\}/.test(scene))
   useStore.setState({ showWalls: false })
@@ -12986,7 +12987,7 @@ section('WALLS, AND NOTHING TO EDIT BEHIND IT — the pencil and its room settin
   const walls = bar.slice(wallsAt, bar.indexOf('\nfunction ', wallsAt + 1) > 0 ? bar.indexOf('\nfunction ', wallsAt + 1) : bar.indexOf('export default function TopBar('))
   const top = bar.slice(bar.indexOf('export default function TopBar('))
   ok('Walls is its own control, drawn once in the bar', /function Walls\(\)/.test(bar) && (top.match(/<Walls \/>/g) ?? []).length === 1)
-  ok('it still toggles the room', /onClick=\{\(\) => toggle\('showWalls'\)\}/.test(walls) && /data-walls-toggle/.test(walls)
+  ok('it still toggles the room', /onClick=\{\(\) => \{ trackEvent\('view_toggled', \{ view: 'walls', on: !showWalls \}\); toggle\('showWalls'\) \}\}/.test(walls) && /data-walls-toggle/.test(walls)
     && /aria-pressed=\{showWalls\}/.test(walls))
   ok('no pencil, no panel, nothing of the room to set',
     !/data-walls-edit|data-walls-panel|PencilIcon|createPortal|setOpen|rounded-r-none/.test(walls)
@@ -13822,7 +13823,7 @@ section('3DS MAX — the ceiling in 3D as one binary FBX, for File › Import')
     /const model = sketchupModel\(s\.items, room, setRoots\(scene\)\)/.test(lib) && /const scene = currentPlanScene\(\)/.test(lib)
     && /pictures\.set\(im\.id, await jpegOf\(im\)\)/.test(lib) && /const name = `\$\{base\}-3dsmax\.fbx`/.test(lib))
   ok('  and the tip and the walkthrough name it — and not SketchUp, hidden for now',
-    /or a 3D model for 3ds Max\./.test(code('src/lib/tips.js')) && /Download gives a to-scale plan with materials list, in your choice of file\./.test(code('src/lib/walkthrough.js'))
+    /or a 3D model for 3ds Max\./.test(code('src/lib/tips.js')) && /download an image, a DXF or a 3ds Max model\./.test(code('src/lib/walkthrough.js'))
     && !/SketchUp/.test(code('src/lib/tips.js')) && !/SketchUp/.test(code('src/lib/walkthrough.js')))
 }
 
@@ -13852,7 +13853,7 @@ section('THE TOOL PANEL — PLACE LARGE, SELECT AND DRAG TO SELECT UNDER IT')
     'a description is missing, or the old name is back')
   ok('and nothing on them sends you to a Select button that is not there',
     !/Use Select|Esc for Select|switches to Select/.test(leftSrc)
-    && /help: 'Click the ceiling to add a set · Esc to leave Place'/.test(tools)
+    && /help: 'Click to select the position and add the set\. Each click places another set\. Press Esc to exit Place mode\.'/.test(tools)
     && /Click again to turn the camera by dragging again\./.test(tools))
   ok('and the description is drawn on the button, under its name',
     /\{t\.label\}<\/span>\s*<Fold open=\{!folded\}>\s*(?:\{\}\s*)?<span className=\{`block text-\[11px\][^`]*`\}>\s*\{t\.hint\}/.test(leftSrc))
@@ -13863,7 +13864,7 @@ section('THE TOOL PANEL — PLACE LARGE, SELECT AND DRAG TO SELECT UNDER IT')
     && left.indexOf('<ToolButton') < left.indexOf('others.map('),
     'Place is not the first, large button')
   ok('and Drag to select is smaller, beneath it',
-    /\{others\.map\(\(t\) => \(\s*<ToolButton key=\{t\.value\} t=\{t\} active=\{mode === t\.value\}/.test(left)
+    /\{others\.map\(\(t\) => \(\s*<ToolButton key=\{t\.value\} t=\{t\} active=\{mode === t\.value && canPlaceYet\}/.test(left)
     && /gridTemplateColumns: `repeat\(\$\{others\.length\}, minmax\(0, 1fr\)\)`/.test(left)
     && /big \? 'px-3 py-2\.5' : 'px-2 py-1'/.test(leftSrc)
     && /big \? 'text-\[14px\] font-semibold leading-tight' : 'text-\[12px\] font-medium leading-tight'/.test(leftSrc))
@@ -13888,8 +13889,8 @@ section('THE TOOL PANEL — PLACE LARGE, SELECT AND DRAG TO SELECT UNDER IT')
     /return tool === 'select' && marquee \? 'drag' : tool/.test(leftSrc))
   ok('Drag to select arms the marquee, a second click disarms it, and Place leaves it be',
     /if \(m === 'drag' && mode === 'drag'\) return toggle\('marquee'\)\s*setTool\(m === 'drag' \? 'select' : m\)\s*if \(m === 'drag' && !marquee\) toggle\('marquee'\)/.test(left))
-  ok('Place still waits for the fields',
-    /active=\{mode === 'place'\}\s*disabled=\{!canPlaceYet\}/.test(left))
+  ok('Place still waits for the fields — greyed, and not lit while it does',
+    /active=\{mode === 'place' && canPlaceYet\}\s*disabled=\{!canPlaceYet\}/.test(left))
   ok('and the warning still says what is left to choose — every field, on hover',
     /\{!canPlaceYet && \(/.test(left)
     && /data-place-missing title=\{`Still to choose: \$\{missing\.join\(', '\)\}`\}/.test(left))
@@ -15921,28 +15922,28 @@ section('NOTHING BELOW AN UNANSWERED QUESTION — AND LAYOUT PRESETS WITHOUT ITS
   ok('and everything after it in the form is hidden — at every level, the notes between too',
     /\[data-steps\] :is\(\[data-step-cutoff\], :has\(\[data-step-cutoff\]\)\) ~ \* \{\s*display: none !important;\s*\}/.test(css))
 
-  // UNDER THE FORM: the panels wait for every answer.
+  // UNDER THE FORM: the shortcuts wait for every answer; the Tool panel no
+  // longer does — "dont vanish the place and drag button even if its not
+  // available, just keep it greyed out in that case".
   // (Layout presets is not in the sidebar at all now: see PresetCarousel.)
   const gate = left.indexOf('{canPlaceYet && (')
-  const tail = left.slice(gate)
-  const at = (t) => tail.indexOf(t)
+  const toolAt = left.indexOf('<Panel title="Tool"')
   // (Background left the gate for its own place, just under the ceiling's
   // size: "background color option should show just under the ceiling
   // dimensions")
-  ok('Tool and the shortcuts wait for every answer — in that order; Background just under Ceiling zone, always',
-    gate > left.indexOf('</Steps>')
-    && at('<Panel title="Tool"') > 0 && at('<Empty>') > at('<Panel title="Tool"')
-    && ['<Panel title="Tool"', '<Empty>'].every((t) => left.indexOf(t) > gate)
-    && /<CeilingZone \/>\s*(\{\}\s*)?<BackgroundPanel \/>/.test(left) && left.indexOf('<BackgroundPanel />') < gate
+  ok('the Tool panel is always drawn, after the form; only the shortcuts wait for every answer; Background just under Ceiling zone, always',
+    toolAt > left.indexOf('</Steps>') && gate > toolAt && left.indexOf('<Empty>') > gate
+    && (left.match(/\{canPlaceYet && \(/g) ?? []).length === 1
+    && /<CeilingZone \/>\s*(\{\}\s*)?<BackgroundPanel \/>/.test(left) && left.indexOf('<BackgroundPanel />') < toolAt
     && (left.match(/<BackgroundPanel \/>/g) ?? []).length === 1
     && !/<PresetPanel/.test(left),
-    'one of them is outside the gate, or out of order')
-  ok('nothing else is drawn after the gate',
-    /<\/Empty>\s*<\/div>\s*<\/>\s*\)\}\s*<\/aside>/.test(left))
-  // Place is never shown waiting now, so its note cannot show; kept, as the
-  // panel's own, for when Tool is not behind the gate.
-  ok('the Place note is kept for when Tool is not gated, and the gate is the same test',
-    /const canPlaceYet = missing\.length === 0/.test(left) && /\{!canPlaceYet && \(/.test(left))
+    `tool ${toolAt}, gate ${gate}`)
+  ok('nothing else is drawn after the shortcuts',
+    /<\/Empty>\s*<\/div>\s*\)\}\s*<\/aside>/.test(left))
+  ok('Place and Drag to select both stay, greyed and unlit, until the form is answered — and the note says what is still to choose',
+    /<ToolButton key=\{t\.value\} t=\{t\} active=\{mode === t\.value && canPlaceYet\} disabled=\{!canPlaceYet\} onClick=\{\(\) => pickMode\(t\.value\)\} \/>/.test(left)
+    && /const canPlaceYet = missing\.length === 0/.test(left) && /\{!canPlaceYet && \(\s*<Fold as="div" open>/.test(left)
+    && /disabled=\{disabled\}/.test(leftSrc) && /disabled:opacity-35/.test(codeOf(fs.readFileSync('src/ui/bits.jsx', 'utf8'))))
 
   // LAYOUT PRESETS: the descriptions go, the controls and the replies stay.
   ok('Layout presets shows none of its descriptions',
@@ -16102,7 +16103,7 @@ section('REDO — CTRL+R AND CTRL+SHIFT+Z')
   // The Undo button's tooltip said it; there is a Redo button of its own now.
   ok('and the shortcuts note and the Undo and Redo buttons say so',
     /Ctrl\+Z undo · Ctrl\+R or Ctrl\+Shift\+Z redo/.test(left)
-    && /aria-label="Undo" title="Undo — Ctrl\+Z"/.test(top) && /aria-label="Redo" title="Redo — Ctrl\+R or Ctrl\+Shift\+Z"/.test(top))
+    && /aria-label="Undo" title="Undo reverses changes — Ctrl\+Z"/.test(top) && /aria-label="Redo" title="Redo restores them — Ctrl\+R or Ctrl\+Shift\+Z"/.test(top))
 
   // THE STORE.
   reset()
@@ -16857,7 +16858,7 @@ section('DRAFTS — A CEILING SAVED TO THE ACCOUNT, OPENED AGAIN FROM ITS OWN SC
     /<SaveDraft signedIn=\{!!me\} \/>\s*\{\}\s*<Button variant="outline" className="h-8 px-3" data-copy-link onClick=\{copyLink\}/.test(bar)
     && /data-save-draft/.test(sd))
   ok('  signed out, a press asks for an account and then carries on into the name box',
-    /if \(!signedIn\) return useStore\.getState\(\)\.askSignIn\('save', start\)\s*return start\(\)/.test(sd))
+    /if \(!signedIn\) \{\s*trackWithSnapshot\('save_clicked', \{ result: 'sign_in_needed' \}\)\s*return useStore\.getState\(\)\.askSignIn\('save', start\)\s*\}\s*return start\(\)/.test(sd))
   ok('saved from there and nowhere else — no shortcut',
     (bar.match(/saveDraft\(/g) ?? []).length === 1 && sd.indexOf('saveDraft(') > 0
     && !/drafts\.js/.test(codeOf(fs.readFileSync('src/App.jsx', 'utf8'))))
@@ -17037,7 +17038,7 @@ section('UNDO AND REDO IN THE BAR, AS ICONS')
 
   // THE BUTTONS.
   ok('Undo and Redo side by side, icons, square',
-    /<Button variant="outline" className="h-8 w-8 px-0" data-undo onClick=\{undo\} disabled=\{!canUndo\}\s*aria-label="Undo" title="Undo — Ctrl\+Z">\s*<UndoIcon className="h-4 w-4" \/>\s*<\/Button>\s*<Button variant="outline" className="h-8 w-8 px-0" data-redo onClick=\{redo\} disabled=\{!redoable\}\s*aria-label="Redo" title="Redo — Ctrl\+R or Ctrl\+Shift\+Z">\s*<UndoIcon redo className="h-4 w-4" \/>\s*<\/Button>/.test(top))
+    /<Button variant="outline" className="h-8 w-8 px-0" data-undo onClick=\{undo\} disabled=\{!canUndo\}\s*aria-label="Undo" title="Undo reverses changes — Ctrl\+Z">\s*<UndoIcon className="h-4 w-4" \/>\s*<\/Button>\s*<Button variant="outline" className="h-8 w-8 px-0" data-redo onClick=\{redo\} disabled=\{!redoable\}\s*aria-label="Redo" title="Redo restores them — Ctrl\+R or Ctrl\+Shift\+Z">\s*<UndoIcon redo className="h-4 w-4" \/>\s*<\/Button>/.test(top))
   ok('Redo off whenever it would do nothing', /const redoable = useStore\(canRedo\)/.test(top))
   ok('the word is gone from the bar', !/>\s*Undo\s*</.test(top))
   ok('one arrow, turned for redo', /export function UndoIcon\(\{ redo = false, className = '' \}\)/.test(bitsSrc)
@@ -18526,7 +18527,7 @@ section("THE PEBBLE IN THE FLY'S CLOTH")
         return /<Select\b/.test(box) && !/<Choice\b/.test(box) && /label: 'Choose a series…'/.test(box)
       })
       && /<Field label="Series"[\s\S]{0,400}?<Select/.test(codeOf(fs.readFileSync('src/ui/CloudFields.jsx', 'utf8')))
-      && /<Field label="Series"[\s\S]{0,200}?<Select/.test(codeOf(fs.readFileSync('src/ui/BaffleFields.jsx', 'utf8'))))
+      && /<Field label="Series"[\s\S]{0,400}?<Select/.test(codeOf(fs.readFileSync('src/ui/BaffleFields.jsx', 'utf8'))))
   }
 
   // ---- paint
@@ -18850,7 +18851,7 @@ section('THE CARD IS CALLED "PRODUCT VIEW"')
   ok('  and nothing on it still says Preview',
     !/>\s*Preview\s*</.test(card) && !/"[^"]*\b[Pp]review of the set/.test(card) && !/the preview into the sidebar/.test(card))
   ok('the top bar\'s Preview keeps its name',
-    /onClick=\{\(\) => setPreview\(!preview\)\}[\s\S]{0,400}?>\s*Preview\s*</.test(codeOf(fs.readFileSync('src/ui/TopBar.jsx', 'utf8'))))
+    /onClick=\{\(\) => \{ trackEvent\('view_toggled', \{ view: 'preview', on: !preview \}\); setPreview\(!preview\) \}\}[\s\S]{0,400}?>\s*Preview\s*</.test(codeOf(fs.readFileSync('src/ui/TopBar.jsx', 'utf8'))))
 }
 
 // ---------------------------------------------------------------------------
@@ -26241,8 +26242,9 @@ section('THE PAINT TOOL, HIDDEN: "remove paint functionality"')
   const WT = await import('../src/lib/walkthrough.js')
   const said = [...allTips.map((t) => t.text), ...WT.WALKTHROUGH_STEPS.flatMap((x) => [x.title, x.body])].filter((t) => /paint|bucket/i.test(t))
   ok('nothing sends anyone to it: no tip and no step of the tour says paint or bucket', said.length === 0, JSON.stringify(said))
-  ok('  the tour\'s "Move around" without it; the Fly\'s wing tip without it',
-    WT.WALKTHROUGH_STEPS.find((x) => x.id === 'view-controls')?.body === 'Drag to turn, scroll to zoom, Space + drag to pan. The cube jumps to any side, Home resets the view, and Ortho flattens perspective. The person icon shows or hides the person for scale.'
+  ok('  the view controls\' tooltips without it (the tour has no card for them now); the Fly\'s wing tip without it',
+    !WT.WALKTHROUGH_STEPS.some((x) => x.id === 'view-controls')
+    && !/paint|bucket/i.test([...codeOf(fs.readFileSync('src/three/Scene.jsx', 'utf8')).matchAll(/title=\{?[`'"]([^`'"]*)/g)].map((m) => m[1]).join(' '))
     && allTips.find((t) => t.id === 'f-wings')?.text === 'Once placed, any wing can have its own fabric, in the Fly’s editor.' && !allTips.some((t) => t.id === 'g-paint'))
   const fly = fs.readFileSync('src/ui/FlyFields.jsx', 'utf8')
   const peb = fs.readFileSync('src/ui/PebbleFields.jsx', 'utf8')
@@ -26510,7 +26512,7 @@ section('RESET SETTINGS: THE FORM BACK TO BLANK, THE CEILING KEPT')
   ok('the sidebar: Reset settings in the product panel\'s header, off while nothing is chosen',
     /right=\{\(\s*<button\s*type="button"\s*data-reset-settings\s*disabled=\{blank\}\s*onClick=\{resetSettings\}/.test(lp)
     && /const blank = JSON\.stringify\(brush\.params\) === JSON\.stringify\(emptyParamsFor\(brush\.type\)\)/.test(lp)
-    && /What is on the ceiling stays\./.test(lp))
+    && /Reset settings clears the form, not the sets already placed\./.test(lp))
   ok('  a note with its own Undo, while the form is still the blank it left; the form starts again from the top',
     /const canUndoReset = !!undoReset && undoReset\.type === brush\.type && undoReset\.blank === brush\.params/.test(lp)
     && /\{canUndoReset && \(\s*<div data-reset-settings-note role="status"/.test(lp)
@@ -27040,6 +27042,23 @@ section('EDIT LIKE ISOLATE; THE X × Y BIGGER, NOTHING CUT OFF; QUANTITY AND X �
     && askedArte.category === null && T.tileMissingFields(askedArte).join() === 'VMT Print Series'
     && T.reconcileTile({ ...base, category: 'arte', ttype: null, size: '600x600' }).category === 'arte',
     JSON.stringify([longArte.ttype, longArte.category, askedArte.category]))
+  // "nest is available in 600x1200 ceiling tiles as well, all arte tiles are
+  // only available in 600x600"
+  {
+    const longNest = T.reconcileTile({ ...base, ttype: 'CT7', size: '1200x600', pattern: 'CT7-Oat' })
+    ok('Nest at both sizes: offered at 600 × 1200 as at 600 × 600, its range kept by a 600 × 1200 block, measured as the long panel',
+      T.sizesForType('CT7').join() === '600x600,1200x600' && T.tileRangeMisfit('CT7', { size: '1200x600' }) === null
+      && T.tileCategoryMisfit('CT7', { size: '1200x600' }) === null && T.tileCategoryMisfit('CT7', { size: '600x600' }) === null
+      && T.tileCategoriesOffered().some((c) => c.id === 'CT7')
+      && longNest.ttype === 'CT7' && longNest.category === 'CT7' && longNest.pattern === 'CT7-Oat'
+      && [longNest.tileMm.x, longNest.tileMm.z].sort((a, b) => a - b).join('x') === '595x1195',
+      JSON.stringify([T.sizesForType('CT7'), longNest.ttype, longNest.tileMm]))
+    ok('  and it has a model at 600 × 1200, and its square artwork repeats twice along the long panel rather than stretching',
+      !!T.tileModelFor({ ...base, ttype: 'CT7', size: '1200x600' })
+      && Math.max(1, Math.round(1195 / T.PATTERN_PANEL_MM)) === 2 && Math.max(1, Math.round(595 / T.PATTERN_PANEL_MM)) === 1)
+    ok('  and every Arte collection is still the square alone', T.arteFamiliesOffered().length > 0
+      && T.arteFamiliesOffered().every((t) => T.sizesForType(t.id).join() === '600x600'))
+  }
   // through the store, as the form does it
   reset()
   S().setProduct('tiles')
@@ -27588,21 +27607,28 @@ section('THE WALKTHROUGH — BUILDING A BAFFLE RUN')
   const rd = (f) => codeOf(fs.readFileSync(f, 'utf8')).replace(/\r/g, '')
   const S_ = WT.WALKTHROUGH_STEPS
   const ids = S_.map((x) => x.id)
-  // (33 while the Fill buttons are hidden: their step goes with them — see
-  // THE WALKTHROUGH'S OWN CEILING)
-  ok('33 steps, each named once, each with a title and a few words',
-    S_.length === 33 && new Set(ids).size === 33 && S_.every((x) => x.title && x.body && x.body.length < 320)
-    && ids[0] === 'welcome' && !S_[0].targets && ids.at(-1) === 'again')
-  ok('  in order: the product, the ceiling, the form; every baffle question; the product view, Place; placed, Edit, the editor and its BOM; then the rest',
-    ids.join() === 'welcome,product,ceiling,form,type,shape,thickness,length,height,direction,fins,spacing,series,colour,viewer,suspension,product-view,place,placed,hover,editor,editor-actions,edit-finish,edit-dimensions,schedule,done,view-controls,bom,presets,view-buttons,edit,keep,again')
-  // every question the tour opens is one the baffle form asks
+  // TEN CARDS since the walkthrough review ("Ceiling Configurator —
+  // walkthrough content", its right-hand column, decided with the user):
+  // Welcome, eight numbered steps, You're ready. It was 33.
+  ok('ten cards: Welcome, the review\'s eight numbered steps, You\'re ready — each named once, with a title and a few words',
+    S_.length === 10 && new Set(ids).size === 10 && S_.every((x) => x.title && x.body && x.body.length < 320)
+    && ids[0] === 'welcome' && !S_[0].targets && ids.at(-1) === 'again'
+    && S_.map((x) => x.n ?? 0).join() === '0,1,2,3,4,5,6,7,8,0' && WT.WALKTHROUGH_NUMBERED === 8)
+  ok('  in order: the product, the ceiling zone, the baffle type, all the options, Place, Edit, the BOM, save and download',
+    ids.join() === 'welcome,product,ceiling,type,options,place,edit,bom,keep,again')
+  // the one question the tour opens is the baffle form's own; the rest are
+  // answered together at "Complete all the options", the whole form lit
   const bf = fs.readFileSync('src/ui/BaffleFields.jsx', 'utf8')
   const fields = S_.map((x) => x.stage?.field).filter(Boolean)
-  ok('  every baffle question in the form, each opened at its step and lit',
-    ['Baffle type', 'Shape', 'Thickness', 'Baffle length', 'Baffle height', 'Direction', 'No. of baffles', 'Baffle spacing', 'Series', 'Colour', 'Suspension height']
-      .every((f) => fields.includes(f) && new RegExp(`label=["{]\`?${f}`).test(bf))
-    && S_.filter((x) => x.stage?.field && x.id !== 'viewer').every((x) => x.targets?.[0] === `[data-steps] [data-step="${x.stage.field}"]`),
+  const opts = S_.find((x) => x.id === 'options')
+  ok('  the baffle type opened at its step and lit; every other answer given at "Complete all the options", the form lit',
+    fields.join() === 'Baffle type' && /label="Baffle type"/.test(bf)
+    && S_.find((x) => x.id === 'type').targets[0] === '[data-steps] [data-step="Baffle type"]'
+    && opts.stage.answers === WT.BAFFLE_ANSWERS.length && opts.targets[0] === '[data-tour="form"]',
     fields.join(', '))
+  const wvCard = codeOf(fs.readFileSync('src/ui/Walkthrough.jsx', 'utf8'))
+  ok('  the card counts the numbered steps alone: "Step 3 of 8"; Welcome and the last card say Walkthrough',
+    /\{at\.n \? `Step \$\{at\.n\} of \$\{WALKTHROUGH_NUMBERED\}` : 'Walkthrough'\}/.test(wvCard) && !/Step \{step \+ 1\} of \{total\}/.test(wvCard))
   // every part of the screen a step lights is marked in the app
   const src = ['src/App.jsx', 'src/ui/TopBar.jsx', 'src/ui/LeftPanel.jsx', 'src/ui/ProductSwitcher.jsx', 'src/ui/BuildPreview.jsx', 'src/ui/BomTiles.jsx', 'src/ui/PresetCarousel.jsx', 'src/three/Scene.jsx', 'src/ui/bits.jsx',
     'src/ui/SelectionBar.jsx', 'src/three/EditChip.jsx', 'src/ui/EditModal.jsx', 'src/ui/SetEditor.jsx', 'src/ui/FillButtons.jsx', 'src/ui/FinishViewer.jsx']
@@ -27623,9 +27649,7 @@ section('THE WALKTHROUGH — BUILDING A BAFFLE RUN')
   // ---- the example's answers make a whole run
   ok('the example: VMT, Standard, 20 mm, 2400, Vertical, 100 mm apart, Wood Classic (its first colour, as the form picks it), then WD-NC-21',
     JSON.stringify(WT.BAFFLE_ANSWERS) === JSON.stringify([{ btype: 'vmt' }, { shape: 'standard' }, { thickness: 20 }, { length: 2400 }, { rot: 0 }, { spacing: 100 }, { family: 'wood-classic', colour: 'WD-NC-12' }, { colour: 'WD-NC-21' }]))
-  ok('  and the tour says 20 mm HD where it names VMT\'s thickness, and no 25 mm VMT anywhere in it',
-    /VMT comes 20 mm HD or 40 mm PET Wool; the Blade, 12 or 25 mm\. We’ll take 20 mm HD\./.test(rd('src/lib/walkthrough.js'))
-    && !/25 mm HD|25 mm VMT/.test(rd('src/lib/walkthrough.js')))
+  ok('  and no 25 mm VMT anywhere in the tour', !/25 mm HD|25 mm VMT/.test(rd('src/lib/walkthrough.js')))
 
   // ---- set aside, staged, put back — through the real store
   if (!globalThis.localStorage) {
@@ -27647,17 +27671,21 @@ section('THE WALKTHROUGH — BUILDING A BAFFLE RUN')
   held.push(SES.sessionHeld())
   ok('set aside: the user\'s ceiling, form and history out of the way; the session held',
     STG.isSetAside() && S().items.length === 0 && S().undoStack.length === 0 && held[0] === true)
-  const at = (id) => S_.find((x) => x.id === id).stage
+  // A step's stage by its id, or a stage as such: the cards the tour had
+  // before the review (the height, the series, the run placed and selected,
+  // its editor, the spacing) are still stages the app can be put in.
+  const ALL_ = WT.BAFFLE_ANSWERS.length
+  const at = (id) => (typeof id === 'string' ? S_.find((x) => x.id === id).stage : id)
   const look = () => ({ type: S().brush.type, p: S().brush.params, items: S().items.length, sel: S().selectedIds.length, edit: S().editId, hover: S().hoverId, tool: S().tool })
   STG.stageTo(at('type')); const a1 = look()
-  STG.stageTo(at('height')); const a2 = look()
-  STG.stageTo(at('series')); const a3 = look()
+  STG.stageTo(at({ answers: 4, field: 'Baffle height' })); const a2 = look()
+  STG.stageTo(at({ answers: 7, field: 'Series' })); const a3 = look()
   STG.stageTo(at('place')); const a4 = look()
-  STG.stageTo(at('placed')); const a5 = look(); const demo = S().items[0]?.id
-  STG.stageTo(at('hover')); const a6 = look()
-  STG.stageTo(at('editor')); const a7 = look()
-  STG.stageTo(at('view-controls')); const a8 = look()
-  STG.stageTo(at('spacing')); const a9 = look()
+  STG.stageTo(at({ answers: ALL_, items: true, select: true })); const a5 = look(); const demo = S().items[0]?.id
+  STG.stageTo(at('edit')); const a6 = look()
+  STG.stageTo(at({ answers: ALL_, items: true, editor: 'edit' })); const a7 = look()
+  STG.stageTo(at('keep')); const a8 = look()
+  STG.stageTo(at({ answers: 6, field: 'Baffle spacing' })); const a9 = look()
   ok('  each step\'s stage: a baffle brush answered so far — VMT first; the height picked from the length; the series with its first colour',
     a1.type === 'baffles' && a1.p.btype === 'vmt' && a1.p.shape == null && a1.items === 0
     && a2.p.length === 2400 && a2.p.width === 200 && a2.p.rot == null
@@ -27746,7 +27774,7 @@ section('THE WALKTHROUGH — BUILDING A BAFFLE RUN')
   const tb = rd('src/ui/TopBar.jsx')
   // (and by itself only for a new account — see THE DOOR)
   ok('  a Walkthrough button in the top bar starts it — and nothing else, but a new account\'s first time in',
-    /<WalkthroughButton \/>/.test(tb) && /data-walkthrough\s/.test(tb) && /const start = \(\) => useWalkthrough\.getState\(\)\.start\(\)/.test(tb)
+    /<WalkthroughButton \/>/.test(tb) && /data-walkthrough\s/.test(tb) && /const start = \(\) => \{ trackEvent\('walkthrough_started', \{ auto: false \}\); useWalkthrough\.getState\(\)\.start\(\) \}/.test(tb)
     && ['src/main.jsx', 'src/ui/LeftPanel.jsx', 'src/ui/ProductLanding.jsx', 'src/lib/store.js'].every((f) => !/useWalkthrough|\.start\(\)/.test(rd(f)))
     && (rd('src/App.jsx').match(/useWalkthrough\.getState\(\)\.start\(\)/g) ?? []).length === 1
     && /if \(!tourDueFor\(auth\(\)\.user\?\.id\)\) return undefined/.test(rd('src/App.jsx')))
@@ -27884,7 +27912,7 @@ section('TIPS, NOW AND THEN — GENERAL, AND THE PRODUCT\'S OWN')
   ok('  the test hook in development only', /if \(!import\.meta\.env\?\.DEV\) return undefined\s*window\.__tipsTick = tick/.test(tpu))
   const tb = rd('src/ui/TopBar.jsx')
   ok('the light bulb in the top bar: lit while on, it turns them off and on',
-    /<TipsButton \/>/.test(tb) && /data-tips-toggle/.test(tb) && /aria-pressed=\{on\}/.test(tb) && /onClick=\{\(\) => useTips\.getState\(\)\.setOn\(!on\)\}/.test(tb))
+    /<TipsButton \/>/.test(tb) && /data-tips-toggle/.test(tb) && /aria-pressed=\{on\}/.test(tb) && /onClick=\{\(\) => \{ trackEvent\('tips_toggled', \{ on: !on \}\); useTips\.getState\(\)\.setOn\(!on\) \}\}/.test(tb))
   ok('  and the bar\'s message keeps room: Walkthrough an icon below 1600 px, the message whole on hover',
     /<span className="hidden min-\[1600px\]:inline">Walkthrough<\/span>/.test(tb) && /title=\{msg\} data-bar-msg/.test(tb))
 }
@@ -27950,7 +27978,7 @@ section('THE DOOR: SIGN IN OR SIGN UP TO USE IT; A NEW ACCOUNT SHOWN ROUND')
     !none && mine && !theirs && !WT.tourDueFor('u1') && /if \(out\.created\) markTourDue\(auth\(\)\.user\?\.id\)/.test(box))
   ok('  it starts by itself once the configurator is in front of them — signed in, past the product screen, no box up — and is then no longer due',
     /if \(door \|\| landing \|\| signingIn\) return undefined\s*if \(!tourDueFor\(auth\(\)\.user\?\.id\)\) return undefined/.test(app)
-    && /if \(useWalkthrough\.getState\(\)\.open\) return\s*clearTourDue\(\)\s*useWalkthrough\.getState\(\)\.start\(\)/.test(app)
+    && /if \(useWalkthrough\.getState\(\)\.open\) return\s*clearTourDue\(\)\s*trackEvent\('walkthrough_started', \{ auto: true \}\)\s*useWalkthrough\.getState\(\)\.start\(\)/.test(app)
     && /\}, \[door, landing, signingIn\]\)/.test(app))
 }
 
@@ -28193,7 +28221,7 @@ section('TILE BLOCKS OF ONE SIZE EDITED TOGETHER, WHATEVER THEIR RANGE OR GRID')
   // different sizes: still not one form — a print series is not made in every size
   S().setBrush({ ...woodB, size: '600x600', quantity: 8, cols: 2, rows: 4 })
   const c = S().placeAt(...at(30, 300))
-  ok('  blocks of two sizes are not: a print series is not made in every size (Nest and Arte are 600 × 600 only)',
+  ok('  blocks of two sizes are not: a print series is not made in every size (Arte is 600 × 600 only)',
     !!c && S().sharedSpec([a, c]) === null)
   const gp = codeOf(fs.readFileSync('src/ui/GroupPanel.jsx', 'utf8'))
   ok('  and the panel says it is the size that differs, not "not the same product"',
@@ -28577,7 +28605,9 @@ section('WOOD IN ASCENDING ORDER; MEASURE OFF TO START; ARRANGE, NOT CLEAN UP; A
   const wt = codeOf(fs.readFileSync('src/lib/walkthrough.js', 'utf8'))
   ok('the button says Arrange, and so do its message, the tip and the walkthrough — Clean up nowhere on screen',
     /Arrange\s*<\/Button>/.test(bar) && /`Arranged \$\{each/.test(bar) && !/Clean(ed)? up/.test(bar.replace(/\{\}/g, ''))
-    && /'Arrange lines the sets up in neat rows/.test(tips) && !/Clean up/.test(tips) && /Arrange lines baffle sets up in even rows/.test(wt) && !/Clean up/.test(wt))
+    && /'Arrange lines the sets up in neat rows/.test(tips) && !/Clean up/.test(tips) && !/Clean up/.test(wt)
+    // (the tour has no card for it since the walkthrough review; its tooltip, in the review's words, says Arrange)
+    && /title="Arrange aligns sets into evenly spaced rows and columns/.test(bar))
   const SF = await import('../src/lib/scaleFigure.js')
   const sf = codeOf(fs.readFileSync('src/three/ScaleFigure.jsx', 'utf8'))
   const sc = codeOf(fs.readFileSync('src/three/Scene.jsx', 'utf8'))
@@ -28890,8 +28920,8 @@ section('THE VIEW BUTTONS\' WORDS; NO TILE CHIPS; TILES UNGROUPED BUT DELETED AS
     && /summary=\{p\.count == null \? null : `\$\{p\.count\} \$\{p\.count === 1 \? 'baffle' : 'baffles'\}`\}/.test(bf)
     && /onChange=\{\(count\) => onChange\(\{ count \}\)\}/.test(bf))
   const WT = await import('../src/lib/walkthrough.js')
-  const step = WT.WALKTHROUGH_STEPS.find((x) => x.id === 'fins')
-  ok('  and the tour says so', step?.title === 'No. of baffles' && step.stage.field === 'No. of baffles' && /The number of baffles in one baffle set/.test(step.body))
+  ok('  and its help says so (the tour has no card for it since the walkthrough review)',
+    !WT.WALKTHROUGH_STEPS.some((x) => x.id === 'fins') && /help="How many baffles in this baffle set\. Its footprint grows with it\."/.test(bf))
 }
 
 // ---------------------------------------------------------------------------
@@ -28938,7 +28968,8 @@ section('THE PERSON, ON AND OFF')
     && /data-view-person\s*onClick=\{\(\) => toggle\('showPerson'\)\}\s*aria-pressed=\{on\}/.test(sc)
     && /aria-label=\{on \? 'Hide the person for scale' : 'Show the person for scale'\}/.test(sc)
     && /on\s*\? 'border-accent bg-accent text-on-accent'/.test(sc))
-  ok('  and the tour says so', /The person icon shows or hides the person for scale\./.test(fs.readFileSync('src/lib/walkthrough.js', 'utf8')))
+  // (the tour has no card for the view controls since the walkthrough review)
+  ok('  and its own tooltip says so', /'Show the person for scale \(1700 mm\), on the floor under the ceiling\.'/.test(sc))
 }
 
 // ---------------------------------------------------------------------------
@@ -28998,15 +29029,12 @@ section('THE WALKTHROUGH\'S OWN CEILING; ITS PRODUCT VIEW STEP NOT PASSED OVER')
     && /useStore\.getState\(\)\.showTourCeiling\(\)/.test(codeOf(fs.readFileSync('src/lib/walkthroughStage.js', 'utf8')))
     && /viewHeld: true,\s*\}\)/.test(codeOf(fs.readFileSync('src/lib/walkthroughStage.js', 'utf8')))
     && /const zone = clampZone\(\{ \.\.\.DEFAULT_ZONE, h: roomZone\(getRoom\(roomId\)\)\?\.h \?\? CEILING_LIMITS\.h\.min \}\)/.test(codeOf(fs.readFileSync('src/lib/store.js', 'utf8'))))
-  ok('the product view is held out on its step and let go on the next, so coming back to it does not find it tucked away',
-    held === true && letGo === false && S().previewHold === false
-    && WT.WALKTHROUGH_STEPS.find((x) => x.id === 'product-view')?.stage.productView === true
-    && WT.WALKTHROUGH_STEPS.filter((x) => x.stage?.productView).length === 1)
-  ok('  its Fill step gone while the Fill buttons are, so no step is passed over and no number skipped',
-    !WT.WALKTHROUGH_STEPS.some((x) => x.id === 'fill') && /\.\.\.\(SHOW_FILL \? \[\{\s*id: 'fill'/.test(codeOf(fs.readFileSync('src/lib/walkthrough.js', 'utf8'))))
-  // (the welcome said so until 21 December; its copy since says nothing of it,
-  // and the tour still sets the design aside — the checks above)
-  ok('  and the welcome says how to get through the tour: Next, Back, the arrow keys, Esc', /Use Next, Back or arrow keys through the tour\. Esc exits\./.test(WT.WALKTHROUGH_STEPS[0].body))
+  // (no card of the ten asks for the product view now; a stage still can)
+  ok('the product view can be held out by a step and is let go on the next, so coming back to it does not find it tucked away',
+    held === true && letGo === false && S().previewHold === false)
+  ok('  no Fill card, so no step is passed over and no number skipped', !WT.WALKTHROUGH_STEPS.some((x) => x.id === 'fill'))
+  // (the arrow keys still work; the review's welcome names Next, Back and Esc)
+  ok('  and the welcome says how to get through the tour: Next or Back, Esc', /Use Next or Back to move, Esc to exit\./.test(WT.WALKTHROUGH_STEPS[0].body))
   reset()
 }
 
@@ -29019,37 +29047,55 @@ section('THE REVISED CONTENT — THE TOUR, THE TOOLTIPS, THE TIPS, THE HARDWARE 
   // as it was (Measure's gaps, VMT at 25 mm, the Fill buttons, "Number of
   // fins", "Linear", "from where you left") the line is kept to what the app
   // does now.
+  // SUPERSEDED for the tour and these tooltips by the walkthrough review
+  // ("Ceiling Configurator — walkthrough content", 24 December 2026): the
+  // tour is its ten cards, and its words are the tooltips. The tips, the
+  // hardware note and the View in detail window stay as this document had them.
   const WT = await import('../src/lib/walkthrough.js')
   const by = Object.fromEntries(WT.WALKTHROUGH_STEPS.map((x) => [x.id, x]))
   const titles = {
-    welcome: 'A quick tour', product: 'Choose a product', ceiling: 'Set your ceiling size', form: 'Answer a few choices',
-    type: 'Baffle type', shape: 'Shape', thickness: 'Thickness', length: 'Baffle length', height: 'Baffle height',
-    direction: 'Direction', fins: 'No. of baffles', spacing: 'Spacing', series: 'Series', colour: 'Colour', viewer: 'View in detail',
-    suspension: 'Hanging height', 'product-view': 'Product view', place: 'Place a baffle set', placed: 'Your baffle set is placed',
-    hover: 'Edit any baffle set', editor: 'The baffle set editor', 'editor-actions': 'Rotate, Duplicate, Delete', 'edit-finish': 'Finish',
-    'edit-dimensions': 'Size and layout', schedule: 'Schedule / BOM', done: 'Done', 'view-controls': 'Move around',
-    bom: 'Running totals', presets: 'Layouts', 'view-buttons': 'Measure, Preview, Walls', edit: 'Undo, tidy, start over',
-    keep: 'Save, share, download', again: 'That’s the tour',
+    welcome: 'Welcome — Let’s get started', product: 'Choose product', ceiling: 'Set your ceiling zone', type: 'Choose the baffle type',
+    options: 'Complete all the options', place: 'Place the baffle set', edit: 'Edit', bom: 'Review BOM', keep: 'Save and download', again: 'You’re ready',
   }
   const off = Object.entries(titles).filter(([k, t]) => by[k]?.title !== t)
-  ok('every step titled as the document has it (the product view, not in it, as it was; the count as the field says it)',
+  ok('every card titled as the walkthrough review has it ("Step n:" said by the card\'s count, not the title)',
     off.length === 0 && Object.keys(titles).length === WT.WALKTHROUGH_STEPS.length, JSON.stringify(off))
   ok('  and worded as it has them',
-    by.welcome.body.startsWith('Create an acoustically designed baffle ceiling with UniVicoustic, step by step.') && by.product.body.startsWith('Pick Baffles, Clouds, Fly, Pebble or Ceiling Tiles.')
-    && by.place.body === 'Click anywhere on the ceiling to add a baffle set. Drag to select the area. We’ll place one in the middle.'
-    && by.schedule.body === 'The bill of materials (BOM) for this baffle set: items, quantities, baffle count and total baffle length.'
-    && by.viewer.body === 'Click any finish to select it.' && by.suspension.body.startsWith('Distance from the ceiling slab down to the top of the baffles'))
-  ok('  where the document had the app as it was, the line says what it does now',
-    /Measure draws a dotted box round what is selected, with its length and breadth\. Preview is a view-only mode\. Walls adds the room around the ceiling\./.test(by['view-buttons'].body)
-    && /20 mm HD/.test(by.thickness.body) && !/Fill/.test(by.direction.body) && /number of baffles/.test(by.fins.body)
-    && /Linear/.test(by.shape.body) && !/Standard/.test(by.shape.body) && /from this button\./.test(by.again.body) && !/where you left/.test(by.again.body))
+    by.welcome.body === 'Let’s build your acoustic ceiling. Use Next or Back to move, Esc to exit. Your current design is automatically stored for your next visit.'
+    && by.product.body === 'Select a ceiling product. (This tour uses Baffles.)'
+    && by.ceiling.body === 'Enter the width and length of the area to design. The room size stays the same.'
+    && by.options.body === 'Choose shape, size, spacing, finish and suspension height.'
+    && by.place.body === 'Click the ceiling to place your baffle set. Press Esc to finish.'
+    && by.edit.body === 'Hover over a set and select Edit to change, rotate, duplicate or delete it.'
+    && by.bom.body === 'Open Schedule / BOM to check materials, quantities and total baffle length.')
+  ok('  where the review had the app otherwise, the card says what it is: the types as the list names them, no SketchUp (not offered), the design back as you left it',
+    by.type.body === 'VMT Baffles: Wood Classic prints on all exposed sides. Blade: available in 44 solid PET shades.'
+    && by.keep.body === 'Save your draft, share a link, or download an image, a DXF or a 3ds Max model.'
+    && by.again.body === 'Replay this tour anytime from Walkthrough. Your own design comes back as you left it.')
   const bar = codeOf(fs.readFileSync('src/ui/TopBar.jsx', 'utf8'))
-  ok('the tooltips: Walls, Preview, Arrange, Copy link, Download — Measure\'s kept to the box it draws',
-    /title="Show the room's floor and walls around the ceiling\."/.test(bar) && /title="View-only mode: drag to turn the view\."/.test(bar)
-    && /title="Line up all sets in even rows and columns, centred on the ceiling\. Undo to bring it back\."/.test(bar)
-    && /title="Copy the link for sharing the preview\." aria-label="Copy link"/.test(bar)
-    && /title="Download a to-scale plan with its materials list in multiple formats"/.test(bar)
-    && /'A dotted box round what is selected, with its length and breadth\.'/.test(bar))
+  ok('the tooltips, in the review\'s words: Walls, Preview, Measure, Arrange, Clear all, Save draft, Copy link — Download\'s kept',
+    /title="Walls shows the room around the ceiling\."/.test(bar) && /title="Preview hides the controls, to show the ceiling\. Drag to turn the view\."/.test(bar)
+    && /'Select one or more sets, then use Measure to see their overall length and width\.'/.test(bar)
+    && /title="Arrange aligns sets into evenly spaced rows and columns, centred on the ceiling\. Undo brings them back\."/.test(bar)
+    && /title="Clear all removes the entire layout, after you confirm\."/.test(bar)
+    && /'Save draft stores your design in your account\.'/.test(bar)
+    && /title="Copy link shares a link that reopens this design\." aria-label="Copy link"/.test(bar)
+    && /title="Download a to-scale plan with its materials list in multiple formats"/.test(bar))
+  ok('  the 3D view\'s on Home and Ortho (the column between them lets the pointer through, so a title there would never show); the layouts\', the totals\', the product view\'s, the editor\'s',
+    /title="Home resets the view to eye level\. Drag to rotate, scroll to zoom, Space \+ drag to pan\."/.test(codeOf(fs.readFileSync('src/three/Scene.jsx', 'utf8')))
+    && /'Ortho gives a view without perspective, sizes true at any distance\. Drag to rotate, scroll to zoom, Space \+ drag to pan\.'/.test(codeOf(fs.readFileSync('src/three/Scene.jsx', 'utf8')))
+    && /Choose a ready-made layout, or save your own as a preset\./.test(codeOf(fs.readFileSync('src/ui/PresetCarousel.jsx', 'utf8')))
+    && /title="Show the bill of materials: the overall BOM in the workspace\."/.test(codeOf(fs.readFileSync('src/ui/BomTiles.jsx', 'utf8')))
+    && /title="Review the set: drag within the preview to rotate it; use the arrow to collapse the panel\."/.test(codeOf(fs.readFileSync('src/ui/BuildPreview.jsx', 'utf8')))
+    && /title="Change this set’s finish, dimensions or layout and see updates instantly\./.test(codeOf(fs.readFileSync('src/ui/EditModal.jsx', 'utf8'))))
+  const bfx = codeOf(fs.readFileSync('src/ui/BaffleFields.jsx', 'utf8'))
+  ok('  and the baffle questions\' help: shape, thickness, height, spacing, series (both), suspension',
+    /help="Linear baffles have constant depth; Tapered changes depth from end to end, while Flow undulates\. Alternate mirrored reverses every second baffle\."/.test(bfx)
+    && /help="Thickness options appear after the type and shape are selected\."/.test(bfx)
+    && /help=\{'Baffle height is the depth of each baffle\. Available heights depend on your selected dimensions\.'/.test(bfx)
+    && /Spacing is the clear gap between baffles, measured edge to edge\./.test(bfx)
+    && (bfx.match(/help="Selecting a series automatically selects its first colour\. Hover over a swatch or open View in detail to compare finishes at a larger scale\."/g) ?? []).length === 2
+    && /help="Slab to top of baffle, 50–1200 mm\. The field shows clamp limits\. Hardware is indicative\."/.test(bfx))
   const T = await import('../src/lib/tips.js')
   ok('the two tips: Group and the Fly\'s shades',
     T.GENERAL_TIPS.find((t) => t.id === 'g-marquee')?.text === 'Drag a box around several sets to select them. Click Group to move them as one.'
@@ -29083,8 +29129,8 @@ section('A BAFFLE SET, NOT A RUN — ON SCREEN')
     left.length === 0 && presetWords.length === 0, JSON.stringify([...left, ...presetWords]))
   const WT = await import('../src/lib/walkthrough.js')
   ok('  the tour says baffle set where it said run',
-    WT.WALKTHROUGH_STEPS.find((x) => x.id === 'place')?.title === 'Place a baffle set' && WT.WALKTHROUGH_STEPS.find((x) => x.id === 'editor')?.title === 'The baffle set editor'
-    && WT.WALKTHROUGH_STEPS.find((x) => x.id === 'direction')?.body === 'Choose which way the baffles lie across the ceiling.')
+    WT.WALKTHROUGH_STEPS.find((x) => x.id === 'place')?.title === 'Place the baffle set'
+    && /place your baffle set/.test(WT.WALKTHROUGH_STEPS.find((x) => x.id === 'place')?.body ?? ''))
   ok('  the length of baffle is "Total baffle length" in the totals, the Schedule and the sheet',
     /<Total label="Total baffle length"/.test(codeOf(fs.readFileSync('src/ui/BomTiles.jsx', 'utf8'))) && /<Stat label="Total baffle length"/.test(codeOf(fs.readFileSync('src/ui/Schedule.jsx', 'utf8')))
     && /\['Total baffle length', content\.totals\.run\]/.test(codeOf(fs.readFileSync('src/lib/sheet.js', 'utf8'))))
@@ -29099,25 +29145,23 @@ section('THE TOUR\'S STEPS 1, 6, 12 AND 17 AS WRITTEN; THE STRAIGHT FIN IS "LINE
   const WT = await import('../src/lib/walkthrough.js')
   const steps = WT.WALKTHROUGH_STEPS
   const n = (k) => steps[k - 1]
-  ok('step 1: "A quick tour" — create an acoustically designed baffle ceiling, Next, Back, arrow keys, Esc',
-    n(1).id === 'welcome' && n(1).title === 'A quick tour'
-    && n(1).body === 'Create an acoustically designed baffle ceiling with UniVicoustic, step by step. Use Next, Back or arrow keys through the tour. Esc exits.', n(1).body)
-  ok('step 6: "Shape" — Linear baffles are straight; the tour chooses Linear',
-    n(6).id === 'shape' && n(6).title === 'Shape'
-    && n(6).body === 'Linear baffles are straight. Tapered and Flow are deeper at one end, and can alternate for a mirrored pattern. For the tour, we’re choosing Linear.', n(6).body)
-  ok('step 12: "Spacing" — edge to edge, 50 to 200 mm or your own; 100 mm',
-    n(12).id === 'spacing' && n(12).title === 'Spacing'
-    && n(12).body === 'The gap between baffles are considered from edge to edge. Choose 50, 100, 150 or 200 mm, or type your own. We’ll pick 100 mm.', n(12).body)
-  ok('step 17: "Product view" — preview your baffle set before placing it',
-    n(17).id === 'product-view' && n(17).title === 'Product view' && n(17).body === 'Preview your baffle set before placing it. Drag to turn it.', n(17).body)
+  // SUPERSEDED by the walkthrough review: the tour is ten cards. What steps
+  // 6, 12 and 17 were for is now the help on Shape and Spacing and the
+  // product view's tooltip, in the review's words; "Linear" stays.
+  ok('step 1 is the review\'s welcome', n(1).id === 'welcome' && n(1).title === 'Welcome — Let’s get started', n(1).title)
+  const bfs = codeOf(fs.readFileSync('src/ui/BaffleFields.jsx', 'utf8'))
+  ok('what steps 6, 12 and 17 said is said where the thing is: Shape\'s help (Linear), Spacing\'s help (edge to edge), the product view\'s tooltip',
+    /help="Linear baffles have constant depth;/.test(bfs) && /Spacing is the clear gap between baffles, measured edge to edge\./.test(bfs)
+    && /title="Review the set: drag within the preview to rotate it;/.test(codeOf(fs.readFileSync('src/ui/BuildPreview.jsx', 'utf8')))
+    && !steps.some((x) => ['shape', 'spacing', 'product-view'].includes(x.id)))
   const C = await import('../src/lib/catalog.js')
   const types = Object.values(C.BAFFLE_TYPES ?? {}).filter((t) => t.shapes?.standard)
   ok('the straight fin\'s button reads Linear on every baffle type that has it, its key still "standard"',
     types.length >= 2 && types.every((t) => t.shapes.standard.label === 'Linear') && !types.some((t) => Object.values(t.shapes).some((s) => s.label === 'Standard')),
     JSON.stringify(types.map((t) => t.shapes.standard.label)))
-  ok('  and the form\'s help says Linear', /help="Linear — constant depth\./.test(fs.readFileSync('src/ui/BaffleFields.jsx', 'utf8')))
+  ok('  and the form\'s help says Linear (in the walkthrough review\'s words)', /help="Linear baffles have constant depth;/.test(fs.readFileSync('src/ui/BaffleFields.jsx', 'utf8')))
   const wt = codeOf(fs.readFileSync('src/lib/walkthrough.js', 'utf8'))
-  ok('  the tour still picks it (by its key) and 100 mm, as steps 6 and 12 say', /\{ shape: 'standard' \}/.test(wt) && /\{ spacing: 100 \}/.test(wt))
+  ok('  the tour still picks it (by its key) and 100 mm for its example', /\{ shape: 'standard' \}/.test(wt) && /\{ spacing: 100 \}/.test(wt))
 }
 
 // ---------------------------------------------------------------------------
@@ -29130,12 +29174,13 @@ section('THE TOUR SAYS BAFFLE, NEVER FIN')
   const said = WT.WALKTHROUGH_STEPS.flatMap((x) => [x.title, x.body]).filter((t) => /\bfins?\b|\bfin[’']s\b/i.test(t))
   ok('no step\'s title or text says fin or fins', said.length === 0, JSON.stringify(said))
   const by = Object.fromEntries(WT.WALKTHROUGH_STEPS.map((x) => [x.id, x]))
-  ok('  each line that said it says baffle in its place',
-    by.length.body === 'Each baffle’s length: 1200, 2400 or 2780 mm. We’ll take 2400.'
-    && by.height.body.startsWith('How deep each baffle is.')
-    && by['edit-finish'].body === 'Change the series and colour for every baffle in this baffle set.'
-    && by['edit-dimensions'].body.startsWith('Change this baffle set’s type, shape, size, number of baffles, spacing and hanging height.'),
-    JSON.stringify([by.length.body, by.height.body, by['edit-finish'].body, by['edit-dimensions'].body]))
+  // (the tour is ten cards since the walkthrough review; the help its words
+  // moved into says baffle too)
+  const bfh = [...codeOf(fs.readFileSync('src/ui/BaffleFields.jsx', 'utf8')).matchAll(/help=\{?'([^']*)'|help="([^"]*)"/g)].map((m) => m[1] ?? m[2])
+    .filter((t) => /^(Linear baffles|Spacing is|Baffle height is|Slab to top|Selecting a series|Thickness options)/.test(t))
+  ok('  and the fields\' help that took the tour\'s words says baffle, never fin',
+    bfh.length >= 6 && bfh.every((t) => !/\bfins?\b/i.test(t)) && Object.keys(by).every((k) => !/\bfins?\b/i.test(by[k].title + by[k].body)),
+    JSON.stringify(bfh))
 }
 
 // ---------------------------------------------------------------------------
@@ -29151,11 +29196,278 @@ section('NO PASSWORD — SIGN IN AND SIGN UP WITH THE EMAIL ALONE')
   ok('the box asks for an email and nothing else: no password field, no minimum, one input',
     !/type="password"/.test(box) && !/MIN_PASSWORD/.test(box) && !/setPassword/.test(box)
     && (box.match(/<input/g) ?? []).length === 1 && /type="email" autoComplete="email" required autoFocus/.test(box))
-  ok('  and sends only it, both ways', /export async function signUp\(email\) \{/.test(client) && /export async function logIn\(email\) \{/.test(client)
-    && (client.match(/body: \{ email \}/g) ?? []).length === 2 && !/password/.test(client))
+  ok('  and sends only it, both ways — with, on a sign-up, where the browser first came from (ANALYTICS)', /export async function signUp\(email\) \{/.test(client) && /export async function logIn\(email\) \{/.test(client)
+    && /body: \{ email, signup_source: getSource\(\) \?\? undefined \}/.test(client) && (client.match(/body: \{ email \}/g) ?? []).length === 1
+    && !/password/.test(client))
   ok('  a new account has the walkthrough due; an address that had one does not', /if \(out\.created\) markTourDue/.test(box)
     && /return \{ ok: true, created: out\.created === true \}/.test(client) && /send\(res, 200, \{ user: out\.user, created: out\.created \}/.test(server))
   ok('  the server\'s rules read no password, and hash none', !/password\b(?!: '')/.test(rules.replace(/password: ''/g, '')) && !/passwords\.mjs/.test(rules))
+}
+
+// ---------------------------------------------------------------------------
+section('ANALYTICS, THE WALL APP\'S WAY')
+{
+  // Asked for: "we also have to add the analytics like in wall configurator",
+  // with the wall side's hand-off (ANALYTICS_HANDOFF_FOR_CEILING.md). Decided
+  // with the user: the wall's events store; its consent, visitor and
+  // first-touch keys shared; its Tag Manager container; the sign-up source kept
+  // on the account.
+  const rd = (f) => codeOf(fs.readFileSync(f, 'utf8'))
+  const an = rd('src/lib/analytics.js')
+  const tr = rd('src/lib/tracking.js')
+  const at = rd('src/lib/attribution.js')
+  const au = rd('src/lib/auth.js')
+  const mainSrc = rd('src/main.jsx')
+  const ban = rd('src/ui/ConsentBanner.jsx')
+  const appSrc = rd('src/App.jsx')
+  const bar = rd('src/ui/TopBar.jsx')
+  const dep = rd('scripts/deploy-app.mjs')
+
+  // --- the pipeline: the wall's, line for line where it matters -------------------
+  ok('the wall app\'s keys, shared on purpose: consent, visitor, session; a session ends after 30 idle minutes',
+    /const CONSENT_KEY = 'uv_analytics_consent'/.test(an) && /const ANON_ID_KEY = 'uv_anon_id'/.test(an)
+    && /const SESSION_ID_KEY = 'uv_session_id'/.test(an) && /const SESSION_TS_KEY = 'uv_session_ts'/.test(an)
+    && /const SESSION_IDLE_MS = 30 \* 60 \* 1000/.test(an) && /if \(!id \|\| now - last > SESSION_IDLE_MS\) \{ id = uuid\(\); safeSet\(SESSION_ID_KEY, id\) \}/.test(an))
+  ok('  sent to the wall\'s store, api.univicoustic.com/api/events, unless a build points it elsewhere',
+    /const ENDPOINT = ENV\.VITE_EVENTS_URL \|\| 'https:\/\/api\.univicoustic\.com\/api\/events'/.test(an))
+  ok('  batched as the wall\'s are: every 10 s, at 20, on hide and on leaving; at most 200 held, the oldest dropped',
+    /const FLUSH_INTERVAL_MS = 10_000/.test(an) && /const FLUSH_BATCH_SIZE = 20/.test(an) && /const MAX_BUFFER = 200/.test(an)
+    && /if \(buffer\.length >= MAX_BUFFER\) buffer\.shift\(\)/.test(an)
+    && /document\.addEventListener\('visibilitychange', \(\) => \{ if \(document\.visibilityState === 'hidden'\) flushNow\(\) \}\)/.test(an)
+    && /window\.addEventListener\('pagehide', flushNow\)/.test(an))
+  ok('  strict opt-in: nothing goes without "granted"; Decline throws away what waited; Accept sends it at once and tells Tag Manager',
+    /if \(!initialized \|\| !hasGrantedConsent\(\) \|\| !buffer\.length\) return/.test(an)
+    && /else if \(!granted\) buffer = \[\]/.test(an) && /if \(granted && initialized\) scheduleFlush\(\)/.test(an)
+    && /window\.dataLayer\.push\(\{ event: 'uv_consent_granted' \}\)/.test(an))
+  ok('  NO BEACON, unlike the wall: every batch, the last one too, a keepalive fetch with no cookies — on the preflight the batches before it left; a failed one goes back to the front',
+    !/sendBeacon\(/.test(an) && /export function flushNow\(\) \{ flush\(\{ leaving: true \}\) \}/.test(an)
+    && /keepalive,\s*credentials: 'omit',/.test(an)
+    && (an.match(/buffer = events\.concat\(buffer\)\.slice\(-MAX_BUFFER\)/g) ?? []).length === 3)
+  ok('  within the 64 KB a request may carry past its page: a page staying sends a bigger batch as an ordinary request, one going sends the newest that fit',
+    /export const KEEPALIVE_MAX = 60 \* 1024/.test(an)
+    && /if \(bytes\(payload\) > KEEPALIVE_MAX\) \{\s*if \(!leaving\) keepalive = false\s*else \{\s*while \(events\.length > 1 && bytes\(payload\) > KEEPALIVE_MAX\) \{\s*events = events\.slice\(Math\.ceil\(events\.length \/ 4\)\)/.test(an))
+  ok('  each event the wall\'s row — name, anon_id, session_id, user_id, properties, url, client_ts — and app "ceiling" at the top and in its properties',
+    /event_name: eventName,\s*app: APP,\s*anon_id: getAnonId\(\),\s*session_id: getSessionId\(\),\s*user_id: userId \|\| undefined,\s*properties: props,\s*url: window\.location\.href,\s*client_ts: Date\.now\(\),/.test(an)
+    && /const props = \{ app: APP, \.\.\.\(properties \|\| \{\}\) \}/.test(an) && /export const APP = 'ceiling'/.test(an))
+  ok('  the same Tag Manager push: { event, uv, _clear: true }, whatever the consent (its own triggers wait for it)',
+    /window\.dataLayer\.push\(\{ event: eventName, uv: props, _clear: true \}\)/.test(an) && /pushToDataLayer\(eventName, props\)\s*if \(buffer\.length >= MAX_BUFFER\)/.test(an))
+  ok('  a ceiling account\'s id is "ceiling:<id>" — two account databases, one store',
+    /export const userKey = \(id\) => `\$\{APP\}:\$\{id\}`/.test(an) && /const key = userKey\(id\)\s*userId = key/.test(an))
+  ok('  user_identified once per page for the same account and traits, with the email; signing out forgets it and starts a new session',
+    /if \(lastIdentified === sig\) return/.test(an) && /track\('user_identified', \{\s*email: traits\.email \|\| null,\s*user_id: key,/.test(an)
+    && /export function resetAnalytics\(\) \{\s*userId = null\s*lastIdentified = null\s*safeRemove\(SESSION_ID_KEY\)\s*safeRemove\(SESSION_TS_KEY\)/.test(an))
+  ok('  never breaks the app: every way in wrapped', /export function track\([^)]*\) \{\s*if \(!initialized \|\| !eventName\) return\s*try \{/.test(an)
+    && /function pushToDataLayer[\s\S]*?catch \{/.test(an) && /export function startTracking[\s\S]*?try \{/.test(tr))
+
+  // --- on only in the release build ----------------------------------------------------
+  ok('OFF unless the release build turns it on: VITE_ANALYTICS=on, set by npm run deploy and by nothing else',
+    /const ON = ENV\.VITE_ANALYTICS === 'on'/.test(an) && /if \(initialized \|\| !ON\) return/.test(an)
+    && /const ANALYTICS = \{ VITE_ANALYTICS: 'on', \.\.\.\(GTM_ID \? \{ VITE_GTM_ID: GTM_ID \} : \{\}\) \}/.test(dep)
+    && /env: \{ \.\.\.process\.env, VITE_ASSET_BASE: ASSET_BASE, \.\.\.ANALYTICS \}/.test(dep)
+    && ['vite.config.js', 'package.json', 'scripts/share.mjs', 'scripts/dev-all.mjs'].every((f) => !fs.existsSync(f) || !/VITE_ANALYTICS|VITE_GTM_ID/.test(fs.readFileSync(f, 'utf8')))
+    && !fs.readdirSync('.').some((f) => /^\.env/.test(f) && /VITE_ANALYTICS|VITE_GTM_ID/.test(fs.readFileSync(f, 'utf8'))))
+  // "events only" for now (28 December 2026): no container until marketing
+  // has kept the wall's tags off ceiling events
+  ok('  Tag Manager OFF in the release for now — events only — and, when a container is named, loaded only then, its id checked before it goes in a URL',
+    /const GTM_ID = ''/.test(dep) &&
+    /if \(!ON \|\| !id \|\| !\/\^GTM-\[A-Z0-9\]\+\$\/\.test\(id\)\) return false/.test(an)
+    && /s\.src = `https:\/\/www\.googletagmanager\.com\/gtm\.js\?id=\$\{id\}`/.test(an))
+  {
+    // In Node (no import.meta.env) it is simply off: tracked events go nowhere.
+    const A = await import('../src/lib/analytics.js')
+    A.initAnalytics()
+    A.track('anything', { a: 1 })
+    ok('  in Node, as off as in development: nothing kept, nothing pushed', A.analyticsOn() === false && typeof globalThis.dataLayer === 'undefined')
+  }
+
+  // --- the start, and the banner --------------------------------------------------------
+  ok('at start: where the visitor came from read off the address first, then analytics, then Tag Manager — before anything renders',
+    /captureSource\(\)\s*initAnalytics\(\)\s*loadTagManager\(\)/.test(mainSrc)
+    && mainSrc.indexOf('captureSource()') < mainSrc.indexOf('async function boot()'))
+  ok('  the ceiling\'s own events once the ceiling is what it will be — after the restore, before the first paint',
+    /keepSession\(useStore\)\s*startTracking\(\{ openedFrom \}\)/.test(mainSrc)
+    && mainSrc.indexOf('startTracking({ openedFrom })') < mainSrc.indexOf('root.render(<React.StrictMode><App'))
+  ok('the banner: the wall app\'s words (legal\'s), its privacy policy, Decline and Accept all; the × is Decline',
+    /We use cookies for analytics\./.test(ban) && /We use cookies to improve the Configurator and, if you&apos;re signed in, to personalise our emails\./.test(ban)
+    && /export const PRIVACY_POLICY_URL = 'https:\/\/apac-middleeast\.univicoustic\.com\/privacy-policy'/.test(ban)
+    && /data-consent-decline onClick=\{\(\) => setConsent\(false\)\}/.test(ban) && /data-consent-accept onClick=\{\(\) => setConsent\(true\)\}/.test(ban)
+    && /data-consent-close aria-label="Close the cookie banner" onClick=\{\(\) => setConsent\(false\)\}/.test(ban))
+  ok('  up only while unanswered, only where analytics is on; over everything, the sign-in box too, and not in the way',
+    /useState\(\(\) => analyticsOn\(\) && !hasDecidedConsent\(\)\)/.test(ban) && /onConsentChange\(/.test(ban)
+    && /fixed bottom-4 left-1\/2 z-\[100\]/.test(ban) && !/inset-0/.test(ban)
+    && /<Walkthrough \/>\s*(\{\}\s*)?<ConsentBanner \/>\s*<\/div>/.test(appSrc))
+  ok('  an answer in another tab (the wall app\'s, say) is seen here', /if \(e\.key === CONSENT_KEY\) handler\(getConsent\(\)\)/.test(an))
+
+  // --- the account ------------------------------------------------------------------------
+  ok('signed in — at sign-in, at sign-up, or found at start — identified, with where the ACCOUNT came from',
+    /const known = \(user\) => identify\(user\.id, \{\s*email: user\.email, signup_source: user\.signup_source, signup_campaign: user\.signup_campaign,\s*\}\)/.test(au)
+    && /if \(state\.user\) known\(state\.user\)/.test(au) && /set\(\{ status: 'in', user: out\.user \}\)\s*known\(out\.user\)/.test(au))
+  ok('  user_registered only for a new account, user_logged_in otherwise — whichever form it came from',
+    /if \(out\.created === true\) \{\s*track\('user_registered', \{\s*method: 'email_only', signup_source: out\.user\.signup_source, signup_campaign: out\.user\.signup_campaign,\s*\}\)\s*\} else track\('user_logged_in', \{ method: 'email_only' \}\)/.test(au))
+  ok('  user_logged_out while still signed in, then anonymous',
+    /export async function logOut\(\) \{\s*track\('user_logged_out'\)\s*resetAnalytics\(\)\s*try \{ await call\('logout'/.test(au))
+
+  // --- the ceiling's events -------------------------------------------------------------------
+  const EVENTS = ['configurator_loaded', 'product_selected', 'product_dwell', 'preview_rendered', 'saved_list_opened',
+    'configuration_abandoned', 'download_clicked', 'link_copied', 'save_clicked', 'tech_specs_viewed', 'reset_clicked',
+    'view_toggled', 'walkthrough_started', 'tips_toggled', 'preset_applied', 'draft_opened']
+  const everywhere = ['src/lib/tracking.js', 'src/ui/TopBar.jsx', 'src/ui/PresetCarousel.jsx', 'src/ui/DraftsScreen.jsx', 'src/App.jsx'].map(rd).join('\n')
+  const missing = EVENTS.filter((e) => !new RegExp(`'${e}'`).test(everywhere))
+  ok('every event in the catalogue is fired somewhere — the wall\'s names where the meaning is the same', missing.length === 0, missing.join(', '))
+  ok('  the wall\'s outcome events carry the snapshot: save, download, technical sheet, reset, first sets, leaving',
+    /trackWithSnapshot\('save_clicked', \{ result: out\.ok \? 'saved' : 'failed' \}\)/.test(bar)
+    && /trackWithSnapshot\('save_clicked', \{ result: 'sign_in_needed' \}\)/.test(bar)
+    && (bar.match(/trackWithSnapshot\('tech_specs_viewed', \{ sheet: s\.id, sheet_name: s\.label \}\)/g) ?? []).length === 2
+    && /trackWithSnapshot\('reset_clicked'\); clear\(\)/.test(bar) && /setBusy\(true\)\s*trackDownload\(format\)/.test(bar)
+    && /track\('download_clicked', \{ \.\.\.shot, format, config_url \}\)/.test(tr)
+    && /track\('preview_rendered', snapshot\(s\)\)/.test(tr)
+    && /track\('configuration_abandoned', \{ \.\.\.shot, config_complete: shot\.sets > 0 \}\)/.test(tr))
+  {
+    const pc = rd('src/ui/PresetCarousel.jsx'), ds = rd('src/ui/DraftsScreen.jsx')
+    ok('  preset_applied from both ways a layout goes on — a preset, a saved layout — with the mode read BEFORE it is placed',
+      /const mode = add \? 'add' : useStore\.getState\(\)\.items\.length \? 'replace' : 'new'\s*const \{ placed, skipped \} = applyPreset\(k, \{ add \}\)\s*trackEvent\('preset_applied', \{ preset: k, preset_name: p\.label, kind: 'preset', product, mode, placed, skipped \}\)/.test(pc)
+      && /const mode = useStore\.getState\(\)\.items\.length \? 'replace' : 'new'\s*const \{ placed, skipped \} = applyLayout\(id\)[\s\S]{0,80}?trackEvent\('preset_applied', \{ preset: id, preset_name: l\?\.name \?\? null, kind: 'saved', product, mode, placed, skipped \}\)/.test(pc))
+    ok('  draft_opened once a draft is on the ceiling, not before', /useStore\.getState\(\)\.openDraft\(out\.draft\)\s*markOpened\(useStore\.getState\(\)\.toJSON\(\)\)\s*trackEvent\('draft_opened', \{ sets: loaded, dropped \}\)/.test(ds))
+    ok('  the view buttons and the light bulb say what they turn to', /trackEvent\('view_toggled', \{ view: 'walls', on: !showWalls \}\); toggle\('showWalls'\)/.test(bar)
+      && /trackEvent\('view_toggled', \{ view: 'measure', on: !showMeasures \}\); toggle\('showMeasures'\)/.test(bar)
+      && /trackEvent\('view_toggled', \{ view: 'preview', on: !preview \}\); setPreview\(!preview\)/.test(bar)
+      && /const url = linkFor\(await encodeConfig\(toJSON\(\)\)\)\s*trackLinkCopied\(url\)/.test(bar))
+  }
+  ok('  preview_rendered as the ceiling goes from nothing to something, not on every edit after',
+    /if \(!was\.items\?\.length && s\.items\?\.length\) track\('preview_rendered'/.test(tr))
+  ok('  product_dwell, the wall\'s category_dwell: the clock runs only with the configurator in front — the tab visible, signed in, no product screen — and under 1 s is not a visit',
+    /export const DWELL_MIN_MS = 1000/.test(tr) && /return document\.visibilityState === 'visible' && auth\(\)\.status === 'in' && !s\.landing/.test(tr)
+    && /if \(product && total >= DWELL_MIN_MS\)/.test(tr) && /subscribeAuth\(tick\)/.test(tr) && /document\.addEventListener\('visibilitychange', tick\)/.test(tr))
+  ok('  leaving: once, on beforeunload or pagehide, then sent at once; the abandoned ceiling only for somebody who reached it',
+    /if \(left\) return\s*left = true/.test(tr) && /window\.addEventListener\('beforeunload', leave\)/.test(tr) && /window\.addEventListener\('pagehide', leave\)/.test(tr)
+    && /if \(auth\(\)\.status === 'in'\) \{/.test(tr) && /\}\s*flushNow\(\)\s*\}/.test(tr))
+  ok('  the follow-up link: config_url, the link that reopens the ceiling — none past the link budget',
+    /return url\.length <= URL_BUDGET \? url : null/.test(tr))
+  {
+    const T = await import('../src/lib/tracking.js')
+    S().clear()
+    S().setCeiling({ w: 9, l: 8 })
+    S().setProduct('clouds')
+    S().applyPreset('cloud-green-hive')
+    const shot = T.snapshot()
+    ok('the snapshot, off the store: product, sets, units, the zone in mm, coverage, the codes and the materials list',
+      shot.product === 'clouds' && shot.product_name === 'Clouds' && shot.sets === S().items.length && shot.sets > 0 && shot.units > 0
+      && shot.ceiling_w_mm === 9000 && shot.ceiling_l_mm === 8000 && shot.ceiling_h_mm > 0 && shot.coverage_pct > 0 && shot.run_m === null
+      && shot.codes.length > 0 && shot.lines.every((l) => l.item && l.qty > 0) && shot.lines.reduce((n, l) => n + l.qty, 0) === shot.units
+      && JSON.stringify(shot.products) === '["clouds"]', JSON.stringify(shot).slice(0, 300))
+    ok('  at most 20 lines and codes, whatever the ceiling', T.SNAPSHOT_CAP === 20 && /\.slice\(0, SNAPSHOT_CAP\)/.test(tr) && /rows\.slice\(0, SNAPSHOT_CAP\)/.test(tr))
+    const url = await T.configUrl()
+    ok('  and config_url here is null — no window to build it on — rather than a throw', url === null || typeof url === 'string')
+    S().clear()
+  }
+
+  // --- where a visitor first came from ---------------------------------------------------
+  {
+    const At = await import('../src/lib/attribution.js')
+    const keep = new Map()
+    const stand = { getItem: (k) => (keep.has(k) ? keep.get(k) : null), setItem: (k, v) => keep.set(k, String(v)) }
+    const visit = (href, referrer = '') => {
+      const u = new URL(href)
+      globalThis.window = { location: { href, search: u.search, hostname: u.hostname } }
+      globalThis.document = { referrer }
+      globalThis.localStorage = stand
+      At.captureSource()
+      return At.getSource()
+    }
+    const SITE = 'https://configurator.univicoustic.com/ceiling/'
+    const a = visit(`${SITE}?utm_source=mail&utm_medium=email&utm_campaign=spring#c=abc`, 'https://mail.example/')
+    ok('first touch: a campaign link\'s utm_*, the page without its fragment (a fragment here is a shared ceiling)',
+      a.source === 'mail' && a.medium === 'email' && a.campaign === 'spring' && a.content === ''
+      && a.landing === `${SITE}?utm_source=mail&utm_medium=email&utm_campaign=spring` && a.referrer === 'https://mail.example/' && !!a.at, JSON.stringify(a))
+    const b = visit(SITE, 'https://www.google.com/')
+    ok('  a later visit does not replace it', b.source === 'mail')
+    const c = visit(`${SITE}?utm_campaign=autumn`)
+    ok('  a campaign always does', c.campaign === 'autumn' && c.source === '')
+    keep.clear()
+    ok('  no campaign: another site is a referral, any univicoustic.com a website, none or this site direct',
+      visit(SITE, 'https://www.google.com/x').source === 'referral' && (keep.clear(), visit(SITE, 'https://www.univicoustic.com/a')).source === 'website'
+      && (keep.clear(), visit(SITE, `${SITE}x`)).source === 'direct' && (keep.clear(), visit(SITE)).medium === 'none')
+    keep.set('uv_src', JSON.stringify({ source: 'x'.repeat(900), landing: 'y'.repeat(700), at: 'now' }))
+    const long = At.getSource()
+    ok('  each value cut to 500 as it is read, so a sign-up never outgrows what the API takes', long.source.length === 500 && long.landing.length === 500 && long.at === 'now')
+    keep.set('uv_src', '{broken')
+    ok('  a broken record is no record, not a throw', At.getSource() === null)
+    delete globalThis.window; delete globalThis.document; delete globalThis.localStorage
+  }
+  ok('  the sign-up sends it; the same key as the wall\'s', /const SRC_KEY = 'uv_src'/.test(at)
+    && /body: \{ email, signup_source: getSource\(\) \?\? undefined \}/.test(au))
+
+  // --- kept on the account --------------------------------------------------------------------
+  {
+    const Db = await import('../../server/db.mjs')
+    const db = openDb(':memory:')
+    const src = { source: 'mail', medium: 'email', campaign: 'spring', content: 'hero', landing: 'https://x/ceiling/', referrer: 'https://mail.example/', at: '2026-12-24T00:00:00Z', extra: 'dropped', profile: 'admin' }
+    const made = await signUp(db, { email: 'new@example.com', signup_source: src })
+    const row = db.prepare('SELECT * FROM users WHERE email = ?').get('new@example.com')
+    ok('a new account keeps where it came from, in the wall\'s column names; nothing else in the record is kept',
+      made.ok && made.created && row.signup_source === 'mail' && row.signup_medium === 'email' && row.signup_campaign === 'spring'
+      && row.signup_content === 'hero' && row.signup_landing_url === 'https://x/ceiling/' && row.signup_referrer === 'https://mail.example/'
+      && row.signup_at === '2026-12-24T00:00:00Z' && !('extra' in row) && row.role === 'user', JSON.stringify(row))
+    ok('  and the browser is told the source and the campaign', made.user.signup_source === 'mail' && made.user.signup_campaign === 'spring'
+      && whoAmI(db, null) === null)
+    const again = await signUp(db, { email: 'NEW@example.com', signup_source: { source: 'other', campaign: 'later' } })
+    const kept = db.prepare('SELECT signup_source, signup_campaign FROM users WHERE email = ?').get('new@example.com')
+    ok('  set ONCE: an address that has an account keeps its own — in the table, not only in the answer', again.ok && !again.created
+      && again.user.signup_source === 'mail' && again.user.signup_campaign === 'spring' && kept.signup_source === 'mail' && kept.signup_campaign === 'spring', JSON.stringify(kept))
+    const none = await signUp(db, { email: 'plain@example.com' })
+    ok('  none sent, none kept', none.user.signup_source === null && none.user.signup_campaign === null)
+    const c = Db.cleanSource({ source: '  ' + 'z'.repeat(600) + '  ', medium: '', campaign: { not: 'a string' }, at: 42 })
+    ok('  cleaned as the wall cleans it: trimmed, cut to 500, empty or not text is nothing',
+      c.signup_source.length === 500 && c.signup_medium === null && c.signup_campaign === null && c.signup_at === '42'
+      && Db.cleanSource(null).signup_source === null && Db.cleanSource(['a']).signup_source === null && Db.SIGNUP_MAX === 500)
+    // a database from before the columns
+    const old = path.join((await import('node:os')).tmpdir(), `univ-old-${process.pid}.db`)
+    try { fs.rmSync(old, { force: true }) } catch {}
+    {
+      const { DatabaseSync } = await import('node:sqlite')
+      const raw = new DatabaseSync(old)
+      raw.exec("CREATE TABLE users (id TEXT PRIMARY KEY, email TEXT NOT NULL UNIQUE, password TEXT NOT NULL, role TEXT NOT NULL DEFAULT 'user', created_at TEXT NOT NULL)")
+      raw.prepare('INSERT INTO users VALUES (?, ?, ?, ?, ?)').run('old-1', 'old@example.com', '', 'user', '2026-01-01')
+      raw.close()
+    }
+    const reopened = openDb(old)
+    const cols = reopened.prepare('PRAGMA table_info(users)').all().map((x) => x.name)
+    const oldUser = (await logIn(reopened, { email: 'old@example.com' })).user
+    ok('  a new database has them from the start', /signup_source TEXT, signup_medium TEXT, signup_campaign TEXT, signup_content TEXT,\s*signup_landing_url TEXT, signup_referrer TEXT, signup_at TEXT/.test(fs.readFileSync('../server/db.mjs', 'utf8')))
+    ok('  a database from before them gains the columns; its accounts simply have none',
+      Object.values(Db.SIGNUP_FIELDS).every((col) => cols.includes(col)) && oldUser.id === 'old-1' && oldUser.signup_source === null)
+    reopened.close()
+    try { fs.rmSync(old, { force: true }); fs.rmSync(`${old}-wal`, { force: true }); fs.rmSync(`${old}-shm`, { force: true }) } catch {}
+    ok('  the API takes a sign-up with its record: 8 KB, room for seven values of 500', /const MAX_BODY = 8 \* 1024/.test(codeOf(fs.readFileSync('../server/index.mjs', 'utf8'))))
+  }
+
+  // --- the chooser keeps the first touch for both apps ---------------------------------------
+  {
+    const home = fs.readFileSync('../home/index.html', 'utf8')
+    const script = /<script>([\s\S]*?)<\/script>/.exec(home)?.[1] ?? ''
+    const keep = new Map()
+    const store = { getItem: (k) => (keep.has(k) ? keep.get(k) : null), setItem: (k, v) => keep.set(k, String(v)) }
+    const run = ({ search = '', referrer = '', href = 'https://configurator.univicoustic.com/' + search }) => {
+      const cards = { wall: { href: '/wall/', getAttribute: () => '/wall/' }, ceiling: { href: '/ceiling/', getAttribute: () => '/ceiling/' } }
+      const document = { referrer, querySelector: (sel) => (/wall/.test(sel) ? cards.wall : /ceiling/.test(sel) ? cards.ceiling : null) }
+      new Function('document', 'location', 'localStorage', script)(document, { search, host: 'configurator.univicoustic.com', hostname: 'configurator.univicoustic.com', href }, store)
+      return JSON.parse(keep.get('uv_src') ?? 'null')
+    }
+    const g = run({ referrer: 'https://www.google.com/search?q=a' })
+    ok('the chooser records the first touch for both apps (uv_src), by the same rules: from Google, a referral',
+      g?.source === 'referral' && g?.medium === 'referral' && g?.referrer === 'https://www.google.com/search?q=a' && g?.landing === 'https://configurator.univicoustic.com/' && !!g?.at, JSON.stringify(g))
+    ok('  not replaced by a later visit; replaced by a campaign', run({ referrer: 'https://x.example/' }).source === 'referral'
+      && run({ search: '?utm_source=a&utm_campaign=b' }).campaign === 'b')
+    keep.clear()
+    ok('  a univicoustic.com page is the website; none, direct', run({ referrer: 'https://www.univicoustic.com/p' }).source === 'website'
+      && (keep.clear(), run({})).source === 'direct')
+    ok('  no storage, no record — and the hand-off to the wall still made', (() => {
+      const cards = { wall: { href: '/wall/', getAttribute: () => '/wall/' } }
+      const document = { referrer: 'https://www.google.com/', querySelector: (sel) => (/wall/.test(sel) ? cards.wall : null) }
+      new Function('document', 'location', 'localStorage', script)(document, { search: '', host: 'h', hostname: 'h', href: 'https://h/' }, { getItem: () => { throw new Error('denied') } })
+      return cards.wall.href === '/wall/?uv_ref=www.google.com'
+    })())
+  }
 }
 
 // ---------------------------------------------------------------------------

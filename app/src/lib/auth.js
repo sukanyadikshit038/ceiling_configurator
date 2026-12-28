@@ -22,6 +22,8 @@
 // to save".
 
 import { API } from './api.js'
+import { identify, resetAnalytics, track } from './analytics.js'
+import { getSource } from './attribution.js'
 
 const listeners = new Set()
 
@@ -89,6 +91,7 @@ export async function loadSession() {
   try {
     const out = await call('me')
     set(out.ok && out.user ? { status: 'in', user: out.user } : { status: 'out', user: null })
+    if (state.user) known(state.user)
     return state.user
   } catch {
     set({ status: 'out', user: null, offline: true })
@@ -96,15 +99,37 @@ export async function loadSession() {
   }
 }
 
+// WHO THIS IS, for analytics (lib/analytics): every later event carries the
+// account, and one user_identified gives the shared store the email — with
+// where the account came from, read off the ACCOUNT, so it is right on any
+// device. The wall app does the same after a sign-in, a sign-up, and a page
+// load that finds somebody signed in.
+const known = (user) => identify(user.id, {
+  email: user.email, signup_source: user.signup_source, signup_campaign: user.signup_campaign,
+})
+
 // `created`: the account is new (server/auth.mjs), so the walkthrough is due.
+// Both forms can end either way — the sign-up form signs in an address that
+// has an account — so `created` decides which event it was, not the form.
 const enter = (out) => {
-  if (out.ok && out.user) { set({ status: 'in', user: out.user }); return { ok: true, created: out.created === true } }
+  if (out.ok && out.user) {
+    set({ status: 'in', user: out.user })
+    known(out.user)
+    if (out.created === true) {
+      track('user_registered', {
+        method: 'email_only', signup_source: out.user.signup_source, signup_campaign: out.user.signup_campaign,
+      })
+    } else track('user_logged_in', { method: 'email_only' })
+    return { ok: true, created: out.created === true }
+  }
   return { ok: false, error: out.error ?? 'Could not reach the server.' }
 }
 
 // THE ADDRESS ALONE: "remove the password from login signup" (server/auth.mjs).
+// With where this browser first came from (lib/attribution), which a NEW
+// account keeps for good; an address that has one already keeps its own.
 export async function signUp(email) {
-  try { return enter(await call('signup', { method: 'POST', body: { email } })) }
+  try { return enter(await call('signup', { method: 'POST', body: { email, signup_source: getSource() ?? undefined } })) }
   catch { return { ok: false, error: 'Could not reach the server.' } }
 }
 
@@ -114,6 +139,10 @@ export async function logIn(email) {
 }
 
 export async function logOut() {
+  // Said while still signed in, so it carries the account; then everything
+  // after is anonymous, in a new session.
+  track('user_logged_out')
+  resetAnalytics()
   try { await call('logout', { method: 'POST' }) } catch { /* going anyway */ }
   // Cleared whatever the server said: a logout that leaves somebody looking at
   // their own email because the request failed is worse than one that is

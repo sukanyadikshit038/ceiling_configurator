@@ -34,11 +34,12 @@ const SHOW_OBSTRUCT = false
 const TOOLS = [
   {
     value: 'place', label: 'Place', hint: 'Click the ceiling to add a set',
-    help: 'Click the ceiling to add a set · Esc to leave Place',
+    // the walkthrough review's words for Place
+    help: 'Click to select the position and add the set. Each click places another set. Press Esc to exit Place mode.',
   },
   {
     value: 'drag', label: 'Drag to select', hint: 'Box several',
-    help: 'Drag on bare ceiling to select everything it touches. Click again to turn the camera by dragging again.',
+    help: 'Drag to select lets you select multiple sets: drag on bare ceiling to select everything it touches. Click again to turn the camera by dragging again.',
   },
   ...(SHOW_OBSTRUCT
     ? [{ value: 'obstruct', label: 'Obstruct', hint: 'Mark lights, HVAC, sprinklers' }]
@@ -509,9 +510,11 @@ export default function LeftPanel() {
             data-reset-settings
             disabled={blank}
             onClick={resetSettings}
+            // the walkthrough review's words for the form ("Configure new
+            // sets"), here now the tour no longer has a card for it
             title={blank
               ? 'Nothing to reset: nothing is chosen yet'
-              : 'Clear every answer in this form and start it again. What is on the ceiling stays.'}
+              : 'Each selection opens the next question, and changing one resets the questions after it. Reset settings clears the form, not the sets already placed.'}
             className="text-[11px] text-accent hover:underline disabled:cursor-default disabled:text-txt-3 disabled:no-underline"
           >
             Reset settings
@@ -592,28 +595,25 @@ export default function LeftPanel() {
 
       {SHOW_DISPLAY && <DisplayPanel />}
 
-      {/* NOTHING BELOW AN UNANSWERED QUESTION — the panels under the form as
-          well as what is inside it, decided with the user ("everything below").
-          Until every answer the product needs is given, Background, Tool and
-          the shortcuts are not shown; inside the form, Steps hides what follows
-          the open question. So Tool appears with Place ready, and its "still
-          to choose" note below cannot show while this gate stands — it is kept
-          for when Tool is not behind it. */}
-      {canPlaceYet && (
-      <>
-
       {/* THE TOOL SECTION, LAST. Asked for as "place tool section at the
           bottom", and decided with the user: at the end of the list rather
           than pinned — after the questions it is the answer to. It was pinned
           to the top, and shrank as the sidebar scrolled; neither applies down
-          here. */}
+          here.
+
+          ALWAYS THERE, GREYED UNTIL THE FORM IS ANSWERED: "dont vanish the
+          place and drag button even if its not available, just keep it greyed
+          out in that case". It was hidden, with everything under the form,
+          until every answer was given. Now Place and Drag to select stay
+          where they are, greyed and unlit, with the note under them saying
+          what is still to choose. Only the shortcuts still wait. */}
       <Panel title="Tool" dense tour="tool">
         {/* Place first and large — it is what the sidebar below is filled in
             for. Drag to select is smaller, under it. */}
         <ToolButton
           t={place}
           big
-          active={mode === 'place'}
+          active={mode === 'place' && canPlaceYet}
           disabled={!canPlaceYet}
           onClick={() => pickMode('place')}
         />
@@ -622,7 +622,7 @@ export default function LeftPanel() {
           style={{ gridTemplateColumns: `repeat(${others.length}, minmax(0, 1fr))` }}
         >
           {others.map((t) => (
-            <ToolButton key={t.value} t={t} active={mode === t.value} onClick={() => pickMode(t.value)} />
+            <ToolButton key={t.value} t={t} active={mode === t.value && canPlaceYet} disabled={!canPlaceYet} onClick={() => pickMode(t.value)} />
           ))}
         </div>
 
@@ -644,6 +644,11 @@ export default function LeftPanel() {
         )}
       </Panel>
 
+      {/* NOTHING ELSE BELOW AN UNANSWERED QUESTION, decided with the user
+          ("everything below"): the shortcuts wait for every answer, as the
+          form's own later questions do (Steps hides what follows the open
+          one). */}
+      {canPlaceYet && (
       <div className="mt-auto px-4 py-4">
         <Empty>
           <span className="text-txt-2">Shortcuts</span><br />
@@ -655,7 +660,6 @@ export default function LeftPanel() {
           Esc leaves Place
         </Empty>
       </div>
-      </>
       )}
 
 

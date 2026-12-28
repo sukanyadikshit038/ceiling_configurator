@@ -48,6 +48,7 @@ import {
   exportLayouts, importLayouts, zoneOf,
 } from '../lib/layouts.js'
 import { isAdmin, subscribe as subscribeAuth, authVersion } from '../lib/auth.js'
+import { trackEvent } from '../lib/tracking.js'
 import {
   PERSPECTIVE, SPACING, clampPos, clampTarget, indexAt, offsetOf, poseOf, transformOf, HOVER_SCALE, presetScale,
 } from '../lib/dial.js'
@@ -669,15 +670,21 @@ export default function PresetCarousel() {
     if (!p) return
     // Ringed once it is run, not when it asks: Cancel places nothing.
     setRan(k)
+    // Analytics (lib/tracking): which preset, and whether it went onto an
+    // empty ceiling, beside what was up, or in its place.
+    const mode = add ? 'add' : useStore.getState().items.length ? 'replace' : 'new'
     const { placed, skipped } = applyPreset(k, { add })
+    trackEvent('preset_applied', { preset: k, preset_name: p.label, kind: 'preset', product, mode, placed, skipped })
     say(placed
       ? `${p.label}${add ? ' added' : ''}: ${placed} set${placed === 1 ? '' : 's'}${skipped ? `, ${skipped} did not fit` : ''}`
       : add ? `${p.label} has no room beside what is up` : `${p.label} does not fit this ceiling`)
   }
   const commitLayout = (id) => {
     setRan(id)
+    const mode = useStore.getState().items.length ? 'replace' : 'new'
     const { placed, skipped } = applyLayout(id)
     const l = layouts.find((x) => x.id === id)
+    trackEvent('preset_applied', { preset: id, preset_name: l?.name ?? null, kind: 'saved', product, mode, placed, skipped })
     say(placed
       ? `${l?.name ?? 'Layout'}: ${placed} set${placed === 1 ? '' : 's'}${skipped ? `, ${skipped} did not fit` : ''}`
       : `${l?.name ?? 'That layout'} does not fit this ceiling`)
@@ -856,7 +863,9 @@ export default function PresetCarousel() {
             data-preset-fold
             aria-expanded={!folded}
             onClick={() => fold(!folded)}
-            title={folded ? 'Show the layout presets' : 'Hide the layout presets'}
+            // the walkthrough review's tooltip: "Choose a ready-made layout,
+            // or save your own as a preset"
+            title={`${folded ? 'Show' : 'Hide'} the layout presets. Choose a ready-made layout, or save your own as a preset.`}
             className={`flex shrink-0 items-center gap-1.5 text-[10px] font-semibold uppercase tracking-[0.12em] text-txt-2 transition-colors hover:text-accent ${chip}`}
           >
             Layout presets

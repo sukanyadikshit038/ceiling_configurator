@@ -1182,7 +1182,14 @@ Their points 5 to 10, as they raised them:
     `univ.bomTiles.hidden`, `ceiling.buildPreview.folded`,
     `ceiling.presetStrip.folded`).
   - **The wall app's names** (`univicoustic_auth`, `uv_src`,
-    `uv_analytics_consent`) are not used.
+    `uv_analytics_consent`) were not used.
+  - **Changed 24 December 2026, by the wall side's analytics hand-off:** the
+    ceiling's analytics now SHARES `uv_analytics_consent`, `uv_anon_id`,
+    `uv_session_id`/`uv_session_ts` and `uv_src`, on purpose. One banner
+    serves the domain, a visitor is one visitor across both apps, and the
+    chooser records the first touch in `uv_src`. `univicoustic_auth` is
+    still not touched; the logins stay separate. See app/README.md,
+    Analytics.
   - **The logins are separate** (two systems, two databases). Sharing one is
     a decision for later.
   - **Worth knowing:** one domain is one origin, so each app's scripts can

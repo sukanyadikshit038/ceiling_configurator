@@ -21,6 +21,7 @@ import { useEffect, useRef, useState, useSyncExternalStore } from 'react'
 import { useStore } from '../lib/store.js'
 import { auth, subscribe as subscribeAuth, authVersion } from '../lib/auth.js'
 import { Account } from './TopBar.jsx'
+import { trackEvent } from '../lib/tracking.js'
 import { groupedMm } from '../lib/units.js'
 import {
   deleteDraft, draftsState, draftsVersion, fetchDraft, isSaved, loadDrafts, markOpened,
@@ -243,6 +244,7 @@ export default function DraftsScreen() {
     try {
       const { loaded, dropped } = useStore.getState().openDraft(out.draft)
       markOpened(useStore.getState().toJSON())
+      trackEvent('draft_opened', { sets: loaded, dropped })
       useStore.getState().sayInBar(dropped
         ? `Opened “${draft.name}”: ${loaded} set(s); ${dropped} no longer fit this ceiling · Ctrl+Z goes back`
         : `Opened “${draft.name}” · Ctrl+Z goes back`)

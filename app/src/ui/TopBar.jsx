@@ -12,6 +12,7 @@ import { downloadMaxFbx } from '../lib/fbx.js'
 import { auth, logOut, subscribe as subscribeAuth, authVersion } from '../lib/auth.js'
 import { encodeConfig, linkFor, URL_BUDGET, readLink, decodeConfig } from '../lib/share.js'
 import { defaultName, draftPicture, draftsState, loadDrafts, saveDraft } from '../lib/drafts.js'
+import { trackDownload, trackEvent, trackLinkCopied, trackWithSnapshot } from '../lib/tracking.js'
 
 // The wall configurator is a separate bundle, so this is a normal link
 // (full page load), not a route change — BRIEF §3.4. At /wall/ on the same
@@ -325,6 +326,8 @@ function SaveDraft({ signedIn }) {
     setForm({ ...form, busy: true, error: null })
     const thumb = await draftPicture(s.items, s.room())
     const out = await saveDraft(name, { doc, brush: s.brush, background: s.background }, thumb)
+    // Analytics: the save itself, as the wall app counts it (lib/tracking).
+    trackWithSnapshot('save_clicked', { result: out.ok ? 'saved' : 'failed' })
     if (!out.ok) {
       setForm((f) => ({ ...(f ?? { name, typed: true }), busy: false, error: out.error }))
       return
@@ -343,13 +346,16 @@ function SaveDraft({ signedIn }) {
         disabled={empty || form?.busy}
         onClick={() => {
           if (open) return setForm(form.busy ? form : null)
-          if (!signedIn) return useStore.getState().askSignIn('save', start)
+          if (!signedIn) {
+            trackWithSnapshot('save_clicked', { result: 'sign_in_needed' })
+            return useStore.getState().askSignIn('save', start)
+          }
           return start()
         }}
         aria-haspopup="dialog"
         aria-expanded={open}
         title={empty ? 'Nothing on the ceiling to save yet'
-          : signedIn ? 'Save this ceiling to your drafts'
+          : signedIn ? 'Save draft stores your design in your account.'
             : 'Sign in to save this ceiling to your drafts'}
       >
         {form?.busy ? 'Saving…' : <>Save<span className={MID_LABEL}> draft</span></>}
@@ -458,6 +464,7 @@ function Download({ disabled, onDone }) {
   const go = async (format) => {
     setOpen(false)
     setBusy(true)
+    trackDownload(format)
     try {
       if (format === 'fbx') {
         const { name, left } = await downloadMaxFbx()
@@ -571,12 +578,12 @@ function Walls() {
   return (
     <Button
       active={showWalls}
-      onClick={() => toggle('showWalls')}
+      onClick={() => { trackEvent('view_toggled', { view: 'walls', on: !showWalls }); toggle('showWalls') }}
       className={VIEW_PAD}
       aria-pressed={showWalls}
       aria-label="Walls"
       data-walls-toggle
-      title="Show the room's floor and walls around the ceiling."
+      title="Walls shows the room around the ceiling."
     >
       <span className={VIEW_STACK}>
         <span aria-hidden="true">◧</span>
@@ -592,7 +599,7 @@ function Walls() {
  * — and puts it all back as it was when it ends (lib/walkthroughStage).
  */
 function WalkthroughButton() {
-  const start = () => useWalkthrough.getState().start()
+  const start = () => { trackEvent('walkthrough_started', { auto: false }); useWalkthrough.getState().start() }
   return (
     <Button
       variant="outline"
@@ -658,6 +665,7 @@ function TechSheetButton() {
     const [s] = sheets
     return (
       <a href={s.url} target="_blank" rel="noopener noreferrer" data-tech-sheet={s.id} className={cls}
+        onClick={() => trackWithSnapshot('tech_specs_viewed', { sheet: s.id, sheet_name: s.label })}
         aria-label={`Technical sheet — ${s.label}`} title={`Technical sheet — ${s.label} (opens in a new tab)`}>
         {icon}{word}
       </a>
@@ -675,7 +683,7 @@ function TechSheetButton() {
           className="z-50 w-52 rounded-lg border border-line bg-surface p-1 shadow-lg">
           {sheets.map((s) => (
             <a key={s.id} role="menuitem" href={s.url} target="_blank" rel="noopener noreferrer" data-tech-sheet-item={s.id}
-              onClick={() => setOpen(false)}
+              onClick={() => { trackWithSnapshot('tech_specs_viewed', { sheet: s.id, sheet_name: s.label }); setOpen(false) }}
               className="block rounded-md px-2.5 py-1.5 text-[12px] text-txt-2 hover:bg-fill hover:text-txt">
               {s.label}
             </a>
@@ -702,7 +710,7 @@ function TipsButton() {
       aria-pressed={on}
       aria-label="Tips"
       title={on ? 'Tips are on: one now and then while you work. Click to turn them off.' : 'Tips are off. Click to turn them on.'}
-      onClick={() => useTips.getState().setOn(!on)}
+      onClick={() => { trackEvent('tips_toggled', { on: !on }); useTips.getState().setOn(!on) }}
     >
       <svg viewBox="0 0 16 16" className="h-4 w-4" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
         <path d="M8 1.8a4.2 4.2 0 0 0-2.4 7.65c.45.32.7.8.7 1.33V11.5h3.4v-.72c0-.53.25-1.01.7-1.33A4.2 4.2 0 0 0 8 1.8Z" />
@@ -835,6 +843,7 @@ export default function TopBar({ onOpenFabrics, startup = null }) {
   const copyLink = async () => {
     try {
       const url = linkFor(await encodeConfig(toJSON()))
+      trackLinkCopied(url)
       history.replaceState(null, '', url)
       let copied = true
       try { await navigator.clipboard.writeText(url) } catch { copied = false }
@@ -941,16 +950,14 @@ export default function TopBar({ onOpenFabrics, startup = null }) {
           <Button
             active={showMeasures && !preview && anySelected}
             disabled={preview || !anySelected}
-            onClick={() => toggle('showMeasures')}
+            onClick={() => { trackEvent('view_toggled', { view: 'measure', on: !showMeasures }); toggle('showMeasures') }}
             className={VIEW_PAD}
             aria-pressed={showMeasures && !preview && anySelected}
             aria-label="Measure"
             data-measure
             title={preview
               ? 'Preview hides measurements — turn Preview off to measure.'
-              : !anySelected
-                ? 'Select one or more models, then Measure: a dotted box round them, with its length and breadth.'
-                : 'A dotted box round what is selected, with its length and breadth.'}
+              : 'Select one or more sets, then use Measure to see their overall length and width.'}
           >
             <span className={VIEW_STACK}>
               <span aria-hidden="true">↔</span>
@@ -961,11 +968,11 @@ export default function TopBar({ onOpenFabrics, startup = null }) {
 
         <Button
           active={preview}
-          onClick={() => setPreview(!preview)}
+          onClick={() => { trackEvent('view_toggled', { view: 'preview', on: !preview }); setPreview(!preview) }}
           className={VIEW_PAD}
           aria-pressed={preview}
           aria-label="Preview"
-          title="View-only mode: drag to turn the view."
+          title="Preview hides the controls, to show the ceiling. Drag to turn the view."
         >
           <span className={VIEW_STACK}>
             <span aria-hidden="true">◉</span>
@@ -1001,11 +1008,11 @@ export default function TopBar({ onOpenFabrics, startup = null }) {
             keys. Each is named in its tooltip, with its keys, and to a screen
             reader; Redo is off whenever redo() would do nothing (canRedo). */}
         <Button variant="outline" className="h-8 w-8 px-0" data-undo onClick={undo} disabled={!canUndo}
-          aria-label="Undo" title="Undo — Ctrl+Z">
+          aria-label="Undo" title="Undo reverses changes — Ctrl+Z">
           <UndoIcon className="h-4 w-4" />
         </Button>
         <Button variant="outline" className="h-8 w-8 px-0" data-redo onClick={redo} disabled={!redoable}
-          aria-label="Redo" title="Redo — Ctrl+R or Ctrl+Shift+Z">
+          aria-label="Redo" title="Redo restores them — Ctrl+R or Ctrl+Shift+Z">
           <UndoIcon redo className="h-4 w-4" />
         </Button>
 
@@ -1019,7 +1026,7 @@ export default function TopBar({ onOpenFabrics, startup = null }) {
           className="h-8 px-3"
           data-cleanup
           disabled={!items.length}
-          title="Line up all sets in even rows and columns, centred on the ceiling. Undo to bring it back."
+          title="Arrange aligns sets into evenly spaced rows and columns, centred on the ceiling. Undo brings them back."
           onClick={() => {
             const r = cleanUp()
             const each = (n, one, many) => `${n} ${n === 1 ? one : many}`
@@ -1041,7 +1048,7 @@ export default function TopBar({ onOpenFabrics, startup = null }) {
         {confirmClear ? (
           <>
             <span className="text-[11px] text-txt-2">Remove all {items.length}?</span>
-            <Button variant="danger" className="h-8 px-3" onClick={() => { clear(); setConfirmClear(false) }}>
+            <Button variant="danger" className="h-8 px-3" onClick={() => { trackWithSnapshot('reset_clicked'); clear(); setConfirmClear(false) }}>
               Yes, clear
             </Button>
             <Button variant="outline" className="h-8 px-3" onClick={() => setConfirmClear(false)}>
@@ -1049,7 +1056,8 @@ export default function TopBar({ onOpenFabrics, startup = null }) {
             </Button>
           </>
         ) : (
-          <Button variant="outline" className="h-8 px-3" data-clear-all disabled={!items.length} onClick={() => setConfirmClear(true)}>
+          <Button variant="outline" className="h-8 px-3" data-clear-all disabled={!items.length} onClick={() => setConfirmClear(true)}
+            title="Clear all removes the entire layout, after you confirm.">
             {/* "Clear" alone in a narrow bar, as Save and Link are — room for
                 the view buttons' words (VIEW_STACK) */}
             <span className={MID_ONLY}>Clear</span>
@@ -1079,7 +1087,7 @@ export default function TopBar({ onOpenFabrics, startup = null }) {
         {/* Enabled with an empty ceiling: a link to a bare room is a
             reasonable thing to send somebody as a starting point. */}
         <Button variant="outline" className="h-8 px-3" data-copy-link onClick={copyLink}
-          title="Copy the link for sharing the preview." aria-label="Copy link">
+          title="Copy link shares a link that reopens this design." aria-label="Copy link">
           <span className={MID_ONLY}>Link</span>
           <span className={MID_LABEL}>Copy link</span>
         </Button>

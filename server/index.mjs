@@ -4,7 +4,7 @@
 // dependency tree to parse a body and read a header, and this file is shorter
 // than the explanation of why it is not here.
 //
-//   POST /api/auth/signup   { email }            -> { user, created }
+//   POST /api/auth/signup   { email, signup_source? } -> { user, created }
 //   POST /api/auth/login    { email }            -> { user, created: false }
 //        no password since 21 December ("remove the password from login
 //        signup"); a password sent by an older page is ignored — auth.mjs
@@ -70,7 +70,10 @@ const PORT = API_PORT
 const COOKIE = 'univ_session'
 // Set in production only, from SSM / Secrets Manager — never in git. See edge.mjs.
 const ORIGIN_SECRET = process.env.ORIGIN_SECRET ?? ''
-const MAX_BODY = 4 * 1024          // an email (a password, from an older page); anything more is not one
+// An email (a password, from an older page) and, on a sign-up, where the
+// browser first came from: seven values of at most 500 characters each
+// (db.mjs, SIGNUP_MAX). Anything more is not one.
+const MAX_BODY = 8 * 1024
 const SECURE = process.env.SECURE_COOKIES !== '0'
   && process.env.NODE_ENV === 'production'
 

@@ -89,7 +89,8 @@ export function FinishPicker({ families, family, colour, onChange, colourLocked 
   const current = swatches.find((s) => s.code === colour)
 
   const familyField = (
-    <Field label="Series" summary={family ? nameOf(family) : null}>
+    <Field label="Series" summary={family ? nameOf(family) : null}
+      help="Selecting a series automatically selects its first colour. Hover over a swatch or open View in detail to compare finishes at a larger scale.">
       <Select
         value={family}
         options={[
@@ -163,7 +164,8 @@ export function FinishPicker({ families, family, colour, onChange, colourLocked 
 
   return (
     <>
-      {showSeries && <Field label="Series" summary={family ? nameOf(family) : null}>
+      {showSeries && <Field label="Series" summary={family ? nameOf(family) : null}
+        help="Selecting a series automatically selects its first colour. Hover over a swatch or open View in detail to compare finishes at a larger scale.">
         <Select
           value={family}
           options={[
@@ -436,7 +438,10 @@ function ShapeField({ params: p, onChange }) {
     <Field
       label="Shape"
       summary={bt.shapes[p.shape]?.label ?? null}
-      help="Linear — constant depth. Flow — depth undulates along its length. Tapered — depth goes from one value to another."
+      // THE FIELDS' HELP, from the walkthrough review's proposed copy: the tour
+      // is ten cards now, and what its cards said about each question is said
+      // here, on hover over the question's name.
+      help="Linear baffles have constant depth; Tapered changes depth from end to end, while Flow undulates. Alternate mirrored reverses every second baffle."
     >
       {dropdown ? (
         <Select
@@ -573,7 +578,7 @@ function SpacingField({ params: p, onChange, locked = null, blank = false }) {
       <Field
         label="Baffle spacing"
         hint={mm(p.spacing)}
-        help="The clear gap between fins, edge to edge."
+        help="Spacing is the clear gap between baffles, measured edge to edge. Baffle count and spacing affect the set’s footprint; the ceiling size may limit the count."
         locked={locked}
       >
         {/* The workbook's own measure, so its four figures belong under it. */}
@@ -655,6 +660,7 @@ function DropField({ params: p, onChange, locked = null, slider = false }) {
   return (
     <>
       <Field label="Suspension height" locked={locked}
+        help="Slab to top of baffle, 50–1200 mm. The field shows clamp limits. Hardware is indicative."
         summary={p.drop == null ? null : `${Math.max(Math.round(p.drop * 1000), min)} mm`}>
         <Control
           value={Math.max(Math.round(p.drop * 1000), min)}
@@ -811,7 +817,8 @@ export default function BaffleFields({
           spacing still comes after the thickness and length it is set against.
           See REQUIRED in lib/catalog. */}
       {showDims && (
-      <Field label="Thickness" hint={p.thickness == null ? '—' : baffleThicknessLabel(p.btype, p.thickness)} locked={lock('thickness')}>
+      <Field label="Thickness" hint={p.thickness == null ? '—' : baffleThicknessLabel(p.btype, p.thickness)} locked={lock('thickness')}
+        help="Thickness options appear after the type and shape are selected.">
         {/* by the type's own names where it has them: VMT's "20 mm HD" and
             "40 mm PET Wool", from the baffle collection sheet */}
         <Choice
@@ -835,13 +842,12 @@ export default function BaffleFields({
         label="Baffle height"
         hint={depthLabel}
         locked={lock('width')}
-        help={depthRange
-          ? 'How far each fin hangs, at its deepest. This shape\'s profile varies along '
-            + 'the fin and scales with the figure you set, rather than one end of it moving '
-            + 'on its own.'
-          : p.shape === 'flow'
-            ? 'How far each fin hangs: 75 mm at its shorter end, 300 mm at its longer end.'
-            : 'How far each fin hangs. Deeper fins absorb more low-mid frequency.'}
+        help={'Baffle height is the depth of each baffle. Available heights depend on your selected dimensions.'
+          + (depthRange
+            ? ' This shape’s depth varies along the baffle and scales with the figure you set.'
+            : p.shape === 'flow'
+              ? ' A Flow baffle is 75 mm deep at one end and 300 mm at the other.'
+              : '')}
       >
         {/* EVEN ONE HEIGHT IS A BUTTON: Flow's 75-300 — "the 75-300 needs to
             be a button, actually 75 is height of shorter end 300 the height

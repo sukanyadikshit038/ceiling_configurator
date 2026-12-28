@@ -45,11 +45,14 @@ const fail = (error) => ({ ok: false, error })
  * for the same one thing now, and "that email already has an account" would
  * only send them to the other form to type it again.
  */
-export async function signUp(db, { email }) {
+//
+// `signup_source` is where the browser first came from (db.mjs, cleanSource):
+// kept on a NEW account only — an address that has one keeps its own.
+export async function signUp(db, { email, signup_source: source = null }) {
   const addr = normaliseEmail(email)
   if (!validEmail(addr)) return fail('That does not look like an email address.')
   const had = findUserByEmail(db, addr)
-  return start(db, had ?? createUser(db, { email: addr, password: '' }), !had)
+  return start(db, had ?? createUser(db, { email: addr, password: '', source }), !had)
 }
 
 /**

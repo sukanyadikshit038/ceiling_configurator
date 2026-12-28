@@ -345,6 +345,8 @@ function EditDialog({ item }) {
             : { left: pos.left, top: '50%', transform: 'translateY(-50%)', width: WIDTH, maxHeight: pos.maxHeight }}
       >
         <header
+          // the walkthrough review's words for the editor ("Edit the selected set")
+          title="Change this set’s finish, dimensions or layout and see updates instantly. Changes that will not fit are blocked; Undo reverses changes. Drag here to move the panel."
           className="flex cursor-grab touch-none select-none items-start gap-3 border-b border-line-soft px-4 py-3 active:cursor-grabbing"
           onPointerDown={onGrab}
           onPointerMove={onDrag}

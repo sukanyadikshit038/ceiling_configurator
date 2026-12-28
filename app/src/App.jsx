@@ -22,6 +22,8 @@ import Walkthrough from './ui/Walkthrough.jsx'
 import TipPopup from './ui/TipPopup.jsx'
 import { auth, subscribe as subscribeAuth, authVersion } from './lib/auth.js'
 import { useWalkthrough, tourDueFor, clearTourDue } from './lib/walkthrough.js'
+import ConsentBanner from './ui/ConsentBanner.jsx'
+import { trackEvent } from './lib/tracking.js'
 
 /**
  * Before the server has said who this is: the page, plain, and nothing of the
@@ -65,6 +67,7 @@ export default function App({ startup = null }) {
     const t = setTimeout(() => {
       if (useWalkthrough.getState().open) return
       clearTourDue()
+      trackEvent('walkthrough_started', { auto: true })
       useWalkthrough.getState().start()
     }, 600)
     return () => clearTimeout(t)
@@ -292,6 +295,9 @@ export default function App({ startup = null }) {
       {/* The walkthrough, over everything, while it is being walked — started
           from its button in the top bar. */}
       <Walkthrough />
+      {/* The cookie banner, over all of it, until it is answered — the wall
+          app's choice, shared across the domain (lib/analytics). */}
+      <ConsentBanner />
     </div>
   )
 }

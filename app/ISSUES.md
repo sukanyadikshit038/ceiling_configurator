@@ -30445,6 +30445,244 @@ focused in the effect, after the page goes inert, not by autoFocus.
 
 ---
 
+## Analytics, the wall configurator's way
+
+Asked for: "we also have to add the analytics like in wall configurator", and
+then the wall side's hand-off (`ANALYTICS_HANDOFF_FOR_CEILING.md` in the wall
+repository): "what about the analytics, check it out". The user took each of
+its recommended options:
+- one events store, the wall's
+- the consent, visitor and first-touch keys shared
+- the wall's Tag Manager container
+- the sign-up source kept on the account
+
+**Done** (README, Analytics):
+- **`src/lib/analytics.js`:** a port of the wall app's pipeline.
+  - **Where events go:** the wall's `POST /api/events` on
+    api.univicoustic.com, with `app: "ceiling"` at the top and in each
+    event's properties.
+  - **Shared keys:** the wall's (`uv_analytics_consent`, `uv_anon_id`,
+    `uv_session_*`), so one banner serves the domain.
+  - **Accounts:** ids are prefixed `ceiling:`.
+  - **Tag Manager:** the same `{ event, uv, _clear }` push.
+  - **Strict opt-in, wrapped everywhere.**
+- **`ui/ConsentBanner.jsx`:** the wall's banner, wording and privacy link.
+  Decline, or the ×, sends nothing ever.
+- **`src/lib/tracking.js`:** the ceiling's events.
+  - **The wall's names** where the meaning is the same:
+    `configurator_loaded`, `preview_rendered`, `save_clicked`,
+    `download_clicked` (with `config_url`), `tech_specs_viewed`,
+    `reset_clicked`, `saved_list_opened`, `configuration_abandoned`, and
+    `user_*`.
+  - **The ceiling's own:** `product_selected`, `product_dwell` (the wall's
+    `category_dwell`), `preset_applied`, `draft_opened`, `link_copied`,
+    `view_toggled`, `walkthrough_started`, `tips_toggled`.
+  - **A snapshot** of the ceiling goes on the outcome events: product, sets,
+    units, the zone in mm, coverage, the codes and the materials list.
+- **`src/lib/attribution.js` and the chooser** (`home/build.mjs`): the first
+  touch in the wall's `uv_src`, by the wall's rules.
+  - **The chooser records it too,** so a visitor who goes on to the ceiling
+    keeps the site that sent them, not the chooser.
+- **The ceiling API** (`server/db.mjs`, `auth.mjs`): a new account keeps where
+  it came from, in the wall's column names.
+  - **Set once:** an address that has an account keeps its own.
+  - **Cleaned:** the record's own keys only, each trimmed and cut to 500.
+  - **Older databases** gain the columns on start.
+  - **The body limit** went from 4 KB to 8 KB for the record.
+- **On only in the release build:** `npm run deploy` sets `VITE_ANALYTICS=on`
+  and the container. Development, the test servers and `npm run share` send
+  nothing.
+
+**Found on the way:**
+- **The wall app's beacon loses the last batch** of a page that leaves for
+  another site.
+  - **Why:** the store is on another host, so each post needs a CORS
+    preflight. A beacon carries cookies and the batches (fetch, no cookies)
+    don't, and the browser caches those two kinds of preflight separately.
+    So a beacon always needs a fresh preflight, and a page that is going
+    cannot wait for one.
+  - **Measured:** the preflight arrived and the post never did.
+  - **The fix here:** the last batch is the same keepalive fetch as every
+    other, so it goes straight out on the preflight the earlier batches left
+    (the store allows ten minutes). It now arrives.
+  - **The wall app has the same code.** Fixed the same way on the wall
+    repository's branch `ceiling-analytics-app-filter`, with the app filter
+    below. Not deployed.
+- **A first visit that accepts and leaves at once** still needs a preflight
+  as it goes, which can be lost the same way. This is a limit of a store on
+  another host.
+
+**The wall side's part, on that branch (not deployed):**
+- the `app` column, filled in for old rows by their URL
+- `&app=` on the dashboard (an App picker), the Excel and the export
+- ceiling account ids shown in full
+- Checked with a throwaway script against a scratch database, FastAPI stood
+  in for (not installed here), 22 checks; the sending path in Node, 7; and
+  their `npm run build`.
+
+**Released "events only" (28 December 2026):** no Tag Manager container in
+the release build until marketing has kept the wall's tags off ceiling
+events (`GTM_ID` in `scripts/deploy-app.mjs`). Decided with the user and the
+wall side.
+
+**Not done; marketing's:**
+- Tag Manager triggers for the ceiling's events
+- a marketing-consent box on the ceiling's sign-up
+
+**Checked:**
+- **In the browser** (`analytics.mjs`), all 48 passed. A stand-in store,
+  Google's script blocked, the account calls answered locally:
+  - **a new visitor from a campaign:** the banner (wording, link, place,
+    over the sign-in box); `uv_src` with the campaign; nothing sent before
+    an answer;
+  - **sign-up:** it sends the source; `user_identified` (`ceiling:` id,
+    email) then `user_registered`;
+  - **Accept all:** sends what waited, each event the wall's row with
+    `app`;
+  - **the events, each with what it should carry:** products and dwell
+    (1.4 s counted, a blink not), the tour by itself and by its button,
+    presets (new, add), first sets, Walls, tips, technical sheet, download
+    with `config_url`, Copy link, save, the drafts list counted, Clear;
+  - **sign-out:** then anonymous in a new session;
+  - **consent given on the wall app:** no banner, sent at once as the same
+    visitor;
+  - **leaving for another page:** the abandoned ceiling and the last dwell
+    arrive;
+  - **Decline and the ×:** nothing ever sent, and not asked again;
+  - **a build without analytics:** no banner, no dataLayer, nothing sent;
+  - **the chooser:** referral, campaign, website;
+  - no page errors.
+- **A release-style build** carries the switch, the container and the
+  endpoint; a plain build has none of them.
+- **`verify.mjs`:** 53 new checks, 8 changed for the tracking calls. 6710 passed, 9
+  failed, the 9 known.
+- **Break test:** 35 faults, all caught. Two were at first missed and are now
+  checked:
+  - **a session timeout doubled:** the regex took it as a prefix;
+  - **an existing account's source overwritten:** the check read the answer,
+    which carried the row from before.
+
+---
+
+## Ceiling tiles: Nest at 600 × 1200 too; Place and Drag greyed, not hidden
+
+Asked for: "nest is available in 600x1200 ceiling tiles as well, all arte
+tiles are only available in 600x600, dont vanish the place and drag button
+even if its not available, just keep it greyed out in that case".
+
+**Done:**
+- **Nest is offered at both sizes** (`PATTERN_SIZES`, `lib/tiles.js`).
+  - **At 600 × 1200,** the VMT Print Series list offers Nest and keeps Arte
+    greyed out, "600 × 600 only".
+  - **A Nest block at 600 × 1200** keeps its range and is measured as the
+    long panel, 1195 × 595.
+- **Arte was already 600 × 600 only** (since "remove arte series in ceiling
+  tiles from 600x1200 size"). It still is; now checked against every
+  collection.
+- **Nest's artwork on the long panel** is its 595 square, repeated along the
+  panel at the size it is printed, as the code already did for a long printed
+  panel.
+  - **Measured first:** the images do not tile seamlessly (the edges differ
+    about three times as much as neighbouring pixels). But in wood wool this
+    busy, the join is a few cut fibres, hard to find even close up.
+  - **Mirroring the second copy** was tried and was worse: a kaleidoscope
+    down the middle of every tile.
+- **The Tool panel is always drawn** (`ui/LeftPanel.jsx`). Until every answer
+  is given, Place and Drag to select are greyed out and unlit, with one small
+  line under them, such as "4 still to choose — Grid type next". It was
+  hidden until then. Only the shortcuts still wait.
+
+**Noticed, not changed:** with the form unanswered, the store's tool can
+still be Place (it is the app's starting tool), so the notice over the canvas
+can say Place is on while the Place button is greyed. A click there places
+nothing. This was the same before, with the panel hidden.
+
+**Checked:**
+- **In the browser:**
+  - with tiles, clouds and baffles unanswered: Place and Drag to select
+    there, greyed, unlit, the note naming what is next, no shortcuts;
+  - at 600 × 1200, the VMT Print Series list: Arte greyed "600 × 600 only",
+    Nest available; at 600 × 600, both;
+  - Nest Oat at 600 × 1200, every field answered: the ceiling tiled with 66
+    long Nest tiles; Place and Drag usable; no page errors.
+- **`verify.mjs`:** 3 new checks (Nest at both sizes, its model and repeat,
+  every Arte collection square). 5 changed for the Tool panel no longer being
+  gated, and for Nest's entry in `PATTERN_SIZES`. 6713 passed, 9 failed, the
+  9 known.
+- **Break test:** 7 faults, all caught (Nest square only again, an Arte
+  collection given the long panel, Nest stretched, the Tool panel back behind
+  the gate, Drag usable or Place lit while unanswered, the note hidden).
+
+---
+
+## The walkthrough, shortened to ten cards; its other words as hover help
+
+Asked for: the walkthrough review ("Ceiling Configurator - walkthrough
+content.docx": "before anything, do this too, is this done?"). It was not
+done: the app's tour was still 33 cards, worded as the earlier revised
+content had them.
+
+**The review proposed two versions:**
+- **A "Proposed copy" column:** about 20 cards, reworded, the rest dropped.
+- **A right-hand column:** a short tour of ten cards (Welcome, Step 1–8,
+  You're ready), with "TOOL TIP" lines for what it left out.
+
+Decided with the user: **both combined** — the short tour as the
+walkthrough, and the proposed copy as hover help where it fits.
+
+**Done:**
+- **The tour** (`lib/walkthrough.js`): Welcome — Let's get started; Choose
+  product; Set your ceiling zone; Choose the baffle type; Complete all the
+  options; Place the baffle set; Edit; Review BOM; Save and download; You're
+  ready.
+  - **What it does** is unchanged: the example VMT set is built as it goes
+    (VMT given at step 3, every other answer at step 4, placed, its Edit chip,
+    its editor on Schedule / BOM), and the user's own work comes back at the
+    end.
+  - **The card counts the eight numbered steps,** "Step 3 of 8"; Welcome and
+    the last card say "Walkthrough". "Step 1:" is not repeated in the title.
+- **The hover help:**
+  - **Baffle form fields:** Shape, Thickness, Baffle height, Baffle spacing,
+    Series (both places) and Suspension height.
+  - **Sidebar:** Reset settings, Place and Drag to select.
+  - **Top bar:** Walls, Preview, Measure, Arrange, Undo, Redo, Clear all,
+    Save draft and Copy link.
+  - **3D view:** Home and Ortho.
+  - **Elsewhere:** the Layout presets toggle, the BOM button, the product
+    view and the editor's header.
+
+**Where the review had the app otherwise:**
+- **"VMT Wrap" and "Color Core"** are named as the list names the two types,
+  "VMT Baffles" and "Blade".
+- **"SketchUp model"** is a 3ds Max model: SketchUp is not offered
+  (`SHOW_SKETCHUP`).
+- **Measure's tooltip line,** "shows gaps between sets", is what Measure did
+  before. The proposed copy ("their overall length and width") is used.
+- **"Edit a placed set"** (marked VERIFY) gets no tooltip on the Edit chip:
+  that button deliberately has no title ("the name, code and count are
+  spoken, not shown"). The tour's step 6 covers it.
+- **Not used:** "Move and manage sets" (the selection bar lets the pointer
+  through; its buttons have their own titles) and the Done and "Its
+  finish/size" cards (marked Not required).
+
+**Checked:**
+- **In the browser:** the ten cards in order, each counted, titled and
+  worded as above, each beside what it lights (Welcome in the middle). The
+  app followed: VMT at step 3, Place at 5, the set with its Edit chip at 6,
+  its editor on the BOM at 7. Finish brought the user's own ceiling back.
+  Five tooltips read off the page. No page errors.
+- **`verify.mjs`:** the tour's checks rewritten for ten cards. The stages
+  the old cards had (the height, the series, placed and selected, the
+  editor, the spacing) are still exercised. 23 checks that pinned the old
+  wording now pin the review's. 6714 passed, 9 failed, the 9 known.
+- **Break test:** 12 faults, all caught (a ninth numbered step, a title off
+  the review, SketchUp in the tour, the old counter, step 4 not answering
+  everything, step 6 without its chip, Spacing's help back to "fins",
+  Suspension's help gone, Measure's tooltip saying gaps, Home's and Walls'
+  tooltips back, one Series without help).
+
+---
+
 ## Process notes
 
 **`app/src` is not in version control.** Thirty-odd source files with no history

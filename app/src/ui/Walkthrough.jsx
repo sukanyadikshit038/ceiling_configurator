@@ -24,7 +24,7 @@
 
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
-import { WALKTHROUGH_STEPS, placeCard, useWalkthrough } from '../lib/walkthrough.js'
+import { WALKTHROUGH_STEPS, WALKTHROUGH_NUMBERED, placeCard, useWalkthrough } from '../lib/walkthrough.js'
 import { setAside, putBack, stageTo, stageDom } from '../lib/walkthroughStage.js'
 
 /** How far the lit box stands off what it lights, in pixels. */
@@ -192,8 +192,10 @@ function Tour() {
       >
         <div className="flex items-start gap-3">
           <div className="min-w-0 flex-1">
+            {/* "Step 1 of 8" for the review's eight numbered steps; Welcome
+                and the last card are the tour's own, not steps of it. */}
             <div data-walkthrough-count className="text-[10px] font-semibold uppercase tracking-[0.14em] text-accent">
-              Step {step + 1} of {total}
+              {at.n ? `Step ${at.n} of ${WALKTHROUGH_NUMBERED}` : 'Walkthrough'}
             </div>
             <h2 id="walkthrough-title" className="mt-1 font-display text-[15px] font-semibold leading-snug text-txt">{at.title}</h2>
           </div>

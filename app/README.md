@@ -391,6 +391,160 @@ module stays for the hashes already stored, should passwords come back.
 
 `server/data/` is gitignored: it is real data, and it is generated on first run.
 
+## Analytics
+
+**The wall configurator's analytics, shared** ("we also have to add the
+analytics like in wall configurator"). It follows the wall side's hand-off
+(`ANALYTICS_HANDOFF_FOR_CEILING.md` in the wall repository). The user took
+each of its recommended options:
+- **One events store, the wall's.** Events go to the wall's
+  `POST https://api.univicoustic.com/api/events`, which already takes requests
+  from this domain, so nothing changed on its side.
+  - **How a ceiling event is told apart:** `app: "ceiling"` is sent at the top
+    of each event (kept once their store has an `app` column; dropped without
+    harm until then) and in its properties (kept now). Its `url` is also under
+    `/ceiling/`.
+  - **Accounts:** a ceiling account's id is `ceiling:<id>`. The two apps have
+    two account databases, and the wall's store looks an id up in its own.
+- **The wall's keys, shared across the domain.** The consent choice
+  (`uv_analytics_consent`), the visitor (`uv_anon_id`), the session
+  (`uv_session_id`, `uv_session_ts`) and the first touch (`uv_src`).
+  - **One banner serves both apps.** A visitor who answered it on `/wall/` is
+    not asked again here, and the other way round.
+  - **A visitor using both apps is one visitor.**
+  - **The login stays separate.**
+- **The wall's Tag Manager container,** `GTM-MKPS77QV`, with the same
+  `{ event, uv, _clear }` push. GA4 and Brevo get ceiling events once
+  marketing adds triggers for them in the GTM console (`uv.app` is
+  `"ceiling"`).
+  - **Off in the release for now, "events only"** (28 December 2026). The
+    ceiling's events share the wall's names, so the wall's existing tags
+    would fire for them at once: wall-worded Brevo follow-ups to ceiling
+    users, ceiling emails into Brevo.
+  - **To turn it on:** once marketing has added a "`uv.app` is not
+    `ceiling`" condition to the wall-only tags, set `GTM_ID` in
+    `scripts/deploy-app.mjs` and deploy.
+- **Where an account came from is kept on the account,** as the wall keeps it.
+
+**Strict opt-in** (`src/lib/analytics.js`, a port of the wall's):
+- **The banner** (`ui/ConsentBanner.jsx`) shows until it is answered: bottom
+  centre, over everything including the sign-in box, and never in the way.
+  - **The wording is the wall's,** which legal supplied, with the same privacy
+    policy link.
+  - **Accept all** sends what was waiting, then everything after.
+  - **Decline, or the ×,** sends nothing, ever.
+- **Before an answer,** events wait in memory. Tag Manager is told of each
+  event regardless, but its own triggers wait for the consent key, as on the
+  wall.
+- **Batches go out** every 10 s, at 20 events, or when the tab is hidden or
+  closed. At most 200 are held, and a failed batch is retried.
+- **No beacon, unlike the wall app.** Every batch is a `keepalive` fetch with
+  no cookies, the last one included. Measured: a page leaving for another
+  site lost its last batch by beacon.
+  - **Why:** the store is on another host, so a JSON post needs a CORS
+    preflight. A beacon carries cookies and the batches don't, and the
+    browser caches those two kinds of preflight separately. So the beacon
+    always needed a fresh preflight, which a page that is going cannot wait
+    for.
+  - **The fetch** goes straight out on the preflight the earlier batches left
+    (the store allows ten minutes).
+  - **Within the browser's 64 KB** for requests that outlive the page: a
+    leaving page sends the newest events that fit.
+- **A session** ends after 30 idle minutes, and on signing out.
+- **Analytics never breaks the app:** every step is wrapped, and nothing
+  waits on it.
+
+**On only in the release build.** `npm run deploy` sets `VITE_ANALYTICS=on`
+(and `VITE_GTM_ID` once `GTM_ID` is set there), and nothing else does.
+- **Development, the test servers and `npm run share`** send nothing to the
+  live data: no banner, no dataLayer, no Tag Manager.
+- **`VITE_EVENTS_URL`** points the events elsewhere, as the browser test's
+  stand-in store does.
+
+**The events** (`src/lib/tracking.js`). They use the wall's names wherever
+the meaning is the same, so a funnel reads alike across both apps.
+
+| Event | When | Properties |
+|---|---|---|
+| `configurator_loaded` | the page starts | `opened_from`: `link`, `session` or null |
+| `product_selected` | the product changes | `from`, `to`, `product_name` |
+| `product_dwell` | leaving a product, or the page (the wall's `category_dwell`) | `product`, `product_name`, `duration_ms`, `duration_seconds` |
+| `preview_rendered` | the ceiling goes from no sets to some | snapshot |
+| `preset_applied` | a layout preset or a saved layout is placed | `preset`, `preset_name`, `kind` (`preset`/`saved`), `product`, `mode` (`new`/`add`/`replace`), `placed`, `skipped` |
+| `save_clicked` | a draft is saved, or Save is pressed signed out | snapshot + `result`: `saved`, `failed` or `sign_in_needed` |
+| `download_clicked` | a download from the menu | snapshot + `format` (`png`, `jpeg`, `dxf`, `fbx`, `skp`) + `config_url` |
+| `tech_specs_viewed` | a technical sheet is opened | snapshot + `sheet`, `sheet_name` |
+| `link_copied` | Copy link | `sets`, `length`, `config_url` |
+| `reset_clicked` | Clear, confirmed | snapshot (what was cleared) |
+| `saved_list_opened` | the drafts screen opens | `count`, once the list has come |
+| `draft_opened` | a draft is opened onto the ceiling | `sets`, `dropped` |
+| `view_toggled` | Walls, Measure or Preview | `view`, `on` |
+| `walkthrough_started` | the tour starts | `auto`: true for a new account's first time |
+| `tips_toggled` | the light bulb | `on` |
+| `configuration_abandoned` | the page closes, for somebody signed in | snapshot + `config_complete` |
+| `user_registered` / `user_logged_in` | a new account / any other sign-in | `method: "email_only"` (+ the account's source on a sign-up) |
+| `user_identified` | signed in, or found signed in at start | `email`, `user_id`, `signup_source`, `signup_campaign` |
+| `user_logged_out` | signing out | none |
+
+- **The snapshot** is the ceiling's version of the wall's configuration
+  snapshot. It goes on the outcome events.
+  - **What it holds:** `product`, `product_name`, `products` (all on the
+    ceiling), `sets`, `units`, `room`, `ceiling_w_mm` / `_l_mm` / `_h_mm`,
+    `coverage_pct` and `run_m` (baffles).
+  - **The materials:** `codes` (the finish codes) and `lines` (item, finish,
+    code, quantity), at most 20 of each.
+- **`config_url`** is the link that reopens the ceiling, for the follow-up
+  emails. It is null past the link budget (2,000 characters), since an email
+  could cut a longer link.
+- **`product_dwell`** counts only while the configurator is in front of
+  somebody: the tab visible, signed in, no product screen up. Under a second
+  is not counted.
+- **`configuration_abandoned`** and the last dwell are sent as the page goes
+  (on `beforeunload`, or `pagehide` on phones), once.
+
+**Where a visitor first came from** (`src/lib/attribution.js`, the wall's
+rules and key):
+- **A campaign link's `utm_*` always wins.** Otherwise only the first visit is
+  recorded, from its referrer:
+  - another site → referral
+  - any `univicoustic.com` page → website
+  - no referrer, or this site → direct
+- **The page is kept without its fragment,** because here a fragment is a
+  whole shared ceiling.
+- **The chooser at `/` records it too, by the same rules** (`home/build.mjs`).
+  It is the same origin, so a visitor who goes on to `/ceiling/` keeps the
+  site that sent them, not the chooser.
+- **Sent with a sign-up** (`signup_source`), and kept on a NEW account only
+  (`server/db.mjs`, `cleanSource`). The columns have the wall's names:
+  `signup_source`, `signup_medium`, `signup_campaign`, `signup_content`,
+  `signup_landing_url`, `signup_referrer`, `signup_at`.
+  - **Cleaning:** only those keys are kept, each trimmed and cut to 500
+    characters.
+  - **Older databases** gain the columns on start, and their accounts have
+    none.
+  - **The browser is told `signup_source` and `signup_campaign`** (`/me`,
+    sign-in), for `user_identified`.
+
+**Where to see it:** the wall's dashboard,
+`https://api.univicoustic.com/api/admin/analytics?key=<the wall's ADMIN_TOKEN>`,
+with its Excel download and its export (`/api/admin/analytics/export`). GA4
+and Brevo see the events once Tag Manager forwards them.
+
+**The wall side's part, written but not deployed (24 December 2026):** the
+wall repository's branch `ceiling-analytics-app-filter`, cut from
+`wall-base-path`.
+- **The `app` column:** old rows are filled in by their URL; new ones take
+  the app they send.
+- **`&app=wall|ceiling`** on the dashboard (an App picker), the Excel and the
+  export.
+- **Ceiling account ids** shown in full.
+- **The wall app's beacon** replaced by the same keepalive fetch as here.
+
+**Not done here; marketing's to do:**
+- Tag Manager triggers for the ceiling's events
+- a marketing-consent box on the ceiling's sign-up (the wall's form has one;
+  `marketing_consent` is not sent, which Tag Manager reads as "no change")
+
 ## Assets are not in this repository
 
 A fresh clone will start but render nothing: **the supplied product assets are
@@ -1285,7 +1439,11 @@ does that half; this side's half is done.
   link) straight to `/wall/?…`, keeping the query and the visitor's referrer.
 - **The wall side's questions** about tracking, shared storage, refreshes and
   Search Console are answered in the doc (14.5). None of the ceiling app's
-  browser storage or cookie names clashes with the wall app's.
+  own browser storage or cookie names clashes with the wall app's. Its
+  analytics shares four of the wall's keys on purpose (see Analytics).
+- **The chooser keeps the first touch for both apps,** in the wall's
+  `uv_src`, by the same rules (see Analytics). A visitor who goes on to
+  `/ceiling/` keeps the site that sent them, not the chooser.
 
 **The ceiling app's "Wall configurator" link is `/wall/`** (`TopBar.jsx`).
 **Live since 21 December 2026:** the wall app at `/wall/`, the chooser at `/`,
@@ -1564,7 +1722,8 @@ the two types on the sheet are the only ones, in its finishes alone.
   - **Saved designs:** a VMT saved at 25 mm opens at 20, the first thickness
     offered (`reconcile`), keeping its height, length and finish.
   - **Presets and walkthrough:** the three VMT presets and the walkthrough's
-    example are 20 mm too, and the walkthrough says "20 mm HD".
+    example are 20 mm too. (The walkthrough said "20 mm HD" until its ten
+    cards, which name no thickness.)
   - **On screen:** the fins are drawn 20 mm thick, since a model fin is
     scaled to the chosen size. Blade's 12 and 25 mm are unchanged.
 - **Heights:** the listed heights only, as buttons with no "Other — typed
@@ -2101,9 +2260,10 @@ Filenames with spaces and brackets are fine; the path is URL-encoded.
       printed between questions (such as *Set covers …*). `Steps` marks that
       section `data-step-cutoff`, and one rule in `index.css` hides whatever
       follows it, or follows any block it sits in.
-    - **Under the form**, Background, Tool, Layout presets and the shortcuts
-      appear only once every answer is given, decided with the user
-      ("everything below").
+    - **Under the form**, the shortcuts appear only once every answer is
+      given, decided with the user ("everything below"). The Tool panel no
+      longer waits (see *The Tool panel*), and Background sits under Ceiling
+      zone.
   - **One section is open: the current question.** A choice in it (a button,
     swatch, list option, picture or preset) closes it, and the next question
     opens as it appears.
@@ -2133,12 +2293,12 @@ Filenames with spaces and brackets are fine; the path is URL-encoded.
   on what it does.
   - **Place** comes first, as the large button: full width, in larger type,
     with *Click the ceiling to add a set* beside its name on the same line.
-  - **It is never seen waiting.** The panel appears only once every answer is
-    given (see *Nothing below an unanswered question*), so Place is always
-    ready when it shows. Its old note, one very small line such as
-    *8 still to choose — Shape next*, is still in the code but cannot show
-    while that gate stands. The form's open section, saying *Choose…*, does
-    its job now.
+  - **Always there, greyed until the form is answered** ("dont vanish the
+    place and drag button even if its not available, just keep it greyed out
+    in that case"). Until every answer is given, Place and Drag to select are
+    greyed out and unlit, and one very small line under them says what is
+    left, such as *4 still to choose — Grid type next*. The whole list is its
+    tooltip. The panel used to be hidden until then.
   - **No Select button,** as asked: "remove the select button from the tool
     section". Selecting is what you are doing whenever you are not placing,
     so it needs no button. You leave Place with Esc, or with the notice's
@@ -2933,13 +3093,24 @@ Filenames with spaces and brackets are fine; the path is URL-encoded.
   at decode, `flipY` off. Wood Classic goes through a canvas, which three.js
   does flip, so it was always right and is not flipped twice.
 
-  **No Arte at 600 × 1200** ("remove arte series in ceiling tiles from
-  600x1200 size"). Every printed collection is the square panel alone
-  (`PATTERN_SIZES` is empty). Sculpt (CT6, once Embossed) was the one also
-  pressed as a 600 x 1200 board. At 600 × 1200 the Range list greys Arte out,
-  "600 × 600 only", as it does Nest. An Arte block at 600 × 1200, saved or
-  with its size changed, loses its collection, and the print series is asked
-  again rather than "Arte collection", every answer to which would be greyed.
+  **Arte only at 600 × 600; Nest at both sizes** ("nest is available in
+  600x1200 ceiling tiles as well, all arte tiles are only available in
+  600x600"; before it, "remove arte series in ceiling tiles from 600x1200
+  size").
+  - **`PATTERN_SIZES` gives Nest (CT7) the long panel,** and no Arte
+    collection. Sculpt (CT6, once Embossed) was the one Arte collection also
+    pressed as a 600 x 1200 board.
+  - **At 600 × 1200,** the Range list greys Arte out, "600 × 600 only", and
+    offers Nest.
+  - **An Arte block at 600 × 1200,** saved or with its size changed, loses
+    its collection, and the print series is asked again rather than "Arte
+    collection", every answer to which would be greyed.
+  - **Nest's artwork on the long panel:** it is a 595 square, so it repeats
+    along the panel at the size it is printed, never stretched. Measured, the
+    images do not tile seamlessly (the edges differ about three times as much
+    as neighbouring pixels). In wood wool this busy the join is a few cut
+    fibres, hard to find even close up. Mirroring the second copy was tried
+    and was worse: a kaleidoscope down the middle of every tile.
 
   **A range may still be pressed in more than the square panel**, given an
   entry in `PATTERN_SIZES`: the catalogue calls it 1200 x 600, because
@@ -5448,42 +5619,57 @@ picture has two clouds in it.
   this it removed only the last set picked. The selection then fell back to the
   one picked before it, so each press took one more, last in, first out.
 - **Walkthrough,** a button in the top bar (a play icon, with "Walkthrough"
-  beside it from 1200 px), starts a guided tour. It is started only from the
-  button, never on its own.
+  beside it from 1600 px), starts a guided tour. It also starts by itself
+  once, for a new account (see below).
   - **What was asked:** first "make a walkthrough, there will be a button and
     then on clicking on that button walkthrough will start". Then: "use a
     product, lets say baffle and use that for walkthrough, go through its
     fields and all the options and stuff, then edit modal too and all."
-  - **What it does:** it builds an example VMT baffle run in front of you,
-    in 33 steps (34 with the Fill step, which is left out while the Fill
-    buttons are hidden — `SHOW_FILL` in `lib/catalog.js` — so no step is
-    passed over and no number skipped).
-    - **The form, one question at a time:** Baffle type, Shape, Thickness,
-      Baffle length, Baffle height, Direction, No. of baffles, Baffle
-      spacing, Series, Colour (and its View in detail, opened), and
-      Suspension height. Each step opens the question, gives the example's
-      answer, and says what it is for and what else it offers.
-    - **Then:** the product view, held out while its step is up (see below).
-      Place is turned on
-      and the run is placed in the middle, selected (the selection bar) and
-      hovered (its Edit chip).
-    - **The editor:** opened, with its Rotate / Duplicate / Delete row, its
-      finish, its size and run, the Schedule / BOM tab, and Done.
-    - **The rest of the screen:** view controls, totals, layouts, Measure,
-      Preview, Walls, undo and Clean up, Save, Copy link and Download.
-  - **The words** are the revised content's ("Ceiling Configurator - Revised
-    Content.docx": "these are the new writeups for walkthrough"), titles and
-    text, step by step. Where the document described the app as it was, the
-    line says what it does now: Measure draws the dotted box (not the gaps
-    to neighbours), VMT is 20 mm HD (not 25), Direction has no Fill buttons
-    under it, the count is "No. of baffles" (not "Number of fins"), the
-    straight shape is Standard as its button says (not "Linear"), and the
-    tour restarts "from this button" (not "from where you left"). The
-    product view's step, not in the document, keeps its words; the person
-    icon gets a sentence in "Move around". The same document gave the
-    tooltips on Walls, Preview, Arrange, Copy link and Download, two tips
-    (Group, the Fly's shades), the hardware note and the View in detail
-    window's line; Measure's tooltip keeps describing the box.
+  - **What it does:** it builds an example VMT baffle set in front of you,
+    in TEN CARDS, from the walkthrough review ("Ceiling Configurator -
+    walkthrough content.docx", 24 December 2026). The review proposed two
+    versions; decided with the user ("both combined"): its short tour as the
+    walkthrough, and its other wording as hover help on the controls.
+    - **Welcome — Let's get started,** in the middle.
+    - **Step 1 of 8, Choose product:** the product picker (Baffles for the
+      tour).
+    - **Step 2, Set your ceiling zone:** the zone's width and length.
+    - **Step 3, Choose the baffle type:** the question opened, VMT given.
+    - **Step 4, Complete all the options:** every other answer given at
+      once, the whole form lit.
+    - **Step 5, Place the baffle set:** Place on.
+    - **Step 6, Edit:** the set placed in the middle, its Edit chip showing.
+    - **Step 7, Review BOM:** its editor open on Schedule / BOM.
+    - **Step 8, Save and download:** Save draft, Copy link, Download.
+    - **You're ready:** the Walkthrough button, to replay it.
+  - **The words** are the review's, with three corrections where it had the
+    app otherwise:
+    - **Step 3** names the types as the list does ("VMT Baffles", "Blade";
+      the review says "VMT Wrap" and "Color Core").
+    - **Step 8** offers a 3ds Max model, not SketchUp, which is not offered
+      (`SHOW_SKETCHUP`).
+    - **"Step 1:" … "Step 8:"** is said by the card's count ("Step 3 of 8"),
+      not repeated in the title.
+  - **What the other cards said is now hover help** (the review's proposed
+    copy and its TOOL TIP lines), on the thing itself:
+    - **Baffle form fields:** Shape, Thickness ("Thickness options appear
+      after the type and shape are selected"), Baffle height, Baffle spacing,
+      Series and Suspension height ("Slab to top of baffle, 50–1200 mm …
+      Hardware is indicative"), each on its name.
+    - **Sidebar:** Reset settings, Place and Drag to select.
+    - **Top bar:** Walls, Preview, Measure, Arrange, Undo, Redo, Clear all,
+      Save draft and Copy link.
+    - **3D view:** Home and Ortho. The column between them lets the pointer
+      through to the 3D view, so a tooltip there would never show.
+    - **Elsewhere:** the Layout presets toggle, the BOM button, the product
+      view and the editor's header.
+    - **Measure:** the review's tooltip line says "shows gaps between sets",
+      which is what Measure did before. Its proposed copy says what it does
+      now ("their overall length and width"), and that is used.
+  - **Before the review** the tour had 33 cards, a card for every baffle
+    question and every corner of the screen, in the words of "Ceiling
+    Configurator - Revised Content.docx". That document's two tips, the
+    hardware note and the View in detail line stay.
   - **The steps:** `WALKTHROUGH_STEPS` in `lib/walkthrough.js`. Each step
     says its `stage`: how many of `BAFFLE_ANSWERS` are given, the question
     open, whether the run is placed, selected, hovered or in its editor.
@@ -5504,7 +5690,8 @@ picture has two clouds in it.
     in the store), framed by the camera. Your zone is set aside with the
     rest (`ceilingOverride`, `_room`, `_roomKey`, and the marks), and comes
     back when the tour ends, the camera where you had it, not re-framed.
-  - **The product view's step is never passed over.** Out of use the
+  - **The product view's step was never passed over** (it had one before
+    the review, and a step's stage can still ask for it). Out of use the
     product view tucks itself into the sidebar after 3 s. During the tour
     the pointer is on the tour's card, so it tucked away, and coming back to
     its step the tour found nothing there and skipped it: "i go at point 16,
@@ -5512,7 +5699,8 @@ picture has two clouds in it.
     jumps directly on 18". Now its step holds it out (`productView` in the
     step's stage → `previewHold` in the store, read by `BuildPreview`), and
     lets it go on the next.
-  - **The card:** "Step n of 33", a title, a line or two, a progress bar,
+  - **The card:** "Step n of 8" (Welcome and the last card say
+    "Walkthrough"), a title, a line or two, a progress bar,
     Back and Next (Finish on the last). It sits beside what it lights, on the
     side asked for if it fits, and always in the window (`placeCard`).
   - **Keys:** → / Enter next, ← back, Esc ends it. They reach nothing behind
@@ -6132,7 +6320,9 @@ were drawn in.
   build. Decimation or a re-export is the fix.
 - **The bundle is 1.27 MB (358 KB gzipped)**, almost all three.js. Code-splitting
   the loaders would help; they are already dynamically imported.
-- **No auth, no analytics, no `vertical: "ceiling"` events** (BRIEF §3.2–3.3).
+- **No `vertical: "ceiling"` events** (BRIEF §3.2–3.3). Accounts and analytics
+  came later (see Accounts and Analytics); ceiling events are told apart by
+  `app: "ceiling"`.
   The seams are there; the wiring is not.
 - **`InstancedMesh` is not used.** At a few hundred sets it should be.
 - Layout presets and the inspiration gallery from the old build are not ported.
