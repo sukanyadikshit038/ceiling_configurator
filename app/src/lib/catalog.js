@@ -321,7 +321,9 @@ export const COLOUR_FAMILIES = {
     ],
   },
   'cloud-series': {
-    label: 'Cloud Series',
+    // "just change cloud series to geometric clouds": the name on screen only;
+    // the key, the CL codes and the files are as they were.
+    label: 'Geometric Clouds',
     // PRINTED, not dyed — the same kind of thing Wood Classic and Designer
     // Textiles are, and unlike either of those it is a picture of ONE PANEL
     // rather than a sheet something is cut from. A design is drawn to the

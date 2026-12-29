@@ -371,20 +371,48 @@ export const PATTERN_SIZES = {
 // names for arte grid tiles"): Paisley, Aster, Ornate, Sculpt — CT1, CT5, CT3,
 // CT6 by the codes printed under them (CT5-NC-01, CT3-NC-01, CT6-NC-01;
 // Paisley's is the CT1 artwork). They were Artwork, Floral, Heritage and
-// Embossed. Names only: the folders, the codes and the files stay. Arabic and
-// Ornamental are not on that page and keep their names.
+// Embossed. Names only: the folders, the codes and the files stay.
+//
+// Arabic (CT2) and Ornamental (CT4) have no name here any more: they are not
+// collections of their own but prints within two of these — see
+// PATTERN_MERGED.
 export const PATTERN_LABELS = {
   univicstrip: 'Univic Strip',
   CT1: 'Paisley',
-  CT2: 'Arabic',
   CT3: 'Ornate',
-  CT4: 'Ornamental',
   CT5: 'Aster',
   CT6: 'Sculpt',
   // "Change heraboard name to nest in ceiling tiles" — it was HeraBoard. A
   // rename only: the folder, the codes (CT7-Oat, CT7-Latte) and the files stay.
   CT7: 'Nest',
 }
+
+/**
+ * Folders that are not collections of their own, and the collection their
+ * prints are sold in.
+ *
+ * "in ceiling tiles, the ornamental comes under ornate only and arabic comes
+ * under sculpt. they are not different categories". So Arte is four
+ * collections — Paisley, Ornate, Aster, Sculpt — and Ornate offers CT3's prints
+ * and then CT4's, Sculpt CT6's and then CT2's.
+ *
+ * FOLDED WHEN THE LISTING IS READ (applyPatterns), so everything downstream —
+ * the collection list, the print picker, the range viewer, the paint tool, the
+ * schedule — sees one collection and never the folder it came from. The
+ * folders, the codes and the files stay as they are: CT2-NC-03 is still what
+ * is ordered, and its picture is still CT2/CT2-NC-03_595x595.jpg.
+ *
+ * A ceiling saved with one of the folded ids comes back in the collection it
+ * belongs to, print kept (reconcileTile); tileTypeOf and patternsFor answer
+ * for the folded id the same way, so nothing reading a spec before it is
+ * reconciled draws it as something else.
+ */
+export const PATTERN_MERGED = {
+  CT4: 'CT3',
+  CT2: 'CT6',
+}
+/** The collection a family's prints are offered in: itself, unless folded into another. */
+export const patternHome = (family) => PATTERN_MERGED[family] ?? family
 
 /**
  * Families whose face is a PHOTOGRAPHED FINISH rather than printed artwork.
@@ -410,10 +438,27 @@ export const PATTERNS = {
 export function applyPatterns(data) {
   PATTERNS.families = {}
   PATTERNS.order = []
+  // A folded family joins its collection AFTER the collection's own prints,
+  // whichever comes first in the listing (CT2 is before CT6) — see
+  // PATTERN_MERGED. One whose collection is missing becomes that collection,
+  // so its prints are still offered under the name they are sold by.
+  const folded = []
   for (const f of Array.isArray(data?.families) ? data.families : []) {
     if (!f?.id || !Array.isArray(f.textures) || !f.textures.length) continue
-    PATTERNS.families[f.id] = f.textures.filter((t) => t?.code && t?.file)
+    const textures = f.textures.filter((t) => t?.code && t?.file)
+    if (PATTERN_MERGED[f.id]) {
+      folded.push([PATTERN_MERGED[f.id], textures])
+      continue
+    }
+    PATTERNS.families[f.id] = textures
     PATTERNS.order.push(f.id)
+  }
+  for (const [home, textures] of folded) {
+    if (!PATTERNS.families[home]) {
+      PATTERNS.families[home] = []
+      PATTERNS.order.push(home)
+    }
+    PATTERNS.families[home].push(...textures)
   }
   PATTERNS.ready = PATTERNS.order.length > 0
   return PATTERNS.order.length
@@ -431,7 +476,7 @@ export async function loadPatterns() {
 }
 
 /** The textures a family publishes, in the order the folder lists them. */
-export const patternsFor = (family) => PATTERNS.families[family] ?? []
+export const patternsFor = (family) => PATTERNS.families[patternHome(family)] ?? []
 export const patternOf = (family, code) =>
   patternsFor(family).find((t) => t.code === code) ?? null
 
@@ -1873,7 +1918,9 @@ export const DEFAULT_TILE_TYPE = 'wood-classic'
  * differs is the FACE — one printed image rather than a veneer with a
  * perforation over it — which is what `range` says.
  */
-export function patternType(family) {
+export function patternType(id) {
+  // a folded family IS its collection (PATTERN_MERGED)
+  const family = patternHome(id)
   if (!PATTERNS.families[family]) return null
   const photo = PHOTO_FAMILIES[family]
   // A family supplied in size folders says which sizes it is made in by having
@@ -1931,8 +1978,9 @@ export const tileTypesOffered = () => {
  * THE FOUR MAIN RANGES: "four main categories in ceiling tiles are arte, wood
  * classics, wood perforations, and nest (herraboard name change) — all the
  * other textures come under arte". The Range field offers these four; ARTE is
- * not a range of its own but every printed family but Nest (Artwork, Arabic,
- * Heritage, Ornamental, Floral, Embossed), and choosing it asks which, in a
+ * not a range of its own but every printed family but Nest (Paisley, Ornate,
+ * Aster, Sculpt — Arabic's prints are Sculpt's and Ornamental's Ornate's, see
+ * PATTERN_MERGED), and choosing it asks which, in a
  * field of its own under Range ("Arte collection" — decided with the user).
  * The other three ARE ranges, so their category is their range's id.
  *
@@ -2381,7 +2429,11 @@ export function reconcileTile(p = {}) {
   // families are read off disk. Checking the static table alone dropped
   // every printed range back to null, which reads as 'no range chosen' and
   // makes the spec unplaceable.
-  const named = (TILE_TYPES[p.ttype] || patternType(p.ttype)) ? p.ttype : null
+  // A folded family's id comes back as the collection it is sold in —
+  // Arabic's as Sculpt, Ornamental's as Ornate — and its prints with it, since
+  // that collection offers them (PATTERN_MERGED).
+  const asked = patternHome(p.ttype)
+  const named = (TILE_TYPES[asked] || patternType(asked)) ? asked : null
   // A size nothing is made in is dropped, the same as an unknown code. Checked
   // against every range, not the chosen one: the size is asked BEFORE the
   // range now, so it is the range that has to fit the size and not the other

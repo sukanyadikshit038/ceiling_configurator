@@ -1419,9 +1419,10 @@ export const PRESETS = [
     label: 'Arabic rings',
     hint: 'Arabic medallions in slate and pale blue, ring within ring',
     grid: 24, gridColour: 'white',
+    // Sculpt: the Arabic prints are Sculpt's (tiles.js, PATTERN_MERGED)
     faces: {
-      slate: { ttype: 'CT2', pattern: 'CT2-NC-01' },
-      pale: { ttype: 'CT2', pattern: 'CT2-NC-05' },
+      slate: { ttype: 'CT6', pattern: 'CT2-NC-01' },
+      pale: { ttype: 'CT6', pattern: 'CT2-NC-05' },
     },
     pick: (c, r, N, M) => (ringOf(c, r, N, M) % 2 ? 'pale' : 'slate'),
   }),

@@ -172,7 +172,7 @@ export default function CloudSeriesViewer({ shape, shapeLabel, size, colour, onP
         <header className="flex items-start gap-3 border-b border-line-soft px-5 py-3.5">
           <div className="min-w-0 flex-1">
             <h2 id="series-viewer-title" className="font-display text-[16px] font-semibold text-txt">
-              Cloud Series
+              Geometric Clouds
             </h2>
             <p className="mt-0.5 truncate text-[12px] text-txt-3">
               {[shapeLabel, size ? `${size} mm` : null].filter(Boolean).join(' · ')}
@@ -191,7 +191,7 @@ export default function CloudSeriesViewer({ shape, shapeLabel, size, colour, onP
           <button
             type="button"
             onClick={onClose}
-            aria-label="Close the Cloud Series viewer"
+            aria-label="Close the Geometric Clouds viewer"
             title="Close (Esc)"
             className="-mr-1 flex h-8 w-8 shrink-0 items-center justify-center rounded-md text-[18px] leading-none text-txt-3 transition-colors hover:bg-fill-2 hover:text-txt"
           >
@@ -275,7 +275,7 @@ export default function CloudSeriesViewer({ shape, shapeLabel, size, colour, onP
               </section>
             ))}
             {!designs.length && (
-              <p className="text-[12px] text-txt-3">Cloud Series artwork has not loaded.</p>
+              <p className="text-[12px] text-txt-3">Geometric Clouds artwork has not loaded.</p>
             )}
           </div>
         </div>

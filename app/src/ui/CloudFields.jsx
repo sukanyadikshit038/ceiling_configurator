@@ -87,7 +87,7 @@ const choose = (what, options) =>
  */
 function SeriesPicker({ shape, colour, onChange }) {
   if (!cloudSeriesReady()) {
-    return <Note tone="warn">Cloud Series artwork has not loaded.</Note>
+    return <Note tone="warn">Geometric Clouds artwork has not loaded.</Note>
   }
 
   const current = splitSeriesSwatch(colour)

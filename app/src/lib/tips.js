@@ -69,7 +69,7 @@ export const PRODUCT_TIPS = Object.freeze({
   ]),
   clouds: Object.freeze([
     { id: 'c-shapes', text: 'Clouds come circle, hexagon, square or triangle, each in three sizes.' },
-    { id: 'c-series', text: 'The Cloud Series is printed: four designs in four colourways. View in detail shows them all.' },
+    { id: 'c-series', text: 'Geometric Clouds are printed: four designs in four colourways. View in detail shows them all.' },
     { id: 'c-textiles', text: 'Designer Textiles go colour first: a colour family, then the colour, then the weave.' },
     { id: 'c-drop', text: 'A cloud hangs anywhere from 50 to 1500 mm below the slab.' },
     { id: 'c-fill', text: 'Fill whole ceiling lays clouds edge to edge, wall to wall. Undo brings back what was there.' },

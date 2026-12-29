@@ -467,7 +467,7 @@ export function tileCategoryOptions(p) {
   ]
 }
 
-/** Arte's collections: Paisley, Arabic, Ornate, Ornamental, Aster, Sculpt. */
+/** Arte's collections: Paisley, Ornate, Aster, Sculpt (Arabic's prints are Sculpt's, Ornamental's Ornate's). */
 export function arteCollectionOptions(p) {
   return [
     { value: '', label: 'Choose a collection…', disabled: true },

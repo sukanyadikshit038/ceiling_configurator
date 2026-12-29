@@ -10233,9 +10233,9 @@ section('PRINTED TILE FAMILIES — CT1, CT2, …')
   ok('and a Type is derived from each', /export function patternType/.test(lib)
     && /PATTERNS\.order\.filter\(\(f\) => !tileRangeWithdrawn\(f\)\)\.map\(patternType\)/.test(lib),
     'the ranges are a hardcoded list again')
-  // The folder is called CT2; it does not know it is the Arabic range.
+  // The folder is called CT6; it does not know it is the Sculpt range.
   ok('their selling names are catalogue knowledge, not folder names',
-    /CT2: 'Arabic'/.test(lib) && /patternLabel/.test(lib))
+    /CT6: 'Sculpt'/.test(lib) && /patternLabel/.test(lib))
 
   // --- one printed face, and only that ------------------------------------
   ok('a printed range asks for its artwork', /\['pattern', 'Pattern'\]/.test(lib))
@@ -17528,8 +17528,8 @@ section('THE RANGE VIEWER — EVERY TILE RANGE AND ITS PRINTS')
   const veneer = woodsFor('600x600')[2]?.code
   const holes = perforationsFor('600x600')[4]?.code
   if (PATTERNS.ready && veneer && holes) {
-    S().setBrush({ ttype: 'CT2', pattern: 'CT2-NC-03', patternSet: null })
-    ok('a print: its range and itself, kept together', B().ttype === 'CT2' && B().pattern === 'CT2-NC-03', `${B().ttype} ${B().pattern}`)
+    S().setBrush({ ttype: 'CT6', pattern: 'CT2-NC-03', patternSet: null })
+    ok('a print: its range and itself, kept together', B().ttype === 'CT6' && B().pattern === 'CT2-NC-03', `${B().ttype} ${B().pattern}`)
     S().setBrush({ ttype: 'wood-classic', wood: veneer })
     ok('a veneer: Wood Classic in it', B().ttype === 'wood-classic' && B().wood === veneer)
     S().setBrush({ ttype: 'perforated', perforation: holes })
@@ -18823,7 +18823,7 @@ section('CLOUD SERIES, IN DETAIL — the Range viewer\'s button, on the cloud\'s
     /data-series-done\s*onClick=\{onClose\}/.test(viewer)
     && /if \(e\.key === 'Escape'\) \{ e\.preventDefault\(\); e\.stopPropagation\(\); onClose\(\); return \}/.test(viewer)
     && /window\.addEventListener\('keydown', key, true\)/.test(viewer)
-    && /aria-label="Close the Cloud Series viewer"/.test(viewer)
+    && /aria-label="Close the Geometric Clouds viewer"/.test(viewer)
     && /if \(pressed\.current && e\.target === e\.currentTarget\) onClose\(\)/.test(viewer))
   ok('  over the editor, and out of the form\'s reach behind it',
     /createPortal\(/.test(viewer) && /className="fixed inset-0 z-\[70\]/.test(viewer)
@@ -25916,7 +25916,7 @@ section('DOWNLOADING TEXTURES — ONE AS IT IS, SEVERAL AS A ZIP')
   const sv = codeOf(fs.readFileSync('src/ui/CloudSeriesViewer.jsx', 'utf8'))
   ok('the Cloud Series viewer: Download beside the × for the chosen design, Download all by each design',
     /\{chosenFile && \(\s*<DownloadButton\s+look="bar"\s+data-series-download\s+files=\{\[chosenFile\]\}/.test(sv)
-    && sv.indexOf('data-series-download') < sv.indexOf('aria-label="Close the Cloud Series viewer"')
+    && sv.indexOf('data-series-download') < sv.indexOf('aria-label="Close the Geometric Clouds viewer"')
     && /data-series-download-all=\{design\}\s+files=\{designFiles\(design, colours\)\}/.test(sv)
     && /const chosenFile = current \? seriesDownload\(current\.design, shape, current\.colour\) : null/.test(sv))
   const db = codeOf(fs.readFileSync('src/ui/DownloadButton.jsx', 'utf8'))
@@ -26204,7 +26204,7 @@ section('CEILING TILES: SIX DESIGNED CEILINGS — "some good aesthetic preset fo
   const ranges = (key) => [...new Set(PRm.buildPreset(key, null, { cols: 7500, rows: 7000, pitch: 0.001 }).map((b) => b.params.ttype))].sort().join('+')
   ok('  ranges mixed where the design wants: an Ornate rug on Nest, oak bordered in Nest, ash banded in Nest; one range for the rest',
     ranges('tile-ornate-rug') === 'CT3+CT7' && ranges('tile-oak-sage') === 'CT7+wood-classic' && ranges('tile-teal-bands') === 'CT7+wood-classic'
-    && ranges('tile-gallery') === 'wood-classic' && ranges('tile-sculpt-coffers') === 'CT6' && ranges('tile-arabic-rings') === 'CT2',
+    && ranges('tile-gallery') === 'wood-classic' && ranges('tile-sculpt-coffers') === 'CT6' && ranges('tile-arabic-rings') === 'CT6',
     NEW.map(ranges).join(' '))
   reset()
   S().setProduct('tiles')
@@ -26366,10 +26366,10 @@ section('CEILING TILES: ONE TILE IN ANOTHER RANGE, FROM THE EDITOR')
   // "in ceiling editing modal, we should be able to change the range too not
   // just the textures of the tiles"
   const T = await import('../src/lib/tiles.js')
-  const fam = T.tileTypeOf('CT2').family
+  const fam = T.tileTypeOf('CT6').family
   const firstArt = T.patternsFor(fam)[0]?.code
-  ok('a range\'s first face, for what a spec lacks: Arabic\'s first print; a veneer kept; nothing when nothing lacks',
-    !!firstArt && T.tileFirstFace(T.reconcileTile({ size: '600x600', grid: 24, gridColour: 'black', thickness: 25, ttype: 'CT2' })).pattern === firstArt
+  ok('a range\'s first face, for what a spec lacks: Sculpt\'s first print; a veneer kept; nothing when nothing lacks',
+    !!firstArt && T.tileFirstFace(T.reconcileTile({ size: '600x600', grid: 24, gridColour: 'black', thickness: 25, ttype: 'CT6' })).pattern === firstArt
     && JSON.stringify(T.tileFirstFace(T.reconcileTile({ size: '600x600', grid: 24, gridColour: 'black', thickness: 25, ttype: 'wood-classic', wood: 'WD-NC-05' }))) === '{}')
 
   // a tile placed by hand: its own piece
@@ -26381,10 +26381,10 @@ section('CEILING TILES: ONE TILE IN ANOTHER RANGE, FROM THE EDITOR')
   const one = S().items[0]
   S().updateTileOf(one.id, 0, { wood: 'WD-NC-37' })
   const undoBefore = S().undoStack.length
-  const got = S().setTileRange(one.id, 0, 'CT2')
+  const got = S().setTileRange(one.id, 0, 'CT6')
   const now = S().items.find((i) => i.id === got)
-  ok('a tile placed by hand takes the range itself: Arabic, its first print, its old veneer edit gone, one undo step',
-    got === one.id && now?.params.ttype === 'CT2' && now.params.pattern === firstArt && !Object.keys(now.params.tileOverrides ?? {}).length
+  ok('a tile placed by hand takes the range itself: Sculpt, its first print, its old veneer edit gone, one undo step',
+    got === one.id && now?.params.ttype === 'CT6' && now.params.pattern === firstArt && !Object.keys(now.params.tileOverrides ?? {}).length
     && S().items.length === 8 && S().undoStack.length === undoBefore + 1, JSON.stringify(now?.params && { t: now.params.ttype, p: now.params.pattern }))
   S().undo()
   ok('  and undone, Wood Classic again with its edit', S().items.find((i) => i.id === one.id)?.params.ttype === 'wood-classic'
@@ -26402,12 +26402,12 @@ section('CEILING TILES: ONE TILE IN ANOTHER RANGE, FROM THE EDITOR')
   const bfp = footprint(blk, g)
   S().openEditor(blk.id)
   S().selectFinOf(blk.id, 14)
-  const piece = S().setTileRange(blk.id, 14, 'CT2')
+  const piece = S().setTileRange(blk.id, 14, 'CT6')
   const pieces = S().items
   const changed = pieces.find((i) => i.id === piece)
-  ok('a tile of a preset\'s block: the block goes down as its tiles, one of them Arabic with its first print',
-    n > 1 && pieces.length === n && pieces.filter((i) => i.params.ttype === 'CT2').length === 1
-    && changed?.params.ttype === 'CT2' && changed.params.pattern === firstArt && pieces.every((i) => i.params.cols === 1 && i.params.rows === 1),
+  ok('a tile of a preset\'s block: the block goes down as its tiles, one of them Sculpt with its first print',
+    n > 1 && pieces.length === n && pieces.filter((i) => i.params.ttype === 'CT6').length === 1
+    && changed?.params.ttype === 'CT6' && changed.params.pattern === firstArt && pieces.every((i) => i.params.cols === 1 && i.params.rows === 1),
     JSON.stringify({ n, len: pieces.length }))
   // a tile group, as a placement is now
   ok('  a tile group, the rest keeping their veneers',
@@ -27108,8 +27108,9 @@ section('EDIT LIKE ISOLATE; THE X × Y BIGGER, NOTHING CUT OFF; QUANTITY AND X �
     T.tileCategoriesOffered().map((c) => c.label).join())
   // (named from the catalogue page since: "these will be the names for arte
   // grid tiles" — Paisley, Aster, Ornate, Sculpt for CT1, CT5, CT3, CT6)
-  ok('  Arte is every other printed range: Paisley, Arabic, Ornate, Ornamental, Aster, Sculpt — not Nest, not a photographed one',
-    T.arteFamiliesOffered().map((t) => t.label).join() === 'Paisley,Arabic,Ornate,Ornamental,Aster,Sculpt'
+  // ("the ornamental comes under ornate only and arabic comes under sculpt")
+  ok('  Arte is every other printed range: Paisley, Ornate, Aster, Sculpt — not Nest, not a photographed one',
+    T.arteFamiliesOffered().map((t) => t.label).join() === 'Paisley,Ornate,Aster,Sculpt'
     && !T.isArteFamily('CT7') && !T.isArteFamily('univicstrip') && !T.isArteFamily('wood-classic'),
     T.arteFamiliesOffered().map((t) => t.label).join())
   ok('  a range\'s main range: Arte for Arte\'s, the range itself for the other three',
@@ -29083,9 +29084,9 @@ section('THE ARTE GRID TILES\' NAMES')
   // page: PAISLEY, ASTER (CT5-NC-01), ORNATE (CT3-NC-01), SCULPT (CT6-NC-01);
   // Paisley's artwork is CT1-NC-01.
   const T = await import('../src/lib/tiles.js')
-  ok('CT1 is Paisley, CT5 Aster, CT3 Ornate, CT6 Sculpt; Arabic and Ornamental, not on the page, as they were',
+  ok('CT1 is Paisley, CT5 Aster, CT3 Ornate, CT6 Sculpt; Arabic and Ornamental no names of their own (Sculpt\'s and Ornate\'s prints)',
     T.PATTERN_LABELS.CT1 === 'Paisley' && T.PATTERN_LABELS.CT5 === 'Aster' && T.PATTERN_LABELS.CT3 === 'Ornate' && T.PATTERN_LABELS.CT6 === 'Sculpt'
-    && T.PATTERN_LABELS.CT2 === 'Arabic' && T.PATTERN_LABELS.CT4 === 'Ornamental' && T.PATTERN_LABELS.CT7 === 'Nest')
+    && !('CT2' in T.PATTERN_LABELS) && !('CT4' in T.PATTERN_LABELS) && T.PATTERN_LABELS.CT7 === 'Nest')
   ok('  names only: the codes and the files are as they were, and a tile saved as CT5 reads back as Aster',
     T.tileTypeOf('CT5')?.label === 'Aster' && T.tileTypeOf('CT6')?.label === 'Sculpt'
     && fs.existsSync(path.join(ASSETS, 'textures/ceiling-tiles/CT1/CT1-NC-01_595x595.jpg'))
@@ -29572,6 +29573,88 @@ section('ANALYTICS, THE WALL APP\'S WAY')
       return cards.wall.href === '/wall/?uv_ref=www.google.com'
     })())
   }
+}
+
+section('CEILING TILES: ARABIC IS SCULPT\'S, ORNAMENTAL ORNATE\'S')
+{
+  // "in ceiling tiles, the ornamental comes under ornate only and arabic comes
+  // under sculpt. they are not different categories"
+  const T = await import('../src/lib/tiles.js')
+  const codes = (f) => T.patternsFor(f).map((t) => t.code)
+  const map = fs.existsSync(PATTERN_MAP) ? JSON.parse(fs.readFileSync(PATTERN_MAP, 'utf8')) : null
+  const fam = (id) => map?.families.find((f) => f.id === id)
+  const raw = (id) => fam(id)?.textures.map((t) => t.code) ?? []
+  T.applyPatterns(map)
+  ok('four Arte collections — Paisley, Ornate, Aster, Sculpt — and neither folder offered as a range',
+    T.PATTERNS.ready && T.arteFamiliesOffered().map((t) => t.id).join() === 'CT1,CT3,CT5,CT6'
+    && !T.PATTERNS.order.includes('CT2') && !T.PATTERNS.order.includes('CT4')
+    && !T.tileTypesOffered().some((t) => t.id === 'CT2' || t.id === 'CT4'), T.PATTERNS.order.join())
+  ok('  Ornate offers its own prints and then Ornamental\'s; Sculpt its own and then Arabic\'s',
+    raw('CT4').length > 0 && raw('CT2').length > 0
+    && codes('CT3').join() === [...raw('CT3'), ...raw('CT4')].join()
+    && codes('CT6').join() === [...raw('CT6'), ...raw('CT2')].join(), `${codes('CT3')} | ${codes('CT6')}`)
+  ok('  the codes and files stay: CT2-NC-03 is ordered as itself, its picture still in the CT2 folder',
+    !!T.patternOf('CT6', 'CT2-NC-03') && T.patternOf('CT6', 'CT2-NC-03').file === fam('CT2')?.textures.find((t) => t.code === 'CT2-NC-03')?.file
+    && /^CT2\//.test(T.patternOf('CT6', 'CT2-NC-03').file))
+  ok('  the old ids answer as the collection: Arabic is Sculpt, Ornamental is Ornate',
+    T.tileTypeOf('CT2').id === 'CT6' && T.tileTypeOf('CT2').label === 'Sculpt' && T.tileTypeOf('CT4').label === 'Ornate'
+    && T.patternsFor('CT2') === T.patternsFor('CT6') && T.tileCategoryOf('CT2') === T.ARTE && T.patternHome('wood-classic') === 'wood-classic')
+  const base = { size: '600x600', grid: 24, gridColour: 'black', thickness: 25 }
+  const a = T.reconcileTile({ ...base, ttype: 'CT2', pattern: 'CT2-NC-03', tileOverrides: { 1: { pattern: 'CT2-NC-05' }, 2: { pattern: 'CT6-NC-01' } } })
+  const o = T.reconcileTile({ ...base, ttype: 'CT4', pattern: 'CT4-NC-02' })
+  ok('a ceiling saved in Arabic comes back Sculpt, its print and its edited tiles kept; one in Ornamental, Ornate',
+    a.ttype === 'CT6' && a.category === T.ARTE && a.pattern === 'CT2-NC-03' && a.tileOverrides[1]?.pattern === 'CT2-NC-05' && a.tileOverrides[2]?.pattern === 'CT6-NC-01'
+    && o.ttype === 'CT3' && o.pattern === 'CT4-NC-02', JSON.stringify({ a: [a.ttype, a.pattern, a.tileOverrides], o: [o.ttype, o.pattern] }))
+  const mix = T.reconcileTile({ ...base, ttype: 'CT3', pattern: 'CT3-NC-01', tileOverrides: { 0: { pattern: 'CT4-NC-04' } } })
+  ok('  one collection now: an Ornate tile can wear an Ornamental print',
+    mix.tileOverrides[0]?.pattern === 'CT4-NC-04' && T.reconcileTile({ ...base, ttype: 'CT3', pattern: 'CT4-NC-01' }).pattern === 'CT4-NC-01')
+  ok('  but not another collection\'s: an Arabic print on Ornate is dropped',
+    T.reconcileTile({ ...base, ttype: 'CT3', pattern: 'CT2-NC-01' }).pattern === null)
+  if (map) {
+    T.applyPatterns({ families: [fam('CT6'), fam('CT2'), fam('CT3')] })
+    const later = codes('CT6').join() === [...raw('CT6'), ...raw('CT2')].join()
+    T.applyPatterns({ families: [fam('CT2'), fam('CT1')] })
+    const alone = T.PATTERNS.order.join() === 'CT1,CT6' && T.tileTypeOf('CT6').label === 'Sculpt' && codes('CT6').join() === raw('CT2').join()
+    T.applyPatterns(map)
+    ok('  whichever comes first in the listing; and with Sculpt\'s own folder missing, Arabic\'s prints are still offered as Sculpt',
+      later && alone && T.arteFamiliesOffered().map((t) => t.label).join() === 'Paisley,Ornate,Aster,Sculpt')
+  }
+
+  // a ceiling saved before, with an Arabic tile, opened through the store
+  reset()
+  S().setProduct('tiles')
+  askTiles()
+  S().setBrush({ ...base, ttype: 'CT6', pattern: 'CT2-NC-03', patternSet: null, quantity: 4, cols: 2, rows: 2 })
+  S().placeAt(...at(30, 30))
+  const saved = S().toJSON()
+  const old = { ...saved, items: saved.items.map((it) => ({ ...it, params: { ...it.params, ttype: 'CT2' } })) }
+  S().openDoc(old)
+  const back = S().items
+  ok('a ceiling saved with Arabic tiles opens with them as Sculpt, the same print',
+    back.length > 0 && back.every((i) => i.params.ttype === 'CT6' && i.params.pattern === 'CT2-NC-03' && T.tileTypeOf(i.params.ttype).label === 'Sculpt'),
+    JSON.stringify(back.map((i) => [i.params.ttype, i.params.pattern])))
+  ok('  the hidden Arabic rings preset is laid in Sculpt',
+    PRESETS.find((p) => p.key === 'tile-arabic-rings') != null
+    && /slate: \{ ttype: 'CT6', pattern: 'CT2-NC-01' \}/.test(fs.readFileSync('src/lib/presets.js', 'utf8')))
+  reset()
+}
+
+section('CLOUDS: THE CLOUD SERIES IS CALLED GEOMETRIC CLOUDS')
+{
+  // "just change cloud series to geometric clouds . dont mess with anything else"
+  const CAT = await import('../src/lib/catalog.js')
+  const CL = await import('../src/lib/clouds.js')
+  const viewer = fs.readFileSync('src/ui/CloudSeriesViewer.jsx', 'utf8')
+  const fields = fs.readFileSync('src/ui/CloudFields.jsx', 'utf8')
+  const tips = fs.readFileSync('src/lib/tips.js', 'utf8')
+  ok('the Series field offers Geometric Clouds and Designer Textiles: the name changed, the key the same',
+    CAT.COLOUR_FAMILIES['cloud-series']?.label === 'Geometric Clouds' && CL.CLOUD_FAMILIES.join() === 'cloud-series,designer-textiles'
+    && CAT.COLOUR_FAMILIES['designer-textiles']?.label === 'Designer Textiles')
+  ok('  and every place it is named on screen: the viewer\'s title and close button, the not-loaded notes, the tip',
+    />\s*Geometric Clouds\s*<\/h2>/.test(viewer) && /aria-label="Close the Geometric Clouds viewer"/.test(viewer)
+    && /Geometric Clouds artwork has not loaded/.test(viewer) && /Geometric Clouds artwork has not loaded/.test(fields)
+    && /'Geometric Clouds are printed/.test(tips)
+    && ![viewer, fields, tips].some((s) => /Cloud Series/.test(codeOf(s).replace(/\{\}/g, ''))))
 }
 
 // ---------------------------------------------------------------------------

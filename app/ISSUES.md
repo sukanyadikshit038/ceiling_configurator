@@ -30757,6 +30757,94 @@ before this keeps its centred rug.
 
 ---
 
+## Arte: Ornamental's prints under Ornate, Arabic's under Sculpt
+
+Asked for: "in ceiling tiles , the ornamental comes under ornate only and
+arabic comes under sculpt . they are not different categories".
+
+**Was:** the Arte collection list read Paisley, Arabic, Ornate, Ornamental,
+Aster, Sculpt: one collection per artwork folder, CT1 to CT6.
+
+**Done** (`lib/tiles.js`): `PATTERN_MERGED` folds CT4 into Ornate (CT3) and
+CT2 into Sculpt (CT6) when the listing is read (`applyPatterns`). Each folded
+folder's prints come after the collection's own, whichever comes first in the
+listing. If the collection's own folder were missing, the folded prints would
+still be offered under its name.
+- The list now reads **Paisley, Ornate, Aster, Sculpt**. Ornate offers 8
+  prints (CT3-NC-01 to 04, then CT4-NC-01 to 04). Sculpt offers 9 (CT6-NC-01
+  to 04, then CT2-NC-01 to 05).
+- Folding where the listing is read means every place that lists a
+  collection follows: the sidebar, the editor, the range viewer, the paint
+  tool and the schedule.
+- **The codes and files stay.** CT2-NC-03 is still the code ordered, and its
+  picture is still `CT2/CT2-NC-03_595x595.jpg`. No server change, and no
+  asset moved.
+- **Saved ceilings:** `reconcileTile` reads CT2 as CT6 and CT4 as CT3 and
+  keeps the print and every edited tile, so a draft saved with an Arabic tile
+  opens as Sculpt with the same print. `tileTypeOf` and `patternsFor` answer
+  for the old ids the same way, for anything that reads a spec before it is
+  reconciled.
+- Within one collection now, an Ornate tile can take an Ornamental print.
+  A print from another collection is still dropped (an Arabic print on
+  Ornate).
+- `PATTERN_LABELS` loses Arabic and Ornamental. The hidden Arabic rings
+  preset is laid in Sculpt, with the same two Arabic prints.
+
+**Checked:**
+- **`verify.mjs`:** 13 older checks named Arabic or Ornamental as
+  collections of their own or used CT2 as the sample Arte range. They now
+  use Sculpt (CT6) and the four-name list. A new section, 10 checks:
+  - four collections, and neither CT2 nor CT4 offered as a range;
+  - the prints of each in order;
+  - the codes and files unchanged;
+  - the old ids answering as the collection;
+  - a spec saved in Arabic or Ornamental reconciled, edited tiles kept;
+  - an Ornamental print on an Ornate tile kept, an Arabic one dropped;
+  - the listing in another order, and with Sculpt's folder missing;
+  - a ceiling saved with Arabic tiles reopened through the store;
+  - the hidden preset.
+
+  6738 passed, 9 failed, the 9 known.
+- **In the browser** (the running app, sign-in faked): the Arte collection
+  list read Paisley, Ornate, Aster, Sculpt. Ornate's print picker showed 8
+  pictures, CT3's then CT4's; Sculpt's showed 9, CT6's then CT2's. A ceiling
+  saved with four tiles marked CT2 reopened as four Sculpt tiles in
+  CT2-NC-03. No page errors.
+- **Break test:** 8 faults, all caught: nothing folded; Ornamental put
+  under Sculpt; the folded prints listed first; a folded folder dropped when
+  its collection is missing; a saved CT2 or CT4 kept as it was; `patternsFor`
+  or `patternType` not following the fold; the folded folders still listed as
+  collections.
+
+---
+
+## Clouds: Cloud Series renamed Geometric Clouds
+
+Asked for, of the cloud Series field (Cloud Series / Designer Textiles):
+first "we need a series feild too, which will have geometric clouds as the
+only option for now", then, asked what to call the two fields, "ah ok just
+change cloud series to geometric clouds . odnt mess with anything else".
+
+**Done:** a rename on screen only. `COLOUR_FAMILIES['cloud-series'].label`
+(`lib/catalog.js`) is now Geometric Clouds, so the Series field reads
+Geometric Clouds and Designer Textiles. Everything that reads that label
+follows: the schedule, the quote, the hover chips. The strings written out
+elsewhere changed with it: the View in detail window's title and its close
+button's label (`CloudSeriesViewer.jsx`), the "artwork has not loaded" notes
+(there and in `CloudFields.jsx`) and the tip (`lib/tips.js`). The key
+`cloud-series`, the CL codes, the files and the build script are unchanged,
+so saved ceilings open as before. No new field.
+
+**Checked:**
+- **`verify.mjs`:** the two checks that read the close button's label now
+  read the new one. A new section, 2 checks: the label is Geometric Clouds,
+  the families' keys are unchanged, and no "Cloud Series" is left in the
+  viewer, the fields or the tips. 6740 passed, 9 failed, the 9 known.
+- **In the browser:** a 600 mm circle, and the Series field read Geometric
+  Clouds; View in detail opened titled Geometric Clouds. No page errors.
+
+---
+
 ## Process notes
 
 **`app/src` is not in version control.** Thirty-odd source files with no history

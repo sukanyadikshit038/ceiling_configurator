@@ -2835,8 +2835,9 @@ Filenames with spaces and brackets are fine; the path is URL-encoded.
      and Nest**. Asked: "four main categories in ceiling tiles are arte, wood
      classics, wood perforations, and nest (herraboard name change) — all the
      other textures come under arte". **Arte** is every printed range but
-     Nest — Paisley, Arabic, Ornate, Ornamental, Aster, Sculpt — and
-     choosing it asks a ninth question, **Arte collection**, in a field of its
+     Nest — Paisley, Ornate, Aster, Sculpt (Ornamental's prints are listed
+     under Ornate and Arabic's under Sculpt: "they are not different
+     categories") — and choosing it asks a ninth question, **Arte collection**, in a field of its
      own under Range (decided with the user). The other three are ranges, so
      choosing one chooses its range. Then the range's own options (base
      colour, perforation, artwork, sets) directly under it.
@@ -3008,8 +3009,9 @@ Filenames with spaces and brackets are fine; the path is URL-encoded.
   **Perforation**, before reconcile can drop it. Files written since (schema 4)
   are taken at their word.
 
-- **Printed tile families** — CT1 Paisley, CT2 Arabic, CT3 Ornate, CT4
-  Ornamental, CT5 Aster, CT6 Sculpt and CT7 Nest (it was HeraBoard:
+- **Printed tile families** — CT1 Paisley, CT3 Ornate, CT5 Aster, CT6 Sculpt
+  and CT7 Nest; the CT2 and CT4 folders are prints of two of these (below).
+  (CT7 was HeraBoard:
   "Change heraboard name to nest in ceiling tiles" — a rename only, the codes
   and files are CT7's as before).
   **The Arte grid tiles' names** are the catalogue page's ("these will be the
@@ -3017,7 +3019,17 @@ Filenames with spaces and brackets are fine; the path is URL-encoded.
   Aster (CT5-NC-01 under it; was Floral), Ornate (CT3-NC-01; was Heritage)
   and Sculpt (CT6-NC-01; was Embossed) — names only, in `PATTERN_LABELS`; the
   folders, codes and files stay, and a saved CT5 tile reads back as Aster.
-  Arabic and Ornamental aren't on that page and keep their names. Where this
+  **Arabic and Ornamental are not collections**: "in ceiling tiles, the
+  ornamental comes under ornate only and arabic comes under sculpt. they are
+  not different categories". `PATTERN_MERGED` in `lib/tiles.js` folds CT4
+  into Ornate (CT3) and CT2 into Sculpt (CT6) when the listing is read
+  (`applyPatterns`), each after the collection's own prints. So Arte lists
+  four collections everywhere: the sidebar, the editor, the range viewer, the
+  paint tool, the schedule. The folders, codes and files stay: CT2-NC-03 is
+  still the code ordered and its picture is still in `CT2/`. A ceiling saved
+  with CT2 or CT4 opens as Sculpt or Ornate with its prints kept
+  (`reconcileTile`), and `tileTypeOf` and `patternsFor` answer for the old
+  ids the same way. Where this
   file says Floral, Heritage or Embossed of a tile, read Aster, Ornate and
   Sculpt. Each is a Type of its
   own beside Wood Classic. A printed tile's face is ONE image, so the range
@@ -3029,7 +3041,7 @@ Filenames with spaces and brackets are fine; the path is URL-encoded.
   `patterns.json` by the API's catalogue builder. Drop a family's artwork in and
   it is a range with no code written — and no restart — which is how CT6 and CT7 arrived. An empty
   folder is not a range. Only their selling names live in code, because a
-  folder called CT2 does not know it is the Arabic range.
+  folder called CT6 does not know it is the Sculpt range.
 
   **A code is the filename without its size suffix**, not the part before the
   first underscore. Wood Classic can use the simpler rule because its names are
@@ -3373,7 +3385,16 @@ face, and leaves the soft white alone.
 **Colour Core on a cloud — removed since.** "colour core fabric is not in
 clouds" — asked where it was missing, "we have to remove it". A cloud's
 Series is Cloud Series and Designer Textiles (`CLOUD_FAMILIES`); one saved in
-Colour Core opens in the Cloud Series, in its default colour. The presets
+Colour Core opens in the Cloud Series, in its default colour.
+
+**The Cloud Series is called Geometric Clouds on screen:** "just change
+cloud series to geometric clouds . dont mess with anything else". The Series
+field, the View in detail window's title and close button, the two
+"artwork has not loaded" notes and the tip say Geometric Clouds. The label is
+in `COLOUR_FAMILIES['cloud-series']` (`lib/catalog.js`). The key
+`cloud-series`, the CL codes, the files, the build script and the folder keep
+their names, so saved ceilings are unchanged. Elsewhere in this file, Cloud
+Series means Geometric Clouds. The presets
 from pictures that wore it wear the nearest Designer Textile (FB1) by colour:
 Oat → Neutral 11, Straw → Neutral 10, Arabian Spice → Rust 5, Coral Haze →
 Rust 3, Smoke Blue → Blue 3, Mushroom → Grey 7. The crop and the picker below
@@ -5217,7 +5238,7 @@ picture has two clouds in it.
     | Sculpt coffers | white Sculpt (CT6-NC-04), framed in warm-grey Sculpt (CT6-NC-01) | 15 mm Shadow Line, white |
     | Oak & sage | oak (WD-NC-21) bordered in Nest Gleam | 15 mm, black |
     | Teal bands | pale ash with rows of Nest Mirage, every fourth from each wall, mirrored | 15 mm, white |
-    | Arabic rings | Arabic slate (CT2-NC-01) and pale blue (CT2-NC-05), ring within ring | 24 mm, white |
+    | Arabic rings | Sculpt's Arabic prints, slate (CT2-NC-01) and pale blue (CT2-NC-05), ring within ring | 24 mm, white |
 
     - **Drawn tile by tile** (`tileDesign` in `lib/presets.js`): a design
       says which face goes on the tile in column c, row r of an N × M
