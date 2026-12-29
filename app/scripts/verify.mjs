@@ -123,7 +123,7 @@ import {
   TILE_TYPES, TILE_BLOCK, emptyTileParams, tileMissingFields, tileReadyToPlace,
   TILE_MODELS, applyTileModels, tileGridsFor, tileModelFor, tileModelId, sizesForType,
   DEFAULT_TILE_GRID, tileModule, railFlange, needsQuarterTurn,
-  panelFacing, splitPanelFaces, planarTileUV, PERF_BLEED,
+  panelFacing, splitPanelFaces, planarTileUV, PERF_BLEED, PERF_UNCROPPED, perfBleedOf,
   TILE_FIELD, clampField,
   reconcileTile, tileBlockExtent, tileCells, tileFinishOf, tileEditCount, TILE_DROP,
   gridPlaneTop, splitAtHeight,
@@ -6028,7 +6028,8 @@ section("CEILING TILES — choosing one, and placing it")
 
     // The perforation files are prepress sheets: crop marks at the corners and
     // a printed caption below the panel, both of which land on a tile if the
-    // whole sheet is drawn. Measured at 87 px of 7205 on all twelve.
+    // whole sheet is drawn. Measured at 87 px of 7205 on all twelve, and at
+    // 44 of 3602 on the four sheets added with PF-NC-38 (which is no sheet).
     ok('a perforation sheet is cropped to the panel inside it',
       Math.abs(PERF_BLEED - 87 / 7205) < 1e-12, (PERF_BLEED * 100).toFixed(3) + '% a side')
     ok('which is a bleed, not a crop of the panel itself',
@@ -6625,17 +6626,21 @@ section("CEILING TILES — what the model is made of")
       SIZES.join(',') === '600x600,1200x600', SIZES.join(','))
     ok('and the smaller module is offered first',
       SIZES[0] === DEFAULT_TILE_SIZE, SIZES[0])
+    // PF-NC-35 to 39 were added to 600x600 alone (29 Dec 2026): 17 there, 12
+    // at 1200x600.
+    const PERFS = { '600x600': 17, '1200x600': 12 }
     for (const size of SIZES) {
       ok(`8 Wood Classic panels in ${size}`, woodsFor(size).length === 8,
         String(woodsFor(size).length))
-      ok(`12 perforations in ${size}`, perforationsFor(size).length === 12,
+      ok(`${PERFS[size]} perforations in ${size}`, perforationsFor(size).length === PERFS[size],
         String(perforationsFor(size).length))
     }
     // The two sizes are the same RANGE in two shapes, so a code in one and not
-    // the other is a gap somebody has to fill rather than a design.
-    ok('the two sizes publish the same codes',
+    // the other is a gap somebody has to fill rather than a design — the same
+    // colours, and every 1200x600 perforation made at 600x600 too.
+    ok('the two sizes publish the same colours, and 1200x600 no perforation 600x600 lacks',
       SIZES.map((z) => woodsFor(z).map((w) => w.code).sort().join()).every((v, _, a) => v === a[0])
-        && SIZES.map((z) => perforationsFor(z).map((w) => w.code).sort().join()).every((v, _, a) => v === a[0]),
+        && perforationsFor('1200x600').every((p) => perforationOf('600x600', p.code)),
       'identical')
     ok('a code is looked up within its own size',
       woodOf('600x600', 'WD-NC-05')?.code === 'WD-NC-05'
@@ -29655,6 +29660,56 @@ section('CLOUDS: THE CLOUD SERIES IS CALLED GEOMETRIC CLOUDS')
     && /Geometric Clouds artwork has not loaded/.test(viewer) && /Geometric Clouds artwork has not loaded/.test(fields)
     && /'Geometric Clouds are printed/.test(tips)
     && ![viewer, fields, tips].some((s) => /Cloud Series/.test(codeOf(s).replace(/\{\}/g, ''))))
+}
+
+section('CEILING TILES: FIVE MORE PERFORATIONS, AT 600 x 600')
+{
+  // "i have added 5 more perforation patterns to 600x600 folder in ceiling
+  // tiles , please check and apply" — PF-NC-35 to 39. The range is read off the
+  // folder, so applying them is the catalogue rebuilt; what needed code is
+  // PF-NC-38, which came as the panel alone rather than a sheet.
+  const MAP = ASSETS + '/textures/ceiling-tiles/wood-classic/manifest.json'
+  const T = await import('../src/lib/tiles.js')
+  T.applyTileFinishes(JSON.parse(fs.readFileSync(MAP, 'utf8')))
+  const NEW = ['PF-NC-35', 'PF-NC-36', 'PF-NC-37', 'PF-NC-38', 'PF-NC-39']
+  const small = T.perforationsFor('600x600').map((p) => p.code)
+  ok('600 x 600 offers the five, after the twelve it had, in code order',
+    small.length === 17 && small.slice(-5).join() === NEW.join() && small.join() === [...small].sort().join(), small.join())
+  ok('  and 1200 x 600 none of them: they were supplied at 600 x 600 alone',
+    T.perforationsFor('1200x600').length === 12 && NEW.every((c) => !T.perforationOf('1200x600', c)),
+    T.perforationsFor('1200x600').map((p) => p.code).join())
+  const files = NEW.map((c) => T.perforationOf('600x600', c))
+  ok('  each names its own file, on disk, and has the range viewer\'s picture',
+    files.every((f) => f && fs.existsSync(path.join(ASSETS, 'textures/ceiling-tiles/wood-classic', f.file))
+      && fs.existsSync(path.join(ASSETS, 'previews/ceiling-tiles/wood-classic', f.file.replace(/\.[^.]+$/, '.webp')))),
+    files.map((f) => f?.file).join())
+
+  // the crop
+  const px = Object.fromEntries(files.map((f) => [f.code, f.px?.[0]]))
+  ok('four are the sheets the twelve are, at half the size: 3602 px',
+    ['PF-NC-35', 'PF-NC-36', 'PF-NC-37', 'PF-NC-39'].every((c) => px[c] === 3602), JSON.stringify(px))
+  ok('  and PF-NC-38 is what is left of one with its margins cut: 3514 px, 3602 less two bleeds',
+    Math.abs(px['PF-NC-38'] - 3602 * (1 - 2 * PERF_BLEED)) < 2, `${px['PF-NC-38']} vs ${(3602 * (1 - 2 * PERF_BLEED)).toFixed(1)}`)
+  ok('so PF-NC-38 is drawn whole, and every other perforation cropped to its panel as before',
+    [...PERF_UNCROPPED].join() === 'PF-NC-38' && perfBleedOf('PF-NC-38') === 0
+      && [...T.perforationsFor('600x600'), ...T.perforationsFor('1200x600')]
+        .filter((p) => p.code !== 'PF-NC-38').every((p) => perfBleedOf(p.code) === PERF_BLEED),
+    'PF-NC-38 0, the rest ' + PERF_BLEED.toFixed(5))
+  const tl = codeOf(fs.readFileSync('src/lib/tiles.js', 'utf8'))
+  const tt = tl.slice(tl.indexOf('export async function tileTexture'), tl.indexOf('export const PATTERN_PANEL_MM'))
+  ok('  the crop asks the code, not the constant',
+    /const bleed = perfBleedOf\(perf\.code\)/.test(tt)
+      && /Math\.round\(perfBmp\.width \* bleed\)/.test(tt) && /Math\.round\(perfBmp\.height \* bleed\)/.test(tt)
+      && !/PERF_BLEED/.test(tt))
+
+  // chosen, then the size changed
+  const spec = { ttype: 'perforated', size: '600x600', grid: 24, gridColour: 'black', thickness: 25, wood: 'WD-NC-05', perforation: 'PF-NC-37' }
+  ok('a tile can wear one, and is placeable with it',
+    T.reconcileTile(spec).perforation === 'PF-NC-37' && tileReadyToPlace(spec), String(T.reconcileTile(spec).perforation))
+  const big = T.reconcileTile({ ...spec, size: '1200x600' })
+  ok('  at 1200 x 600 it is dropped and asked for again, the veneer kept',
+    big.perforation === null && big.wood === 'WD-NC-05' && tileMissingFields(big).includes('Perforation'),
+    `${big.perforation} / ${big.wood} / ${tileMissingFields(big).join(',')}`)
 }
 
 // ---------------------------------------------------------------------------

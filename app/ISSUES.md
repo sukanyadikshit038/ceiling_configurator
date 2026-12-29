@@ -30845,6 +30845,57 @@ so saved ceilings open as before. No new field.
 
 ---
 
+## Wood Perforations: PF-NC-35 to 39 added at 600 × 600
+
+Asked for: "i have added 5 more perforation patterns to 600x600 folder in
+ceiling tiles , please check and apply".
+
+**Checked:** the five files are in `Perforation/600x600/` and not in
+`1200x600/`. Four (35, 36, 37, 39) are 3602 px prepress sheets, the same layout
+as the twelve at half the resolution: crop marks ending at 44 px, the caption
+below the panel. **PF-NC-38 is not a sheet.** It is 3514 px with no marks and no
+caption, which is exactly a 3602 sheet with its two 44 px margins cut off.
+
+**Done:**
+- The catalogue rebuilt (`npm run manifest`): 17 perforations at 600 × 600,
+  12 at 1200 × 600. The previews for View in detail were written by
+  `build-tile-previews.py`. It also wrote the five Arabic (CT2) previews,
+  missing since those files became PNGs.
+- **PF-NC-38 is drawn whole.** Every perforation was cropped by the same
+  `PERF_BLEED`. On 38 that would have cut 7 mm off each edge and drawn its
+  holes 2.4% too big. `PERF_UNCROPPED` names it, and `perfBleedOf(code)` is
+  what `tileTexture` crops by now.
+  - Declared rather than detected because at the 1024 px a tile is decoded
+    to, a sheet's crop marks are hairlines at 252 of 255, too faint to tell
+    a sheet from a panel by.
+- A tile given one of the five keeps it at 600 × 600. Changed to 1200 × 600, it
+  loses the perforation and the form asks again, the veneer kept. This is
+  what reconcile already did for a code a size lacks.
+
+**Checked:**
+- **`verify.mjs`:** "12 perforations in each size" is now 17 and 12. "The same
+  codes" now means the same colours, and no 1200 × 600 perforation that
+  600 × 600 lacks.
+  - A new section of 9 checks: the five in order, at 600 × 600 only, on disk
+    with previews; the four at 3602 px; 38 at 3602 less two bleeds; 38
+    uncropped and every other cropped; the crop reading `perfBleedOf`; a
+    tile wearing one; dropped and asked again at 1200 × 600.
+  - 6749 passed, 9 failed, the 9 known.
+- **Break test:** 6 faults, all caught:
+  - the crop on the constant again;
+  - nothing uncropped;
+  - the wrong file uncropped;
+  - the bleed inverted;
+  - only the width using it;
+  - a perforation kept at a size that lacks it.
+- **In the browser:** the Perforation field lists 17 at 600 × 600, ending
+  PF-NC-35 to 39, and 12 at 1200 × 600. A ceiling of PF-NC-36 and one of
+  PF-NC-38 rendered. The perforation was drawn from 0,0 1024 × 1024 for 38 and
+  from 12,12 1000 × 1000 for 35. With 37 chosen, switching to 1200 × 600
+  emptied the field and kept WD-NC-05. No page errors.
+
+---
+
 ## Process notes
 
 **`app/src` is not in version control.** Thirty-odd source files with no history

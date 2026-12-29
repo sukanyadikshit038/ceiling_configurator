@@ -262,11 +262,31 @@ export const TILE_PX = 1024
  * rather than detected per image because it is one artwork template and twelve
  * files agree to the pixel; a sheet on a different template would show a hair
  * of its marks at the tile edge, which is the failure this would have.
+ * PF-NC-35, 36, 37 and 39 (added 29 Dec 2026) are the same template at half the
+ * resolution: 3602 px, the marks ending at 44 of it. PF-NC-38, which came with
+ * them, is not a sheet at all — see PERF_UNCROPPED.
  *
  * The WOOD files need none of this — they are edge-to-edge veneer with no marks
  * and no caption, which is why only the perforation is cropped.
  */
 export const PERF_BLEED = 87 / 7205
+
+/**
+ * Perforation files supplied as the PANEL alone: no crop marks, no caption,
+ * nothing round it to cut off.
+ *
+ * PF-NC-38 came that way, with four sheets (29 Dec 2026): 3514 px square where
+ * they are 3602, and 3602 less their two 44 px margins is 3514. Cropped like a
+ * sheet it would lose 7 mm off every edge and wear its holes 2.4% too big.
+ *
+ * Declared, as PERF_BLEED is, rather than told apart by looking: at the size a
+ * tile is decoded to (TILE_PX) a sheet's crop marks are hairlines 252 of 255,
+ * too close to white paper to tell a sheet from a panel by.
+ */
+export const PERF_UNCROPPED = new Set(['PF-NC-38'])
+
+/** How much of this perforation's file is bleed, a side: PERF_BLEED or none. */
+export const perfBleedOf = (code) => (PERF_UNCROPPED.has(code) ? 0 : PERF_BLEED)
 
 /** Filled by loadTileFinishes(). A live object, like COLOUR_CORE. */
 export const TILE_FINISHES = {
@@ -1491,9 +1511,11 @@ export async function tileTexture(sizeKey, woodCode, perforationCode, { tileMm, 
     const perfBmp = await decode(base + perf.file)
     // The SHEET is cropped to the panel it contains, so the crop marks and the
     // caption never reach a tile and the perforated field registers with the
-    // edge-to-edge wood underneath it. See PERF_BLEED.
-    const bx = Math.round(perfBmp.width * PERF_BLEED)
-    const by = Math.round(perfBmp.height * PERF_BLEED)
+    // edge-to-edge wood underneath it. See PERF_BLEED — and PERF_UNCROPPED for
+    // a file that is the panel already and has nothing to cut.
+    const bleed = perfBleedOf(perf.code)
+    const bx = Math.round(perfBmp.width * bleed)
+    const by = Math.round(perfBmp.height * bleed)
     ctx.globalCompositeOperation = 'multiply'
     ctx.drawImage(
       perfBmp,

@@ -653,8 +653,10 @@ export default function TileFields({ params: p, onChange, brush = false, printOn
       <Field label="Tile size" hint="mm" locked={lock('size')} summary={TILE_SIZES[p.size]?.label ?? null}>
         {/* Before the finishes, because it decides which folder they come from.
             Changing it does not clear a colour already chosen — both sizes
-            publish the same eight codes and the same twelve perforations. It
-            DOES clear a range that is not made in it: see tileRangeMisfit. */}
+            publish the same eight codes and the same twelve perforations.
+            PF-NC-35 to 39 are 600 x 600 only, so one of those is dropped at
+            1200 x 600 and asked for again (reconcileTile). It DOES clear a
+            range that is not made in it: see tileRangeMisfit. */}
         <Choice
           cols={2}
           value={p.size}

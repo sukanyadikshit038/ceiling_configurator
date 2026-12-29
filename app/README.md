@@ -3009,6 +3009,22 @@ Filenames with spaces and brackets are fine; the path is URL-encoded.
   **Perforation**, before reconcile can drop it. Files written since (schema 4)
   are taken at their word.
 
+  **The perforations: 17 at 600 × 600, 12 at 1200 × 600.** They are read off
+  `assets/textures/ceiling-tiles/wood-classic/Perforation/<size>/` by
+  `npm run manifest`, so adding one is adding its file, rebuilding the
+  catalogue, and `python scripts/build-tile-previews.py` for the picture in
+  View in detail. PF-NC-35 to 39 were added to the 600 × 600 folder only
+  (29 Dec 2026). A tile given one of them keeps it at 600 × 600; changed to
+  1200 × 600, it loses the perforation and the form asks for one again, the
+  veneer kept.
+
+  The files are prepress sheets, with crop marks and a caption round the
+  panel, so each is cropped to its panel before it goes on a tile
+  (`PERF_BLEED`, 87 px of 7205; the new sheets are the same layout at 3602 px).
+  **PF-NC-38 came as the panel alone**, 3514 px, which is a 3602 sheet less its
+  two margins. It is drawn whole (`PERF_UNCROPPED`); cropped like the others it
+  would lose 7 mm off every edge and wear its holes 2.4% too big.
+
 - **Printed tile families** — CT1 Paisley, CT3 Ornate, CT5 Aster, CT6 Sculpt
   and CT7 Nest; the CT2 and CT4 folders are prints of two of these (below).
   (CT7 was HeraBoard:
@@ -3163,7 +3179,8 @@ Filenames with spaces and brackets are fine; the path is URL-encoded.
   lay-in tile"). It opens the range viewer (`ui/TileRangeViewer.jsx`), a big
   modal with every range and every print in it, as asked.
   - **Every range, with its own faces:** Wood Classic's 8 veneers,
-    Perforation's veneers and 12 perforations, Univic Strip's 32 colours under
+    Perforation's veneers and its perforations (17 at 600 × 600, 12 at
+    1200 × 600), Univic Strip's 32 colours under
     their two styles, and each printed design. Floral shows as its sets of
     four, with Use all 4 as in the sidebar.
   - **One scroll.** The ranges run one after another, listed down the left;
