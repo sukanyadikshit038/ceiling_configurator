@@ -1961,6 +1961,12 @@ Filenames with spaces and brackets are fine; the path is URL-encoded.
   - **Dragging:** the edge follows the pointer in 100 mm steps, with the new
     size beside it. The strip it adds is shaded green, the strip it takes
     away red. Letting go resizes the ceiling in one undo step.
+  - **Whole tiles for the left and front edges while tiles are up** ("we
+    dont want this to happen"). Those two edges move every set with them, so
+    a part-tile step would take the tiles off the line a dragged tile snaps
+    to, and a piece dragged later would be put back. With tiles on the
+    ceiling they step 600 mm; the right and back edges keep 100 mm
+    (`edgeStepOf` in the store).
   - **It stops at a set.** Coming in, the edge goes no further than the
     nearest set's footprint on that side, to the 100 mm step short of it. It
     says "stopped at a product" rather than dropping anything, as the boxes
@@ -5217,6 +5223,13 @@ picture has two clouds in it.
       says which face goes on the tile in column c, row r of an N × M
       ceiling, so a frame stays a frame and the rug stays in the middle on
       any ceiling.
+    - **From the corner, not centred** ("place tiles normally without
+      trying anything to place evenly"): laid from the ceiling's corner, as
+      Fill and the ceiling tiled whole are, with the spare a strip along the
+      far walls. Every block is then on the lattice a dragged tile snaps to,
+      so a piece dragged out after Ungroup moves in whole tiles and stays.
+      Centred, it sat part of a tile off that lattice: the snap pulled it
+      sideways into its neighbours, and it was put back.
     - **Ranges mixed where a design wants:** a block is one range, so the
       ceiling is cut into rectangles of one range each, then split evenly to
       at most 16 a side. Faces of one range differ tile by tile through

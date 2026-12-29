@@ -6,7 +6,9 @@
 //
 // One two-headed arrow just outside the middle of each of the ceiling's four
 // edges, lying in the ceiling's plane. Grab one and drag along it: the edge
-// follows the pointer, in 100 mm steps, with the new width or length beside
+// follows the pointer, in 100 mm steps — whole tiles for the near two while
+// tiles are up, so the tiles they move stay in line (edgeStepOf in the store)
+// — with the new width or length beside
 // it, and the strip it will add (or take away) shaded. Let go, and the ceiling
 // is that size — one undo step.
 //
@@ -147,7 +149,9 @@ export default function CeilingEdgeHandles({ g }) {
     const p = pointAt(ev.clientX, ev.clientY)
     if (!p) return
     const along = (p.x - d.start.x) * d.dir[0] + (p.z - d.start.z) * d.dir[2]
-    const want = Math.round(along / MASK_M) * MASK_M
+    // the edge's own step (ceilingEdgeRange): whole tiles for a near edge while tiles are up
+    const step = d.range.step ?? MASK_M
+    const want = Math.round(along / step) * step
     const delta = +Math.min(d.range.hi, Math.max(d.range.lo, want)).toFixed(3)
     // Stopped by a set, not by the zone's own limit: say so.
     const blocked = want < d.range.lo && d.range.byItem

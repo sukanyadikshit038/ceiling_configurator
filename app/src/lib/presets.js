@@ -354,9 +354,18 @@ function tileEdits(params, cell, g, pick) {
  * faces of one range differ tile by tile through tileOverrides — taken row by
  * row, as wide and then as deep as the range runs, and a rectangle over
  * TILE_FILL_MAX a side is split evenly, as tileFill splits. They are laid edge
- * to edge from a centred origin, every 600 x 600 range on the same 600 mm
+ * to edge from the ceiling's corner, every 600 x 600 range on the same 600 mm
  * module, so the joins between ranges are the joins between tiles. Every
  * block has the design's grid, colour and board, so the grid runs unbroken.
+ *
+ * FROM THE CORNER, NOT CENTRED: "place tiles normally without trying anything
+ * to place evenly". The design used to split what was left over between the
+ * two walls, and that put every block a part of a module off the lattice a
+ * dragged tile snaps to (snapCorner, counted from the corner): moved, a piece
+ * of the rug was pulled sideways into its neighbours, went red and was put
+ * back. Laid from the corner, as Fill and the ceiling tiled whole are, a block
+ * is on that lattice and moves in whole tiles beside the others. What is left
+ * over is a strip along the far walls.
  *
  * Returns, for a grid, [{ cell, params }] — the same each time it is asked
  * (memoised by the grid), because arrange and vary each ask for it.
@@ -379,8 +388,6 @@ function tileDesign({ size = '600x600', grid, gridColour, thickness = 25, faces,
     const M = Math.floor(g.rows / unit.cj)
     const out = []
     if (N >= 1 && M >= 1) {
-      const i0 = Math.floor((g.cols - N * unit.ci) / 2)
-      const j0 = Math.floor((g.rows - M * unit.cj) / 2)
       const face = Array.from({ length: M }, (_, r) => Array.from({ length: N }, (_, c) => pick(c, r, N, M)))
       const taken = Array.from({ length: M }, () => Array(N).fill(false))
       for (let r = 0; r < M; r++) {
@@ -413,7 +420,7 @@ function tileDesign({ size = '600x600', grid, gridColour, thickness = 25, faces,
                 if (Object.keys(own).length) tileOverrides[k] = own
               })
               out.push({
-                cell: [i0 + cc0 * unit.ci, j0 + rr0 * unit.cj],
+                cell: [cc0 * unit.ci, rr0 * unit.cj],
                 params: { ...tileBlock({ ...spec(main), cols: bw, rows: bh }), tileOverrides },
               })
               cc0 += bw

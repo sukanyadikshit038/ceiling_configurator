@@ -750,6 +750,28 @@ const clampZone = (z) => ({
   h: Math.min(CEILING_LIMITS.h.max, Math.max(CEILING_LIMITS.h.min, z.h)),
 })
 
+/**
+ * The step a ceiling EDGE moves in, in metres: 100 mm (MASK_M, the mask's own
+ * square), except a NEAR edge (x- or z-) while tiles are up — then whole tiles.
+ *
+ * "we dont want this to happen": a near edge moves every set with it (cells
+ * count from the near corner, see resizeCeilingEdge), and moved by part of a
+ * tile it took the tiles off the lattice a dragged tile snaps to, counted from
+ * the corner. A piece dragged after that was pulled sideways into its
+ * neighbours and put back — the Ornate rug's trouble again (lib/presets.js,
+ * tileDesign). In whole tiles the tiles stay on it. The step every tile's own
+ * lands on (snapStepOf), and the mask's, all at once: their least common
+ * multiple, 600 mm for every size offered. The far edges move nothing and keep
+ * their 100 mm.
+ */
+export function edgeStepOf(edge, items, g) {
+  if (edge?.[1] !== '-') return MASK_M
+  const mm = items.filter((it) => it.type === 'tiles').map((it) => Math.round(snapStepOf(it, g)[0] * g.pitch * 1000))
+  if (!mm.length) return MASK_M
+  const gcd = (a, b) => (b ? gcd(b, a % b) : a)
+  return mm.reduce((a, b) => (a * b) / gcd(a, b), Math.round(MASK_M * 1000)) / 1000
+}
+
 /** The zone a room defines on its own, as width/length/height. */
 export function roomZone(room) {
   if (!room) return null
@@ -1764,7 +1786,9 @@ export const useStore = create((set, get) => ({
    *
    * `edge` is 'x+' or 'x-' (the width's two ends) or 'z+' or 'z-' (the
    * length's). Whole 100 mm steps where the zone allows, the obstruction
-   * mask's square (MASK_M), so a mark on the ceiling moves with it exactly.
+   * mask's square (MASK_M), so a mark on the ceiling moves with it exactly —
+   * and whole tiles for a near edge while tiles are up (edgeStepOf), so the
+   * tiles it moves stay in line. `step` is the step, for the arrow's drag.
    */
   ceilingEdgeRange(edge) {
     const g = get().grid()
@@ -1788,10 +1812,10 @@ export const useStore = create((set, get) => ({
       lo = Math.max(lo, inner)
     }
     // Inward to a whole step, so stopping AT a set never crosses it.
-    const STEP = MASK_M
+    const STEP = edgeStepOf(edge, get().items, g)
     lo = Math.ceil(lo / STEP - 1e-6) * STEP
     hi = Math.floor(hi / STEP + 1e-6) * STEP
-    return { lo: Math.min(0, +lo.toFixed(3)), hi: Math.max(0, +hi.toFixed(3)), size, byItem }
+    return { lo: Math.min(0, +lo.toFixed(3)), hi: Math.max(0, +hi.toFixed(3)), size, byItem, step: STEP }
   },
 
   /**
@@ -1806,8 +1830,9 @@ export const useStore = create((set, get) => ({
    * `limited` says the edge stopped short of what was asked.
    */
   resizeCeilingEdge(edge, delta) {
-    const { lo, hi } = get().ceilingEdgeRange(edge)
-    const want = Math.round(delta / MASK_M) * MASK_M
+    // On the edge's own step: whole tiles for a near edge while tiles are up.
+    const { lo, hi, step } = get().ceilingEdgeRange(edge)
+    const want = Math.round(delta / step) * step
     const d = +Math.min(hi, Math.max(lo, want)).toFixed(3)
     const limited = d !== +want.toFixed(3)
     if (!d) return { ok: false, delta: 0, limited, zone: get().ceilingOverride ?? roomZone(get().room()) }

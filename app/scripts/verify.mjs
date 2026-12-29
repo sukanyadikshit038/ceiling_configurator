@@ -26172,9 +26172,10 @@ section('CEILING TILES: SIX DESIGNED CEILINGS — "some good aesthetic preset fo
       }
     }
     const N = Math.floor(g.cols / unit.ci), M = Math.floor(g.rows / unit.cj)
-    // centred: what is left over split between the two walls
-    const centred = i0 === Math.floor((g.cols - N * unit.ci) / 2) && j0 === Math.floor((g.rows - M * unit.cj) / 2)
-    return { blocks, at, N, M, overlap, centred, get: (c, r) => at.get(`${c},${r}`) }
+    // from the corner: "place tiles normally without trying anything to place
+    // evenly" (it was centred, the spare split between the walls)
+    const corner = i0 === 0 && j0 === 0
+    return { blocks, at, N, M, overlap, corner, get: (c, r) => at.get(`${c},${r}`) }
   }
   const ring = (c, r, N, M) => Math.min(c, r, N - 1 - c, M - 1 - r)
   const want = {
@@ -26196,9 +26197,9 @@ section('CEILING TILES: SIX DESIGNED CEILINGS — "some good aesthetic preset fo
         if (!t || t.face !== want[key](c, r, L.N, L.M) || t.grid !== grids[key]) wrong.push(`${c},${r}:${t?.face}`)
       }
       const sides = Math.max(...L.blocks.map((b) => Math.max(b.params.cols, b.params.rows)))
-      if (wrong.length || L.overlap || L.at.size !== L.N * L.M || sides > T.TILE_FILL_MAX || !L.centred) bad.push(`${key}: ${wrong.slice(0, 3).join(' ')} overlap ${L.overlap} laid ${L.at.size}/${L.N * L.M} side ${sides} centred ${L.centred}`)
+      if (wrong.length || L.overlap || L.at.size !== L.N * L.M || sides > T.TILE_FILL_MAX || !L.corner) bad.push(`${key}: ${wrong.slice(0, 3).join(' ')} overlap ${L.overlap} laid ${L.at.size}/${L.N * L.M} side ${sides} corner ${L.corner}`)
     }
-    ok(`${label}: each design tile for tile as drawn — every whole module laid once, centred, one grid throughout, blocks of at most ${T.TILE_FILL_MAX} a side`, bad.length === 0, bad.join(' | '))
+    ok(`${label}: each design tile for tile as drawn — every whole module laid once, from the corner, one grid throughout, blocks of at most ${T.TILE_FILL_MAX} a side`, bad.length === 0, bad.join(' | '))
   }
   const ranges = (key) => [...new Set(PRm.buildPreset(key, null, { cols: 7500, rows: 7000, pitch: 0.001 }).map((b) => b.params.ttype))].sort().join('+')
   ok('  ranges mixed where the design wants: an Ornate rug on Nest, oak bordered in Nest, ash banded in Nest; one range for the rest',
@@ -26255,6 +26256,109 @@ section('THE PAINT TOOL, HIDDEN: "remove paint functionality"')
   ok('the tool itself is kept, for the day it comes back: lib/paint, its button, bar and panel, the store\'s actions',
     ['src/lib/paint.js', 'src/ui/PaintButton.jsx', 'src/ui/PaintBar.jsx', 'src/ui/PaintPanel.jsx', 'src/three/paintPointer.js'].every((f) => fs.existsSync(f))
     && typeof S().paintClick === 'function' && typeof S().paintVerdict === 'function')
+}
+
+section('CEILING TILES: PRESETS LAID FROM THE CORNER — "place tiles normally without trying anything to place evenly"')
+{
+  // The bug: Ornate rug, the ceiling made longer, a piece ungrouped and dragged
+  // along into the new room — it went red and was put back on release. The
+  // preset split the spare between the walls, so every block sat 100 mm off
+  // the lattice a dragged tile snaps to (counted from the corner), and the
+  // snap pulled the piece sideways into its neighbours. Laid from the corner
+  // now, as Fill and the ceiling tiled whole are.
+  const PRm = await import('../src/lib/presets.js')
+  reset()
+  S().setProduct('tiles')
+  const onLattice = (key) => {
+    S().clear(); S().resetCeiling(); S().setCeiling({ w: 14, l: 10 }); S().applyPreset(key)
+    const g = S().grid(); const step = Math.round(0.6 / g.pitch)
+    const off = S().items.filter((i) => i.cell[0] % step || i.cell[1] % step).map((i) => `${i.params.cols}x${i.params.rows}@${i.cell}`)
+    const i0 = Math.min(...S().items.map((i) => i.cell[0])), j0 = Math.min(...S().items.map((i) => i.cell[1]))
+    return { key, spare: [g.cols % step, g.rows % step], off, corner: [i0, j0] }
+  }
+  const lat = PRm.presetsShownFor('tiles').map((p) => onLattice(p.key))
+  ok('on a 14 x 10 m ceiling (200 and 400 mm spare), every block of every tile preset on the bar lies on the lattice a dragged tile snaps to, the first at the corner',
+    lat.length === 3 && lat.every((x) => x.spare[0] && x.spare[1] && !x.off.length && x.corner[0] === 0 && x.corner[1] === 0), JSON.stringify(lat))
+  // the user's case, step by step
+  S().clear(); S().resetCeiling(); S().setCeiling({ w: 14, l: 10 }); S().applyPreset('tile-ornate-rug')
+  S().setCeiling({ l: 11.2 })
+  S().ungroup(S().items[0].groupId)
+  const g = S().grid(); const step = Math.round(0.6 / g.pitch)
+  const strip = S().items.filter((i) => i.params.rows > i.params.cols).sort((a, b) => b.cell[0] - a.cell[0])[0]
+  const drag = (id, di, dj) => {
+    const was = [...S().items.find((x) => x.id === id).cell]
+    S().select(id); S().beginDrag(id); S().dragTo(id, was[0] + di, was[1] + dj)
+    const red = S().dragBlocked === id
+    const back = S().endDrag()
+    return { was, now: [...S().items.find((x) => x.id === id).cell], red, back }
+  }
+  const along = drag(strip.id, 0, step)
+  ok('  Ornate rug, the ceiling 1.2 m longer, ungrouped: the right-hand strip dragged a tile along into the new room goes there and stays — not pulled sideways, not red, not put back',
+    !!strip && !along.red && !along.back && along.now[0] === along.was[0] && along.now[1] === along.was[1] + step, JSON.stringify(along))
+  const twice = drag(strip.id, 0, step)
+  ok('  and a second tile further, to the far wall', !twice.red && !twice.back && twice.now[1] === twice.was[1] + step, JSON.stringify(twice))
+  const into = drag(strip.id, -step, 0)
+  ok('  dragged a tile sideways into the rug it is still refused, red, and put back — the rule against overlap is unchanged',
+    into.red && into.back && into.now[0] === into.was[0] && into.now[1] === into.was[1], JSON.stringify(into))
+  const storeCode = codeOf(fs.readFileSync('src/lib/store.js', 'utf8'))
+  ok('  Fill and the ceiling tiled whole were from the corner already: fillTiles and tileCeilingPlacements count cells from 0',
+    /cell: \[\(c \+ Math\.floor\(\(w \* x\) \/ bx\)\) \* mi, \(r \+ Math\.floor\(\(h \* y\) \/ by\)\) \* mj\]/.test(storeCode)
+    && /cell: \[c \* mi, r \* mj\]/.test(storeCode))
+  reset()
+}
+
+section('CEILING TILES: THE NEAR EDGES MOVE IN WHOLE TILES — "we dont want this to happen"')
+{
+  // The near edges (the top and left arrows) move every set with them, and by
+  // part of a tile they took the tiles off the lattice a dragged tile snaps
+  // to: the snap-back again. While tiles are up they move in whole tiles.
+  reset()
+  S().setProduct('tiles')
+  S().clear(); S().resetCeiling(); S().setCeiling({ w: 14, l: 10 }); S().applyPreset('tile-ornate-rug')
+  const lattice = () => {
+    const g = S().grid(); const step = Math.round(0.6 / g.pitch)
+    return S().items.filter((i) => i.cell[0] % step || i.cell[1] % step).map((i) => `${i.params.cols}x${i.params.rows}@${i.cell}`)
+  }
+  const steps = ['x-', 'z-', 'x+', 'z+'].map((e) => S().ceilingEdgeRange(e).step)
+  ok('with tiles up, the near edges step a whole tile (600 mm), the far edges 100 mm as before', steps.join() === '0.6,0.6,0.1,0.1', steps.join())
+  const cells0 = S().items.map((i) => i.cell.join(','))
+  const r1 = S().resizeCeilingEdge('z-', 0.5)
+  const zl = Math.round(S().ceilingOverride.l * 1000)
+  ok('  the near length edge asked out 500 mm goes a whole tile, 600: the ceiling 10.6 m, every tile still on the lattice',
+    r1.ok && r1.delta === 0.6 && zl === 10600 && lattice().length === 0, JSON.stringify({ r1, zl, off: lattice() }))
+  const r2 = S().resizeCeilingEdge('x-', 0.2)
+  ok('  asked out 200 mm, less than half a tile: no change, nothing moved', r2.ok === false && Math.round(S().ceilingOverride.w * 1000) === 14000, JSON.stringify(r2))
+  const r3 = S().resizeCeilingEdge('x-', 1.0)
+  ok('  the near width edge asked out a metre goes two tiles, 1.2 m; every tile still on the lattice',
+    r3.ok && r3.delta === 1.2 && Math.round(S().ceilingOverride.w * 1000) === 15200 && lattice().length === 0, JSON.stringify({ r3, off: lattice() }))
+  const before = S().items.map((i) => i.cell.join(','))
+  const r4 = S().resizeCeilingEdge('z+', 0.5)
+  ok('  the far length edge still goes 500 mm, and moves nothing',
+    r4.ok && r4.delta === 0.5 && JSON.stringify(S().items.map((i) => i.cell.join(','))) === JSON.stringify(before), JSON.stringify(r4))
+  // and then the drag the user tried: it goes and stays
+  S().ungroup(S().items[0].groupId)
+  const g = S().grid(); const step = Math.round(0.6 / g.pitch)
+  const strip = S().items.filter((i) => i.params.rows > i.params.cols).sort((a, b) => b.cell[0] - a.cell[0])[0]
+  const was = [...strip.cell]
+  S().select(strip.id); S().beginDrag(strip.id); S().dragTo(strip.id, was[0], was[1] + step)
+  const red = S().dragBlocked === strip.id
+  const back = S().endDrag()
+  const now = S().items.find((x) => x.id === strip.id).cell
+  ok('  after both near edges moved, the right-hand strip dragged a tile along goes there and stays',
+    !red && !back && now[0] === was[0] && now[1] === was[1] + step, JSON.stringify({ was, now, red, back }))
+  const shifted = S().items.map((i, k) => (i.id === strip.id ? null : [i.cell.join(','), cells0[k]]))
+    .filter(Boolean).filter(([now, then]) => { const [a, b] = then.split(',').map(Number); return now !== `${a + 2 * step},${b + step}` })
+  ok('  every other block moved with the edges, two tiles across and one along from where it was, so each stayed where it was on the ceiling',
+    cells0.length === S().items.length && shifted.length === 0, JSON.stringify(shifted))
+  // no tiles: 100 mm, as before
+  S().clear()
+  ok('  with no tiles up, every edge steps 100 mm again', ['x-', 'z-', 'x+', 'z+'].every((e) => S().ceilingEdgeRange(e).step === 0.1))
+  const handles = codeOf(fs.readFileSync('src/three/CeilingEdgeHandles.jsx', 'utf8'))
+  ok('  the arrow follows the pointer on the edge\'s own step, not a fixed 100 mm',
+    /const step = d\.range\.step \?\? MASK_M/.test(handles) && /const want = Math\.round\(along \/ step\) \* step/.test(handles)
+    && !/Math\.round\(along \/ MASK_M\)/.test(handles))
+  S().resetCeiling()
+  reset()
 }
 
 section('CEILING TILES: ONE TILE IN ANOTHER RANGE, FROM THE EDITOR')

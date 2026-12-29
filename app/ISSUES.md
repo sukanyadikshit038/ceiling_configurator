@@ -30683,6 +30683,80 @@ walkthrough, and the proposed copy as hover help where it fits.
 
 ---
 
+## Tile presets laid from the corner, so a piece dragged out stays put
+
+Reported: "suppose i chose ornate rug preset and then increased ceiling length
+and then tried to move a piece of that preset, it successfully moved after
+ungrouping but then it does go back to its original position". Then, given
+the cause: "the fix should be to not do this thing exactly, place tiles
+normally without trying anything to place evenly and all".
+
+**Why it went back:**
+- **The tile presets centred their tiles.** A 14 m ceiling takes 23 whole
+  tiles (13.8 m), and `tileDesign` split the 200 mm spare between the two
+  walls. Every block sat 100 mm in from the wall (200 mm along the 10 m side).
+- **A dragged tile snaps to a 600 mm lattice counted from the corner**
+  (`snapCorner`). That lattice was 100 mm off the rug's own.
+- **So the snap pulled the piece sideways.** Dragged only along its length,
+  the right-hand strip went from 12,700 to 12,600 across, 100 mm into the
+  rug's middle and its bottom band. It went red, and `endDrag` put it back.
+- **The longer ceiling was not the cause.** It only gave room to drag into.
+  The same happened on the ceiling as it was.
+
+**Done** (`lib/presets.js`): `tileDesign` lays from the ceiling's corner, as
+Fill (`fillTiles`) and the ceiling tiled whole (`tileCeilingPlacements`)
+already did. The spare is a strip along the far walls. Every block is on the
+drag lattice, so a piece moves in whole tiles beside the others. This covers
+the three on the bar (Ornate rug, Sculpt coffers, Oak & sage) and the three
+hidden designs. The five older hidden presets, which `field` and `centred`
+lay, are unchanged: they cannot be picked.
+
+**Then the near edges:** "we dont want this to happen", of the top and left
+arrows. Those two edges move every set with them, and by part of a tile
+they took the tiles off the lattice again. While tiles are up they now move
+in whole tiles, 600 mm (`edgeStepOf` in the store: the least common multiple
+of every tile's own step and the mask's 100 mm). `ceilingEdgeRange` rounds
+its limits to that step and returns it; `resizeCeilingEdge` and the arrow's
+drag (`CeilingEdgeHandles.jsx`) both round to it. The bottom and right
+edges move nothing and keep 100 mm, and so does every edge with no tiles up.
+
+**Still possible, not changed:** arrow keys nudge 1 mm at a time on purpose,
+and a block turned about its centre can land half a tile off. A draft saved
+before this keeps its centred rug.
+
+**Checked:**
+- **Reproduced first** (in the browser, through the store, as a drag goes):
+  the strip asked to move 600 mm along went to 12,600 across, overlapped the
+  rug's middle and its bottom band, went red, and went back. The same with no
+  resize, and after the Length box at +0.5 m and +0.6 m and the near edge's
+  arrow.
+- **`verify.mjs`:** the six designs' check now asks for the corner, not the
+  centre. A new section: every block of the bar's three presets on the drag
+  lattice on a 14 × 10 m ceiling (200 and 400 mm spare), the first at the
+  corner; the user's case step by step (Ornate rug, 1.2 m longer, ungrouped,
+  the strip dragged a tile along and then another: it goes and stays); a
+  drag sideways into the rug still refused and put back; Fill and the
+  ceiling tiled whole counting from 0. 6719 passed, 9 failed, the 9 known.
+- **In the browser,** the same drag again: the strip went 600 mm and then
+  1200 mm along, stayed across at 12,600, overlapped nothing, and stayed.
+- **Break test:** 4 faults, all caught (centred again; 100 mm in across only;
+  200 mm in along only; a whole tile in from the corner).
+- **The near edges, `verify.mjs`:** a new section. With the rug up the near
+  edges step 600 mm and the far ones 100 mm. The top edge asked out 500 mm
+  goes 600; asked 200 mm, nothing moves. The left edge asked a metre goes
+  1.2 m. Every tile stays on the lattice, every other block moves with the
+  edges exactly, the strip dragged a tile along goes and stays, and with no
+  tiles up every edge steps 100 mm again. The arrow's drag rounds to the
+  edge's own step. 6728 passed, 9 failed, the 9 known.
+- **The near edges, in the browser:** the same steps on the running app,
+  0.6 m each way, no tile off the lattice, the strip moved and stayed, no
+  page errors.
+- **The near edges, break test:** 6 faults, all caught (the range back to
+  100 mm; no edge treated as near; the far edges in whole tiles too; the
+  resize ignoring the step; the arrow's drag back to 100 mm; a 500 mm step).
+
+---
+
 ## Process notes
 
 **`app/src` is not in version control.** Thirty-odd source files with no history
